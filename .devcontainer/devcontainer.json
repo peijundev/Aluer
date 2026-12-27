@@ -4,8 +4,6 @@
     "dockerfile": "Dockerfile"
   },
 
-  "remoteUser": "vscode",
-
   "forwardPorts": [8080, 4173, 25565, 25575],
   "portsAttributes": {
     "8080": { "label": "Web Console / Agent WS", "onAutoForward": "notify" },

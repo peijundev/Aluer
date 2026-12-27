@@ -1,6 +1,8 @@
 name: CI
 
-# 持续集成：每次推送到 main 或发起 PR 时，构建前端 + 编译 + 跑全量测试
+# 持续集成：每次推送到 main 或发起 PR 时触发
+# 流程：构建 Material 3 Web 控制台 → Gradle 全量测试（含存量方言测试与新增模块测试）
+#      → 打包引擎 fat jar 与独立 Agent 插件 JAR
 on:
   push:
     branches: [ main ]
@@ -22,32 +24,44 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+          cache: gradle
 
-      # 前端为 Vite + React，构建产物输出到 src/main/resources/static，
-      # 随后被 Maven 打包进 serverguard.jar，因此必须先生成
+      # Web 控制台构建产物输出到 engine-server/src/main/resources/static，随后被打包进 serverguard.jar
       - name: 安装 Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: web-console/package-lock.json
 
-      - name: 构建前端
+      - name: 构建 Web 控制台
         run: |
-          cd frontend
+          cd web-console
           npm ci
           npm run build
 
-      # 使用项目内置的 Maven 3.9.6，保证与本地开发环境版本一致
-      - name: 全量测试
-        run: ./apache-maven-3.9.6/bin/mvn clean test
+      # 使用 Gradle Wrapper 固定版本，避免不同环境构建差异
+      - name: Gradle 全量测试
+        run: ./gradlew test --console=plain
 
-      # 测试报告产物，便于事后查看失败详情
+      - name: 打包引擎与 Agent 产物
+        run: ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+
       - name: 上传测试报告
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
-          path: target/surefire-reports/
+          name: test-reports
+          path: |
+            **/build/test-results/test/
+            **/build/reports/tests/test/
           if-no-files-found: ignore
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: serverguard-artifacts
+          path: |
+            engine-server/build/libs/serverguard.jar
+            agent-plugin/build/libs/serverguard-agent.jar
+          if-no-files-found: error

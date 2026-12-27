@@ -1,0 +1,54 @@
+[versions]
+kotlin = "2.5.0"
+compose = "1.13.0"
+springBoot = "3.2.0"
+springShell = "3.1.3"
+paper = "1.21.1-R0.1-SNAPSHOT"
+packetEvents = "2.7.0"
+jetbrainsAnnotations = "24.0.0"
+lombok = "1.18.38"
+gson = "2.10.1"
+snakeyaml = "2.2"
+javaxMail = "1.6.2"
+commonsMath = "3.6.1"
+jsch = "0.2.20"
+kotlinxSerialization = "1.13.0"
+kotlinxCoroutines = "1.11.0"
+junitJupiter = "5.10.1"
+slf4jApi = "2.0.9"
+jakartaAnnotation = "2.1.1"
+
+[libraries]
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+
+spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter" }
+spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web" }
+spring-boot-starter-websocket = { module = "org.springframework.boot:spring-boot-starter-websocket" }
+spring-boot-starter-mail = { module = "org.springframework.boot:spring-boot-starter-mail" }
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-configuration-processor = { module = "org.springframework.boot:spring-boot-configuration-processor" }
+spring-shell-starter = { module = "org.springframework.shell:spring-shell-starter", version.ref = "springShell" }
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
+
+snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
+javax-mail = { module = "com.sun.mail:javax.mail", version.ref = "javaxMail" }
+commons-math3 = { module = "org.apache.commons:commons-math3", version.ref = "commonsMath" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+jsch = { module = "com.github.mwiede:jsch", version.ref = "jsch" }
+lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
+packetevents-spigot = { module = "com.github.retrooper:packetevents-spigot", version.ref = "packetEvents" }
+jetbrains-annotations = { module = "org.jetbrains:annotations", version.ref = "jetbrainsAnnotations" }
+
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junitJupiter" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4jApi" }
+jakarta-annotation-api = { module = "jakarta.annotation:jakarta.annotation-api", version.ref = "jakartaAnnotation" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose = { id = "org.jetbrains.compose", version.ref = "compose" }
+spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }

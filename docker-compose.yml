@@ -27,9 +27,11 @@ services:
       SERVERGUARD_MINECRAFT_RCON_HOST: minecraft
       SERVERGUARD_MINECRAFT_RCON_PORT: "25575"
       RCON_PASSWORD: change-me-please
-      # DeepSeek AI（可选，不配置则 AI 自动禁用）
-      # DEEPSEEK_API_KEY: sk-xxxxxxxx
-      # DEEPSEEK_MODEL: deepseek-chat
+      # 控制台/API 访问令牌（生产环境强烈建议配置；留空不校验）
+      SERVERGUARD_API_TOKEN: change-me-api-token
+      # Agent 协议 v2 连接令牌（与客户端的 serverguard-agent config.yml token 保持一致）
+      SERVERGUARD_AGENT_TOKEN: change-me-agent-token
+      # ACP Hooks：AI 能力经本机 ACP Agent 执行，可在 Web/Deskop 的 Hooks 页面配置
       # 邮件告警（可选）
       # ALUER_ALERT_SMTP_USERNAME: your@example.com
       # ALUER_ALERT_SMTP_PASSWORD: your-smtp-password

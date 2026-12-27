@@ -1,0 +1,33 @@
+# Aluer ServerGuard Agent 插件默认配置（协议 v2）
+# 首次加载时 saveDefaultConfig() 会将其复制到游戏服务器 plugins/AluerServerGuard/config.yml，
+# 之后可编辑该文件覆盖默认值，无需重新打包 Agent JAR。
+
+# 外部 ServerGuard 引擎的协议 v2 WebSocket 地址（必须为 ws:// 或 wss://）。
+# Agent 连接时会自动追加 ?agentId=<agent-id> 查询参数。
+# 引擎与游戏服务器同机部署时保持默认即可；跨主机部署时改为 ws://<引擎IP>:8080/agent/v2
+server-url: ws://localhost:8080/agent/v2
+
+# 握手认证令牌；引擎端启用 token 校验时填写相同的令牌，未启用时保持空字符串即可。
+token: ""
+
+# Agent 唯一标识。
+# 留空时插件首次启用会自动生成 UUID 并写回本文件；生成后请保持固定，
+# 这样引擎侧才能把同一台 Minecraft 服务器的历史数据关联到同一个 Agent 节点。
+agent-id: ""
+
+# 是否在服务器控制台打印「发送给引擎」的消息摘要（type + 事件/告警类型）。
+# 默认开启便于运维肉眼观察通信状态；高频心跳降为 debug 级别；设为 false 可完全关闭。
+log-outbound: true
+
+# 握手认证通过后心跳发送间隔（秒），必须为正整数；非法或负值会回退默认值 15。
+heartbeat-seconds: 15
+
+# 断线重连初始退避间隔（秒），必须为正整数；非法或负值会回退默认值 5。
+reconnect-min-seconds: 5
+
+# 断线重连指数退避上限（秒），必须为正整数；非法或负值回退 60；
+# 若小于 reconnect-min-seconds 会自动抬升到 reconnect-min-seconds。
+reconnect-max-seconds: 60
+
+# 未认证/断线期间待发送消息队列的最大条数，超出时丢弃最旧消息；非法或负值回退 500。
+queue-capacity: 500

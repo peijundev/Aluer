@@ -3,34 +3,44 @@
 # =============================================================================
 # Aluer ServerGuard — 多阶段构建镜像
 #
-#   阶段 1（frontend）：Node 20 构建 React/Vite 前端，产物输出到 static/
-#   阶段 2（builder） ：Maven 3.9.6 + JDK 21 打包 Spring Boot fat jar
-#   阶段 3（runtime） ：eclipse-temurin JRE 21 运行
+#   阶段 1（web-console）：Node 20 构建 Material 3 Web 控制台，产物输出到 engine-server 静态资源目录
+#   阶段 2（builder）    ：Gradle 8.14.3 + JDK 21 打包引擎 fat jar 与独立 Agent 插件 JAR
+#   阶段 3（runtime）    ：eclipse-temurin JRE 21 运行
 #
 #   构建：  docker build -t aluer/serverguard:5.2.0 .
 #   运行：  docker run -p 8080:8080 aluer/serverguard:5.2.0
 # =============================================================================
 
-# ---------- 阶段 1：前端构建 ----------
-FROM node:20-alpine AS frontend
-WORKDIR /app/frontend
-# 先只复制依赖清单，利用 Docker 层缓存
-COPY frontend/package.json frontend/package-lock.json ./
+# ---------- 阶段 1：Web 控制台构建 ----------
+FROM node:20-alpine AS web-console
+WORKDIR /app/web-console
+# 先复制依赖清单，利用 Docker 层缓存
+COPY web-console/package.json web-console/package-lock.json ./
 RUN npm ci
-# 复制前端源码并构建；vite.config.js 的 outDir 指向 ../src/main/resources/static
-COPY frontend/ ./
+# 复制前端源码并构建；vite.config.js 的 outDir 指向 ../engine-server/src/main/resources/static
+COPY web-console/ ./
 RUN npm run build
 
-# ---------- 阶段 2：引擎打包 ----------
-FROM maven:3.9.6-eclipse-temurin-21 AS builder
+# ---------- 阶段 2：引擎与 Agent 打包 ----------
+FROM gradle:8.14.3-jdk21 AS builder
 WORKDIR /app
-# 先复制 pom 并预下载依赖（PaperMC API 等来自外部仓库，首次构建较慢，有缓存后提速）
-COPY pom.xml ./
-RUN mvn -B -q dependency:go-offline
-# 复制源码与前端构建产物，执行 clean package（跳过测试，测试在 CI 中运行）
-COPY src/ ./src/
-COPY --from=frontend /app/src/main/resources/static ./src/main/resources/static
-RUN mvn -B -q clean package -DskipTests
+# 先复制构建配置，利用 Gradle 依赖缓存
+COPY settings.gradle.kts build.gradle.kts ./
+COPY gradle ./gradle
+# 复制多模块源码
+COPY core ./core
+COPY protocol ./protocol
+COPY env-manager ./env-manager
+COPY agent-acp ./agent-acp
+COPY security ./security
+COPY intelligence ./intelligence
+COPY operations ./operations
+COPY agent-plugin ./agent-plugin
+COPY engine-server ./engine-server
+COPY desktop ./desktop
+# 使用阶段 1 产出的 Web 控制台静态资源覆盖引擎资源目录
+COPY --from=web-console /app/engine-server/src/main/resources/static ./engine-server/src/main/resources/static
+RUN gradle :engine-server:bootJar :agent-plugin:jar --no-daemon --console=plain
 
 # ---------- 阶段 3：运行时 ----------
 FROM eclipse-temurin:21-jre
@@ -40,7 +50,8 @@ LABEL org.opencontainers.image.title="Aluer ServerGuard" \
       org.opencontainers.image.licenses="GPL-3.0"
 
 WORKDIR /opt/serverguard
-COPY --from=builder /app/target/serverguard.jar ./serverguard.jar
+COPY --from=builder /app/engine-server/build/libs/serverguard.jar ./serverguard.jar
+COPY --from=builder /app/agent-plugin/build/libs/serverguard-agent.jar ./serverguard-agent.jar
 
 # 数据目录：
 #   /opt/serverguard/reports             —— 攻击报告输出（report.dir）

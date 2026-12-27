@@ -15,6 +15,10 @@ Thumbs.db
 # Build
 target/
 *.class
+.gradle/
+build/
+**/build/
+.kotlin/
 
 # Logs
 spring-shell.log
@@ -26,3 +30,22 @@ forensics/
 # Frontend node_modules
 frontend/node_modules/
 frontend/dist/
+web-console/node_modules/
+web-console/dist/
+
+# Generated web console build output (use `cd web-console && npm run build` or ./gradlew buildWebConsole)
+engine-server/src/main/resources/static/
+
+# Runtime outputs
+reports/
+forensics/
+
+# Local IDE state (shared .idea configs remain tracked except user-specific workspace)
+.idea/workspace.xml
+.idea/shelf/
+.idea/httpRequests/
+
+# Local environment overrides
+local.properties
+.env
+.env.local

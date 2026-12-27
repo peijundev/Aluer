@@ -1,0 +1,98 @@
+// engine-server：Spring Boot 引擎主模块
+//
+// M0 阶段说明：
+// - 暂时直接把仓库根目录既有 src/main/java、src/main/resources、src/test/java 作为源目录，
+//   在不改动业务代码的前提下验证 Gradle 构建与 456 项存量测试的等价性；
+// - 后续迁移阶段会把源码按目标目录树迁入 core / security / intelligence / operations / engine-server 等模块。
+// - 同时启用 Kotlin JVM 插件，后续新代码可直接放在本模块 src/main/kotlin，并与存量 Java 混编。
+
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.spring.boot)
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+}
+
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_21)
+    }
+}
+
+dependencies {
+    implementation(platform(libs.spring.boot.dependencies))
+    testImplementation(platform(libs.spring.boot.dependencies))
+
+    implementation(project(":core"))
+    implementation(project(":protocol"))
+    implementation(project(":agent-acp"))
+    implementation(project(":env-manager"))
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
+    implementation(project(":security:anticheat"))
+    implementation(project(":security:network"))
+    implementation(project(":security:defense"))
+    implementation(project(":security:protection"))
+    implementation(project(":intelligence:ai"))
+    implementation(project(":intelligence:ml"))
+    implementation(project(":intelligence:kernel"))
+    implementation(project(":intelligence:hooks"))
+    implementation(project(":operations:monitor"))
+    implementation(project(":operations:notify"))
+    implementation(project(":operations:console"))
+    implementation(project(":operations:cli"))
+    implementation(project(":operations:deploy"))
+
+    // Kotlin 运行时与协程/序列化（后续新代码使用）
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
+
+    // 与既有 pom.xml 对齐的后端依赖
+    implementation(libs.spring.boot.starter)
+    implementation(libs.spring.boot.starter.web)
+    implementation(libs.spring.boot.starter.websocket)
+    implementation(libs.spring.boot.starter.mail)
+    implementation(libs.spring.boot.starter.actuator)
+    implementation(libs.spring.shell.starter)
+    implementation(libs.snakeyaml)
+    implementation(libs.javax.mail)
+    implementation(libs.commons.math3)
+    implementation(libs.gson)
+    implementation(libs.jsch)
+    implementation(libs.spring.boot.configuration.processor)
+
+    compileOnly(libs.lombok)
+    annotationProcessor(libs.lombok)
+
+    // Paper/Bukkit 插件模式相关 API：运行时由服务端提供（与 pom.xml 的 provided 保持一致）
+    compileOnly(libs.paper.api)
+    compileOnly(libs.packetevents.spigot)
+    compileOnly(libs.jetbrains.annotations)
+
+    testImplementation(libs.spring.boot.starter.test)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+springBoot {
+    mainClass.set("com.aluer.ServerGuardApplication")
+}
+
+tasks.bootJar {
+    archiveFileName.set("serverguard.jar")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    maxHeapSize = "2g"
+    // 测试为纯单元测试，无需 Spring 上下文；保持与 Maven Surefire 相同的行为
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

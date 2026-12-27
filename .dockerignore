@@ -4,13 +4,14 @@
 .idea
 *.iml
 
-# 构建产物与依赖
-target
-frontend/node_modules
-
-# 本地捆绑的 Maven（Docker 内使用官方 maven 镜像，无需打包）
-apache-maven-3.9.6
-maven.zip
+# Gradle 与 Node 构建产物/依赖
+.gradle
+build
+**/build
+kotlin
+.kotlin
+**/node_modules
+web-console/dist
 
 # 运行时产生的本地文件
 forensics
@@ -19,7 +20,7 @@ spring-shell.log
 serverguard
 *.log
 
-# 部署与文档（不影响 jar 构建）
+# 部署与文档（不影响引擎与 Web 构建）
 systemd
 docs
 install.sh

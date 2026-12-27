@@ -1,21 +1,20 @@
 name: Release
 
-# 发布自动化：推送 v* 标签时，构建前端 + 编译 + 跑全量测试 + 打包，
-# 并将 serverguard.jar 作为附件发布到 GitHub Release。
-# 注意：推送标签（包括 gh release create 在内）都会触发本工作流，
-# 因此不要再手动用 gh release create 发布同一标签，避免重复创建与附件冲突。
+# 发布自动化：推送 v* 标签时触发
+# 1. 构建 Web 控制台 → Gradle 全量测试 → 打包 serverguard.jar 与 serverguard-agent.jar
+# 2. 三平台矩阵构建 Compose Multiplatform Desktop 安装包（Deb/Msi/Dmg）
+# 3. 自动创建 GitHub Release 并上传全部产物
 on:
   push:
     tags:
       - 'v*'
 
-# 需要写权限来创建 Release 并上传附件
 permissions:
   contents: write
 
 jobs:
-  release:
-    name: 构建并发布
+  server:
+    name: 构建并发布引擎
     runs-on: ubuntu-latest
 
     steps:
@@ -27,28 +26,77 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+          cache: gradle
 
       - name: 安装 Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: web-console/package-lock.json
 
-      - name: 构建前端
+      - name: 构建 Web 控制台
         run: |
-          cd frontend
+          cd web-console
           npm ci
           npm run build
 
-      # 打包并跑全量测试，确保发布的 jar 来自通过测试的代码
-      - name: 打包（含全量测试）
-        run: ./apache-maven-3.9.6/bin/mvn clean package
+      - name: 全量测试
+        run: ./gradlew test --console=plain
 
-      # 自动创建 GitHub Release 并附上可执行 jar
+      - name: 打包引擎与 Agent
+        run: ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+
+      - name: 上传引擎产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: serverguard-server-artifacts
+          path: |
+            engine-server/build/libs/serverguard.jar
+            agent-plugin/build/libs/serverguard-agent.jar
+
+  desktop:
+    name: 构建桌面端安装包 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 构建当前平台桌面安装包
+        run: ./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+
+      - name: 上传桌面安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: aluer-desktop-${{ matrix.os }}
+          path: desktop/build/compose/binaries/main/**
+          if-no-files-found: warn
+
+  publish:
+    name: 创建 GitHub Release
+    needs: [ server, desktop ]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 下载全部产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: target/serverguard.jar
+          files: dist/**/*
           generate_release_notes: true

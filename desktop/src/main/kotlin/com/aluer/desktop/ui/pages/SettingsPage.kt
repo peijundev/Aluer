@@ -1,0 +1,444 @@
+package com.aluer.desktop.ui.pages
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.aluer.desktop.config.DesktopSettings
+import com.aluer.desktop.config.SettingsStore
+import com.aluer.desktop.data.ConnectionProbe
+import com.aluer.desktop.embedded.EmbeddedState
+import com.aluer.desktop.state.AppState
+import com.aluer.desktop.ui.AluerSpacing
+import com.aluer.desktop.ui.InlineErrorBanner
+import com.aluer.desktop.ui.KeyValueRow
+import com.aluer.desktop.ui.LoadingState
+import com.aluer.desktop.ui.SectionCard
+import com.aluer.desktop.ui.SeverityBadge
+import kotlinx.coroutines.launch
+
+private data class ProbeUiState(val success: Boolean, val message: String)
+
+/**
+ * 设置页：引擎连接、令牌、刷新、主题、连接测试，以及内嵌引擎子进程配置与启停。
+ *
+ * WHY：连接参数与内嵌引擎配置都需要落盘到 `~/.aluer/desktop-settings.json`；
+ * 令牌输入使用密码遮罩且不回显、不写日志；内嵌模式启动后自动把引擎地址切换到子进程端口。
+ */
+@Composable
+fun SettingsPage(appState: AppState) {
+    val settings by appState.settings.collectAsState()
+    val embeddedState by appState.embeddedState.collectAsState()
+    val embeddedLogs by appState.embeddedLogs.collectAsState()
+    val busyActions by appState.busyActions.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var engineUrl by remember { mutableStateOf(settings.engineUrl) }
+    var token by remember { mutableStateOf(settings.token) }
+    var showToken by remember { mutableStateOf(false) }
+    var intervalText by remember { mutableStateOf(settings.refreshIntervalSeconds.toString()) }
+    var darkTheme by remember { mutableStateOf(settings.darkTheme) }
+    var autoRefresh by remember { mutableStateOf(settings.autoRefresh) }
+    var jarPath by remember { mutableStateOf(settings.engineJarPath) }
+    var workingDir by remember { mutableStateOf(settings.workingDir) }
+    var portText by remember { mutableStateOf(settings.embeddedPort.toString()) }
+
+    var formMessage by remember { mutableStateOf<String?>(null) }
+    var formError by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var probeState by remember { mutableStateOf<ProbeUiState?>(null) }
+
+    // 按字段独立同步外部变化：顶栏切换主题/间隔时只重置对应输入，不覆盖用户正在编辑的连接参数。
+    LaunchedEffect(settings.engineUrl) { engineUrl = settings.engineUrl }
+    LaunchedEffect(settings.token) { token = settings.token }
+    LaunchedEffect(settings.refreshIntervalSeconds) { intervalText = settings.refreshIntervalSeconds.toString() }
+    LaunchedEffect(settings.darkTheme, settings.autoRefresh) {
+        darkTheme = settings.darkTheme
+        autoRefresh = settings.autoRefresh
+    }
+    LaunchedEffect(settings.engineJarPath, settings.workingDir, settings.embeddedPort) {
+        jarPath = settings.engineJarPath
+        workingDir = settings.workingDir
+        portText = settings.embeddedPort.toString()
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(AluerSpacing.lg),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(text = "客户端设置", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "持久化位置：${SettingsStore.defaultSettingsPath()}（令牌仅写入 0600 权限文件，不写日志）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            SeverityBadge(
+                text = if (settings.darkTheme) "深色主题" else "浅色主题",
+                severityKey = "info",
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.lg),
+            verticalAlignment = Alignment.Top,
+        ) {
+            SectionCard(
+                title = "引擎连接与界面",
+                subtitle = "保存后若地址或令牌变化，会自动重建 SSE 连接并立即刷新数据",
+                modifier = Modifier.weight(1f),
+            ) {
+                OutlinedTextField(
+                    value = engineUrl,
+                    onValueChange = { engineUrl = it; formError = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("引擎地址") },
+                    placeholder = { Text("http://127.0.0.1:8080") },
+                    singleLine = true,
+                    isError = DesktopSettings.validateEngineUrl(engineUrl) != null &&
+                        engineUrl.isNotBlank() && formError?.contains("地址") == true,
+                )
+                Spacer(Modifier.height(AluerSpacing.sm))
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("访问令牌（可选，Bearer token）") },
+                    placeholder = { Text("留空表示不携带 Authorization 头") },
+                    singleLine = true,
+                    visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showToken = !showToken }) {
+                            Text(if (showToken) "隐藏" else "显示")
+                        }
+                    },
+                    supportingText = {
+                        Text("令牌仅用于 Authorization: Bearer，不会出现在日志或错误提示中")
+                    },
+                )
+                Spacer(Modifier.height(AluerSpacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = intervalText,
+                        onValueChange = { intervalText = it; formError = null },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("刷新间隔（秒，1–300）") },
+                        singleLine = true,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (testing) return@OutlinedButton
+                            testing = true
+                            probeState = null
+                            scope.launch {
+                                val result = appState.testConnection(engineUrl, token)
+                                testing = false
+                                probeState = when (result) {
+                                    is ConnectionProbe.Success -> ProbeUiState(true, result.message)
+                                    is ConnectionProbe.Failure -> ProbeUiState(false, result.message)
+                                }
+                            }
+                        },
+                        enabled = !testing,
+                    ) { Text(if (testing) "测试中…" else "连接测试") }
+                }
+                probeState?.let { probe ->
+                    Spacer(Modifier.height(AluerSpacing.sm))
+                    if (probe.success) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                        ) {
+                            Text(
+                                text = probe.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.fillMaxWidth().padding(AluerSpacing.sm),
+                            )
+                        }
+                    } else {
+                        InlineErrorBanner(message = "连接测试失败：${probe.message}")
+                    }
+                }
+                Spacer(Modifier.height(AluerSpacing.md))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+                        Text("自动刷新", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = autoRefresh, onCheckedChange = { autoRefresh = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+                        Text("深色主题", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = darkTheme, onCheckedChange = { darkTheme = it })
+                    }
+                }
+                Text(
+                    text = "SSE 实时流存活时，概览轮询会自动暂停；自动刷新关闭后仍保留手动刷新与 SSE 推送。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                if (formError != null) {
+                    Spacer(Modifier.height(AluerSpacing.sm))
+                    InlineErrorBanner(message = formError ?: "")
+                }
+                if (formMessage != null && formError == null) {
+                    Spacer(Modifier.height(AluerSpacing.sm))
+                    Text(
+                        text = formMessage ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(AluerSpacing.md))
+                Button(
+                    onClick = {
+                        val interval = intervalText.trim().toIntOrNull()
+                        val port = portText.trim().toIntOrNull()
+                        val urlError = DesktopSettings.validateEngineUrl(engineUrl)
+                        val intervalError = interval?.let { DesktopSettings.validateRefreshInterval(it) }
+                            ?: "刷新间隔必须为整数"
+                        val portError = when {
+                            port == null -> "内嵌端口必须为整数"
+                            port !in 0..65535 -> "内嵌端口必须在 0–65535 之间"
+                            else -> null
+                        }
+                        val error = urlError ?: intervalError ?: portError
+                        if (error != null) {
+                            formError = error
+                            formMessage = null
+                        } else {
+                            val updated = settings.copy(
+                                engineUrl = engineUrl.trim(),
+                                token = token,
+                                refreshIntervalSeconds = interval ?: 5,
+                                darkTheme = darkTheme,
+                                autoRefresh = autoRefresh,
+                                engineJarPath = jarPath.trim(),
+                                workingDir = workingDir.trim(),
+                                embeddedPort = port ?: 0,
+                            )
+                            val ok = appState.saveConnectionSettings(updated)
+                            if (ok) {
+                                formError = null
+                                formMessage = "设置已保存并应用"
+                            } else {
+                                formError = "保存失败，请查看底部提示"
+                                formMessage = null
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("保存并应用") }
+            }
+
+            SectionCard(
+                title = "内嵌引擎",
+                subtitle = "启动 java -jar serverguard.jar 子进程，等待 /api/health 就绪后自动连接",
+                modifier = Modifier.weight(1f),
+                actions = {
+                    val state = embeddedState
+                    val (label, severity) = when (state) {
+                        EmbeddedState.Stopped -> "未运行" to "unknown"
+                        is EmbeddedState.Starting -> "启动中" to "warning"
+                        is EmbeddedState.Running -> "运行中" to "success"
+                        is EmbeddedState.Stopping -> "停止中" to "warning"
+                        is EmbeddedState.Failed -> "启动失败" to "critical"
+                        is EmbeddedState.Exited -> "已退出" to "critical"
+                    }
+                    SeverityBadge(text = label, severityKey = severity)
+                },
+            ) {
+                OutlinedTextField(
+                    value = jarPath,
+                    onValueChange = { jarPath = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("serverguard.jar 路径") },
+                    placeholder = { Text("留空自动查找 engine-server/build/libs/serverguard.jar") },
+                    singleLine = true,
+                    enabled = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting,
+                )
+                Spacer(Modifier.height(AluerSpacing.sm))
+                OutlinedTextField(
+                    value = workingDir,
+                    onValueChange = { workingDir = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("工作目录") },
+                    placeholder = { Text("留空使用当前进程工作目录") },
+                    singleLine = true,
+                    enabled = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting,
+                )
+                Spacer(Modifier.height(AluerSpacing.sm))
+                OutlinedTextField(
+                    value = portText,
+                    onValueChange = { portText = it; formError = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("首选端口（0 = 自动探测空闲端口）") },
+                    placeholder = { Text("8080") },
+                    singleLine = true,
+                    supportingText = { Text("首选端口被占用时会自动回退到系统分配的空闲端口") },
+                    enabled = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting,
+                )
+
+                Spacer(Modifier.height(AluerSpacing.sm))
+                EmbeddedStatusPanel(embeddedState)
+
+                Spacer(Modifier.height(AluerSpacing.md))
+                val starting = "embedded-start" in busyActions
+                val stopping = "embedded-stop" in busyActions
+                val isActive = embeddedState is EmbeddedState.Running || embeddedState is EmbeddedState.Starting
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                ) {
+                    Button(
+                        onClick = {
+                            val port = portText.trim().toIntOrNull()
+                            when {
+                                port == null || port !in 0..65535 -> {
+                                    formError = "内嵌端口必须为 0–65535 的整数"
+                                    formMessage = null
+                                }
+                                else -> {
+                                    formError = null
+                                    formMessage = null
+                                    appState.startEmbedded(jarPath.trim(), workingDir.trim(), port)
+                                }
+                            }
+                        },
+                        enabled = !starting && !stopping && !isActive,
+                        modifier = Modifier.weight(1f),
+                    ) { Text(if (starting) "启动中…" else "启动内嵌引擎") }
+                    OutlinedButton(
+                        onClick = { appState.stopEmbedded() },
+                        enabled = !stopping && isActive,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text(if (stopping) "停止中…" else "停止内嵌引擎") }
+                }
+
+                if (embeddedLogs.isNotEmpty()) {
+                    Spacer(Modifier.height(AluerSpacing.md))
+                    Text(
+                        text = "内嵌引擎输出（最近 ${embeddedLogs.size} 行，已脱敏令牌）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(AluerSpacing.sm),
+                        ) {
+                            embeddedLogs.takeLast(80).forEach { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionCard(
+            title = "关于连接状态",
+            subtitle = "顶栏状态胶囊与 SSE 重连策略说明",
+        ) {
+            KeyValueRow("实时流端点", "GET /api/console/stream/overview（event: overview）")
+            KeyValueRow("重连策略", "断线后 1s → 2s → 4s … 指数退避，上限 30s；存活时暂停概览轮询")
+            KeyValueRow("轮询回退", "SSE 断开或关闭时按刷新间隔轮询 /api/console/overview 与 /api/health")
+            KeyValueRow("命令行参数", "--engine-url / --token / --embedded / --engine-jar / --port")
+        }
+    }
+}
+
+@Composable
+private fun EmbeddedStatusPanel(state: EmbeddedState) {
+    when (state) {
+        EmbeddedState.Stopped -> {
+            Text(
+                text = "内嵌引擎未运行。填写配置后点击「启动内嵌引擎」。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is EmbeddedState.Starting -> LoadingState(text = state.message)
+        is EmbeddedState.Running -> {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(AluerSpacing.md)) {
+                    Text("内嵌引擎运行中", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    KeyValueRow("PID", state.pid.toString(), mono = true)
+                    KeyValueRow("端口", state.port.toString())
+                    KeyValueRow("地址", state.baseUrl, mono = true)
+                    KeyValueRow("JAR", state.jarPath, mono = true)
+                }
+            }
+        }
+        is EmbeddedState.Stopping -> Text(
+            text = "正在停止内嵌引擎（PID ${state.pid}）…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        is EmbeddedState.Failed -> InlineErrorBanner(message = "启动失败：${state.message}")
+        is EmbeddedState.Exited -> InlineErrorBanner(message = state.message)
+    }
+}
