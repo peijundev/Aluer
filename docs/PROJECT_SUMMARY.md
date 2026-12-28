@@ -56,8 +56,8 @@
 # -> agent-plugin/build/libs/serverguard-agent.jar
 
 # 运行桌面客户端 / 打包当前平台安装包
-./gradlew :desktop:run --console=plain
-./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+java -jar dist/serverguard.jar
+java -jar dist/serverguard.jar --headless
 ```
 
 测试覆盖 `protocol`、`env-manager`、`agent-acp`、`agent-plugin`、`intelligence:hooks`、`desktop`、`engine-server` 以及 `core`、`security:*`、`operations:*` 等模块，具体命令、模块清单与验证结果见 `docs/GRADLE_BUILD.md`。
@@ -89,7 +89,7 @@
 | `:operations:deploy` | `operations/deploy/` | 第三方插件系统（PluginManager 等）与 `AgentDeployService`（独立 Agent JAR 复制、SHA-256 校验） |
 | `:engine-server` | `engine-server/` | Spring Boot 启动入口、CoreBeansConfig、REST 控制器（Dashboard/Hooks/ACP/Agents/Test 等）、SSE、Agent v2 WebSocket 网关、ServerGuardService、HookService、AcpEngineService、ApiTokenFilter、健康服务与跨模块集成测试 |
 | `:agent-plugin` | `agent-plugin/` | Kotlin 重写的 Bukkit/Paper 独立插件（协议 v2）：8 个事件监听器、`AluerPlugin`、`AluerCommandExecutor`、`BukkitCommandBridge`、`AgentClient`、配置与命令校验；产出 `serverguard-agent.jar` |
-| `:desktop` | `desktop/` | Compose Multiplatform + Material 3 桌面客户端：独立连接与 `--embedded` 本地内嵌引擎模式，9 个页面 |
+| `:desktop` | `desktop/` | Compose Multiplatform + Material 3 GUI 库（合并打入单一 `serverguard.jar`，CLI + GUI 同进程），10 个页面 |
 
 > 包名约定：M1 阶段为减少存量代码 import 改动，原有 Java 包名（`com.aluer.*`、`ac.grim.grimac.utils.math`）保持不变，按职责物理拆分到各模块；例如反作弊服务位于 `security/anticheat/src/main/java/com/aluer/anticheat/{combat,movement,world,player}`，网络服务位于 `security/network/src/main/java/com/aluer/network`，纵深防御位于 `security/defense/src/main/java/com/aluer/defense`，保护类服务位于 `security/protection/src/main/java/com/aluer/{server,chat,audit,backup,punishment,vpn,world}`。新增代码采用 Kotlin，位于对应模块 `src/main/kotlin`。
 
@@ -383,8 +383,8 @@
 | `agent-plugin/src/main/resources/plugin.yml` / `config.yml` | Bukkit 插件描述与协议 v2 默认配置 |
 | `operations/deploy/src/main/kotlin/com/aluer/deploy/AgentDeployService.kt` | 独立 Agent JAR 部署、SHA-256 校验与周期补注入 |
 | `web-console/` | Material 3 Web 控制台（React 19 + Vite 6，产物输出至引擎静态资源目录） |
-| `desktop/` | Compose Multiplatform 桌面客户端（独立连接 + `--embedded`） |
-| `.github/workflows/ci.yml` / `release.yml` | CI 测试打包与三平台桌面发布工作流 |
+| `desktop/` | Compose Multiplatform GUI 库（合并进 `serverguard.jar` 单一 Aluer 本体） |
+| `.github/workflows/ci.yml` / `release.yml` | CI 测试打包与仅两个 JAR 产物发布工作流 |
 
 ---
 
@@ -392,7 +392,7 @@
 
 | 版本 | 日期 | 里程碑 |
 |------|------|--------|
-| V5.2 | 2026-12 | Gradle 8.14.3 多模块迁移与 Kotlin 重构 · Agent 协议 v2 与独立 `serverguard-agent.jar` · ACP 客户端与 ACP Hooks（移除内置模型调用） · Environment Manager · Material 3 Web/Desktop 控制台 · API/Agent 令牌访问控制 · CI/Release 支持三平台桌面安装包 |
+| V5.2 | 2026-12 | Gradle 8.14.3 多模块迁移与 Kotlin 重构 · Agent 协议 v2 与独立 `serverguard-agent.jar` · ACP 客户端与 ACP Hooks（移除内置模型调用） · Environment Manager · Material 3 Web/Desktop 控制台 · API/Agent 令牌访问控制 · 单一 Aluer 本体 JAR（GUI + CLI 合并）与 Agent 插件两个产物 |
 | V5.2 | 2026-10 | 多平台/多版本支持 · 插件系统 · Agent 自动注入与周期补注入 · Grim/NoCheatPlus 融合 · PacketEvents · 进程/文件安全扫描 · 进程定位器 |
 | V5.0 | 2026-05 | Agent 架构重构，WebSocket 实时通信 · 151 文件安全模块分包 · 全类型外挂对抗（64 模块） |
 | V4.0 | 2026-03 | 基础反作弊框架（KillAura, Reach, Speed 等） |

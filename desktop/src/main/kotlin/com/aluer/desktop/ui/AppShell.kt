@@ -59,10 +59,12 @@ import com.aluer.desktop.ui.pages.AgentsPage
 import com.aluer.desktop.ui.pages.AuditPage
 import com.aluer.desktop.ui.pages.EnvironmentPage
 import com.aluer.desktop.ui.pages.HooksPage
+import com.aluer.desktop.ui.pages.LogsPage
 import com.aluer.desktop.ui.pages.ModulesPage
 import com.aluer.desktop.ui.pages.NetworkPage
 import com.aluer.desktop.ui.pages.OverviewPage
 import com.aluer.desktop.ui.pages.SettingsPage
+import com.aluer.desktop.ui.setup.SetupWizard
 
 /** 导航栏短标签；顶栏仍显示完整页面名与说明。 */
 private fun navLabel(page: AppPage): String = when (page) {
@@ -74,6 +76,7 @@ private fun navLabel(page: AppPage): String = when (page) {
     AppPage.MODULES -> "模块"
     AppPage.NETWORK -> "网络"
     AppPage.AUDIT -> "审计"
+    AppPage.LOGS -> "日志"
     AppPage.SETTINGS -> "设置"
 }
 
@@ -90,6 +93,7 @@ fun AluerDesktopApp(appState: AppState) {
     val connection by appState.connection.collectAsState()
     val streamState by appState.streamState.collectAsState()
     val embeddedState by appState.embeddedState.collectAsState()
+    val onboarding by appState.onboarding.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(appState) {
@@ -102,6 +106,16 @@ fun AluerDesktopApp(appState: AppState) {
     }
 
     AluerTheme(darkTheme = settings.darkTheme) {
+        if (!onboarding.completed) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                SetupWizard(appState)
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            return@AluerTheme
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -139,6 +153,7 @@ fun AluerDesktopApp(appState: AppState) {
                             AppPage.MODULES -> ModulesPage(appState)
                             AppPage.NETWORK -> NetworkPage(appState)
                             AppPage.AUDIT -> AuditPage(appState)
+                            AppPage.LOGS -> LogsPage(appState)
                             AppPage.SETTINGS -> SettingsPage(appState)
                         }
                     }
@@ -445,6 +460,37 @@ private fun NavGlyph(page: AppPage, color: Color) {
                     val y = h * (0.32f + i * 0.16f)
                     drawLine(color, Offset(w * 0.34f, y), Offset(w * 0.66f, y), strokeWidth = 1.6.dp.toPx())
                 }
+            }
+            AppPage.LOGS -> {
+                // 终端窗口：矩形框 + 提示符箭头与光标线
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.08f, h * 0.14f),
+                    size = Size(w * 0.84f, h * 0.72f),
+                    cornerRadius = CornerRadius(3.dp.toPx()),
+                    style = stroke,
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.24f, h * 0.36f),
+                    Offset(w * 0.36f, h * 0.5f),
+                    strokeWidth = 1.8.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.36f, h * 0.5f),
+                    Offset(w * 0.24f, h * 0.64f),
+                    strokeWidth = 1.8.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.46f, h * 0.64f),
+                    Offset(w * 0.7f, h * 0.64f),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
             }
             AppPage.SETTINGS -> {
                 drawCircle(color = color, radius = w * 0.17f, center = Offset(w / 2f, h / 2f), style = stroke)

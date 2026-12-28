@@ -2,8 +2,8 @@ name: Release
 
 # 发布自动化：推送 v* 标签时触发
 # 1. 构建 Web 控制台 → Gradle 全量测试 → 打包 serverguard.jar 与 serverguard-agent.jar
-# 2. 三平台矩阵构建 Compose Multiplatform Desktop 安装包（Deb/Msi/Dmg）
-# 3. 自动创建 GitHub Release 并上传全部产物
+# 2. 仅产出两个发布产物：serverguard.jar（Aluer 本体，GUI + CLI 合一）与 serverguard-agent.jar（Agent 插件）
+# 3. 自动创建 GitHub Release 并上传两个 JAR
 on:
   push:
     tags:
@@ -55,38 +55,9 @@ jobs:
             engine-server/build/libs/serverguard.jar
             agent-plugin/build/libs/serverguard-agent.jar
 
-  desktop:
-    name: 构建桌面端安装包 (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-latest, windows-latest, macos-latest ]
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-
-      - name: 构建当前平台桌面安装包
-        run: ./gradlew :desktop:packageDistributionForCurrentOS --console=plain
-
-      - name: 上传桌面安装包
-        uses: actions/upload-artifact@v4
-        with:
-          name: aluer-desktop-${{ matrix.os }}
-          path: desktop/build/compose/binaries/main/**
-          if-no-files-found: warn
-
   publish:
     name: 创建 GitHub Release
-    needs: [ server, desktop ]
+    needs: [ server ]
     runs-on: ubuntu-latest
 
     steps:

@@ -49,3 +49,9 @@ forensics/
 local.properties
 .env
 .env.local
+
+# 引擎本地自动注入/生成目录
+/plugins/
+
+# 发布产物输出目录（./gradlew dist / IDE 生成产物配置）
+/dist/

@@ -60,8 +60,11 @@ fun SettingsPage(appState: AppState) {
     val settings by appState.settings.collectAsState()
     val embeddedState by appState.embeddedState.collectAsState()
     val embeddedLogs by appState.embeddedLogs.collectAsState()
+    val setupState by appState.setupStatus.collectAsState()
+    val onboarding by appState.onboarding.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { appState.refreshSetupStatus() }
 
     var engineUrl by remember { mutableStateOf(settings.engineUrl) }
     var token by remember { mutableStateOf(settings.token) }
@@ -395,13 +398,41 @@ fun SettingsPage(appState: AppState) {
         }
 
         SectionCard(
+            title = "自托管服务端与配置向导",
+            subtitle = "首次启动向导完成标记、Paper 安装与 RCON 接管状态",
+        ) {
+            val status = setupState.data
+            KeyValueRow("向导状态", if (onboarding.completed) "已完成（${onboarding.mode}）" else "未完成")
+            KeyValueRow("自托管功能", if (status?.enabled == true) "已启用" else "未启用（远程模式或未开启 SERVERGUARD_SELFHOST_ENABLED）")
+            if (status != null) {
+                KeyValueRow("阶段", status.phase)
+                if (status.paperVersion.isNotBlank()) KeyValueRow("Paper 版本", status.paperVersion, mono = true)
+                if (status.serverDir.isNotBlank()) KeyValueRow("服务端目录", status.serverDir, mono = true)
+                KeyValueRow("服务端 / RCON / Agent", "运行=${status.serverRunning} · RCON=${status.rconConnected} · Agent=${status.agentConnected}")
+                if (status.lastError.isNotBlank()) KeyValueRow("最近错误", status.lastError)
+            } else if (setupState.error != null) {
+                InlineErrorBanner(message = "读取自托管状态失败：${setupState.error}")
+            }
+            Spacer(Modifier.height(AluerSpacing.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { appState.restartSetupWizard() }) { Text("重新运行配置向导") }
+                OutlinedButton(onClick = { appState.refreshSetupStatus() }) { Text("刷新状态") }
+            }
+            Text(
+                text = "重新运行向导不会删除已有服务端文件；在向导中可重新安装或选择连接其他引擎。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SectionCard(
             title = "关于连接状态",
             subtitle = "顶栏状态胶囊与 SSE 重连策略说明",
         ) {
             KeyValueRow("实时流端点", "GET /api/console/stream/overview（event: overview）")
             KeyValueRow("重连策略", "断线后 1s → 2s → 4s … 指数退避，上限 30s；存活时暂停概览轮询")
             KeyValueRow("轮询回退", "SSE 断开或关闭时按刷新间隔轮询 /api/console/overview 与 /api/health")
-            KeyValueRow("命令行参数", "--engine-url / --token / --embedded / --engine-jar / --port")
+            KeyValueRow("命令行参数", "--local / --remote / --engine-url / --token / --engine-jar / --agent-jar / --port / --verbose")
         }
     }
 }

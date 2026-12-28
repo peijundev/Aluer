@@ -31,9 +31,8 @@ public class RequestLoggingFilter implements Filter {
             HttpServletResponse httpResponse = (HttpServletResponse) response;
             int status = httpResponse.getStatus();
 
-            if (status >= 400 || duration > 1000) {
-                logger.debug("{} {} → {} ({}ms)", httpRequest.getMethod(), httpRequest.getRequestURI(), status, duration);
-            }
+            // Verbose/Debug 模式（com.aluer=DEBUG）下记录全部请求；默认 INFO 级别不输出。
+            logger.debug("{} {} → {} ({}ms)", httpRequest.getMethod(), httpRequest.getRequestURI(), status, duration);
 
             if (status >= 500) {
                 logger.warn("Server error: {} {} → {} ({}ms)", httpRequest.getMethod(), httpRequest.getRequestURI(), status, duration);

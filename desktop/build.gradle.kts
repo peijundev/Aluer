@@ -1,10 +1,10 @@
-// desktop：Compose Multiplatform Desktop 客户端（Material 3 设计语言）
+// desktop：Compose Multiplatform Desktop GUI 库（Material 3 设计语言）
 //
-// 支持两种运行形态：
-// - 独立客户端：通过 HTTP/SSE/WS 连接任意 ServerGuard 引擎地址；
-// - 本地内嵌模式（--embedded）：以子进程方式启动同仓库 serverguard.jar 后作为客户端连接。
+// 已合并入 Aluer 本体 JAR（engine-server / serverguard.jar），由 AluerLauncher 在同一 JVM，
+// 进程中与 Spring Boot CLI 一同启动；不再产出独立的桌面安装包或可执行发行版。
+// 本模块保留为 GUI 代码库与单元测试模块，并作为 engine-server 的运行时依赖。
+// 仍支持通过 HTTP/SSE 连接远程引擎（独立模式由 AluerLauncher 传参控制）。
 
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -34,22 +34,4 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-}
-
-compose.desktop {
-    application {
-        mainClass = "com.aluer.desktop.MainKt"
-
-        nativeDistributions {
-            targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Dmg)
-            packageName = "Aluer-Desktop"
-            packageVersion = "5.2.0"
-            description = "Aluer ServerGuard Desktop Console"
-            vendor = "Aluer"
-
-            linux {
-                packageName = "aluer-desktop"
-            }
-        }
-    }
 }

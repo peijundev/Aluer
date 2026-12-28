@@ -1,8 +1,8 @@
 name: CI
 
 # 持续集成：每次推送到 main 或发起 PR 时触发
-# 流程：构建 Material 3 Web 控制台 → Gradle 全量测试（含存量方言测试与新增模块测试）
-#      → 打包引擎 fat jar 与独立 Agent 插件 JAR
+# 流程：构建 Material 3 Web 控制台 → Gradle 全量测试
+#      → 打包两个发布产物：serverguard.jar（Aluer 本体：CLI + GUI 合一）与 serverguard-agent.jar（Agent 插件）
 on:
   push:
     branches: [ main ]
@@ -44,7 +44,7 @@ jobs:
       - name: Gradle 全量测试
         run: ./gradlew test --console=plain
 
-      - name: 打包引擎与 Agent 产物
+      - name: 打包 Aluer 本体与 Agent 插件（两个产物）
         run: ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
 
       - name: 上传测试报告

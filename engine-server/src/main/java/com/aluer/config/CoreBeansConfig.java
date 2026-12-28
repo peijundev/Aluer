@@ -1,5 +1,6 @@
 package com.aluer.config;
 
+import com.aluer.server.logs.LogSecretRedactor;
 import com.aluer.service.RconClient;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -31,5 +32,16 @@ public class CoreBeansConfig {
     @Bean
     public RconClient rconClient(ServerGuardConfig config) {
         return new RconClient(config);
+    }
+
+    /**
+     * 启动时把已配置的敏感值登记到日志脱敏器，避免日志/SSE 泄露令牌与 RCON 密码。
+     */
+    @Bean
+    public Object logSecretBootstrap(ServerGuardConfig config) {
+        LogSecretRedactor.INSTANCE.registerSecret(config.getDashboard().getApiToken());
+        LogSecretRedactor.INSTANCE.registerSecret(config.getMinecraft().getAgentToken());
+        LogSecretRedactor.INSTANCE.registerSecret(config.getMinecraft().getRcon().getPassword());
+        return new Object();
     }
 }

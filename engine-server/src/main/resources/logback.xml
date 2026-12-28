@@ -1,21 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <property name="LOG_PATH" value="${user.home}/logs"/>
+    <property name="LOG_DIR" value="${SERVERGUARD_LOG_DIR:-${user.home}/.aluer/logs}"/>
     <property name="LOG_FILE" value="serverguard"/>
-    
+
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
-        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
-            <level>WARN</level>
-        </filter>
         <encoder>
-            <pattern>%d{HH:mm:ss} %-5level %logger{24} - %msg%n</pattern>
+            <pattern>%d{HH:mm:ss.SSS} %highlight(%-5level) %cyan(%logger{28}) - %msg%n</pattern>
         </encoder>
     </appender>
-    
+
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>${LOG_PATH}/${LOG_FILE}.log</file>
+        <file>${LOG_DIR}/${LOG_FILE}.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_PATH}/${LOG_FILE}.%d{yyyy-MM-dd}.log</fileNamePattern>
+            <fileNamePattern>${LOG_DIR}/${LOG_FILE}.%d{yyyy-MM-dd}.log</fileNamePattern>
             <maxHistory>30</maxHistory>
             <totalSizeCap>1GB</totalSizeCap>
         </rollingPolicy>
@@ -23,12 +20,15 @@
             <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
         </encoder>
     </appender>
-    
-    <logger name="com.aluer" level="INFO"/>
-    <logger name="org.springframework" level="INFO"/>
-    
-    <root level="INFO">
+
+    <!-- 全量日志总线：供 /api/logs/history 与 /api/logs/stream 使用 -->
+    <appender name="STREAM" class="com.aluer.server.logs.LogStreamAppender"/>
+
+    <logger name="com.aluer" level="${SERVERGUARD_COM_AULER_LOG_LEVEL:-INFO}"/>
+
+    <root level="${SERVERGUARD_LOG_LEVEL:-INFO}">
         <appender-ref ref="CONSOLE"/>
         <appender-ref ref="FILE"/>
+        <appender-ref ref="STREAM"/>
     </root>
 </configuration>

@@ -32,6 +32,12 @@ data class EmbeddedEngineConfig(
     val preferredPort: Int = 8080,
     /** 健康检查用 Bearer 令牌，仅内存使用，不写入命令行参数与日志。 */
     val token: String = "",
+    /** I/O 模式：TERMINAL 在可见终端中运行 Spring Boot/Spring Shell；PIPE 捕获日志到桌面。 */
+    val ioMode: EngineIoMode = EngineIoMode.PIPE,
+    /** 传给引擎的 Agent 插件 JAR 路径（自托管初始化使用）。 */
+    val agentJarPath: String = "",
+    /** 是否以 Verbose/Debug 日志级别启动本地引擎。 */
+    val verbose: Boolean = false,
 )
 
 /** 内嵌引擎生命周期状态。 */
@@ -80,6 +86,8 @@ class EmbeddedEngineManager(
     private val healthTimeoutMillis: Long = 30_000L,
     private val healthPollIntervalMillis: Long = 500L,
     private val baseDirProvider: () -> Path = { Paths.get(System.getProperty("user.dir") ?: ".").toAbsolutePath() },
+    private val terminalLauncher: TerminalLauncher = SystemTerminalLauncher(),
+    private val ttyDetector: () -> Boolean = { TerminalSupport.isTtyAttached() },
 ) {
     private val lifecycleMutex = Mutex()
     private val _state = MutableStateFlow<EmbeddedState>(EmbeddedState.Stopped)
@@ -97,6 +105,12 @@ class EmbeddedEngineManager(
 
     @Volatile
     private var activeToken: String = ""
+
+    @Volatile
+    private var viaTerminalWrapper: Boolean = false
+
+    @Volatile
+    private var inheritedTerminal: Boolean = false
 
     /** 当前子进程 PID；未运行时返回 null。 */
     fun currentPid(): Long? = process?.takeIf { it.isAlive }?.pid()
@@ -125,6 +139,11 @@ class EmbeddedEngineManager(
         val candidates = buildList {
             add(workDir.resolve("serverguard.jar"))
             add(cwd.resolve("serverguard.jar"))
+            val resourcesDir = System.getProperty("compose.application.resources.dir")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
+            if (resourcesDir != null) {
+                add(resourcesDir.resolve("engine").resolve("serverguard.jar"))
+                add(resourcesDir.resolve("serverguard.jar"))
+            }
             var cursor: Path? = cwd
             repeat(6) {
                 val dir = cursor ?: return@repeat
@@ -165,18 +184,28 @@ class EmbeddedEngineManager(
             activeToken = config.token
             _state.value = EmbeddedState.Starting("启动内嵌引擎：端口 $port")
             appendLog("[desktop] 启动内嵌引擎，端口 $port，JAR=${jar.fileName}")
-            val started = ProcessBuilder(command)
-                .directory(workDir.toFile())
-                .redirectErrorStream(true)
-                .start()
+            val spawned = spawnEngine(command, workDir, config, port)
+            val started = spawned.process
+            inheritedTerminal = spawned.inherited
+            viaTerminalWrapper = spawned.wrapper
             process = started
-            startLogPump(started)
+            if (spawned.inherited) {
+                appendLog("[desktop] 引擎已在当前终端启动（Spring Boot + Spring Shell），GUI 同时连接 $baseUrl")
+                startExitWatcher(started)
+            } else if (spawned.wrapper) {
+                appendLog("[desktop] 已打开系统终端运行引擎（Spring Shell 在终端中交互），GUI 连接 $baseUrl")
+            } else {
+                if (config.ioMode == EngineIoMode.TERMINAL) {
+                    appendLog("[desktop] 当前环境无可用终端，已回退管道日志模式（Spring Shell 不可交互，日志见日志页）")
+                }
+                startLogPump(started)
+            }
             _state.value = EmbeddedState.Starting("等待健康检查 $baseUrl/api/health")
 
             val deadline = System.currentTimeMillis() + healthTimeoutMillis
             var lastFailure = "尚未就绪"
             while (System.currentTimeMillis() < deadline) {
-                if (!started.isAlive) {
+                if (!viaTerminalWrapper && !started.isAlive) {
                     val code = started.exitValue()
                     process = null
                     _state.value = EmbeddedState.Exited(code, "内嵌引擎进程提前退出（退出码 $code）")
@@ -240,14 +269,77 @@ class EmbeddedEngineManager(
         val proc = process ?: return
         process = null
         runCatching {
-            proc.destroy()
+            destroyTree(proc, forcibly = false)
             if (!proc.waitFor(2, TimeUnit.SECONDS)) {
-                proc.destroyForcibly()
+                destroyTree(proc, forcibly = true)
                 proc.waitFor(1, TimeUnit.SECONDS)
             }
         }
         activeToken = ""
+        inheritedTerminal = false
+        viaTerminalWrapper = false
         _state.value = EmbeddedState.Stopped
+    }
+
+    private data class SpawnedEngine(val process: Process, val inherited: Boolean, val wrapper: Boolean)
+
+    /** 按 I/O 模式启动引擎子进程：TTY 继承 → 系统终端模拟器 → 管道回退。 */
+    private fun spawnEngine(command: List<String>, workDir: Path, config: EmbeddedEngineConfig, port: Int): SpawnedEngine {
+        val env = buildEnvironment(config, port)
+        if (config.ioMode == EngineIoMode.TERMINAL) {
+            if (ttyDetector()) {
+                val builder = ProcessBuilder(command)
+                    .directory(workDir.toFile())
+                    .inheritIO()
+                builder.environment().putAll(env)
+                return SpawnedEngine(builder.start(), inherited = true, wrapper = false)
+            }
+            val terminalProcess = runCatching { terminalLauncher.launch(command, workDir, env) }.getOrNull()
+            if (terminalProcess != null) {
+                return SpawnedEngine(terminalProcess, inherited = false, wrapper = true)
+            }
+        }
+        val builder = ProcessBuilder(command)
+            .directory(workDir.toFile())
+            .redirectErrorStream(true)
+        builder.environment().putAll(env)
+        return SpawnedEngine(builder.start(), inherited = false, wrapper = false)
+    }
+
+    /**
+     * 构造引擎子进程环境变量。
+     *
+     * WHY：端口/地址/工作目录通过环境变量传给 Spring Boot，而不是 CLI 参数：
+     * Spring Shell 在非交互模式下会把剩余 argv 当作 shell 命令执行，导致
+     * `No command found for '--server.port=...'` 启动失败；同时令牌也不会出现在进程命令行中。
+     */
+    private fun buildEnvironment(config: EmbeddedEngineConfig, port: Int): Map<String, String> {
+        val env = LinkedHashMap<String, String>()
+        env["SERVERGUARD_SELFHOST_ENABLED"] = "true"
+        env["SERVER_PORT"] = port.toString()
+        env["SERVER_ADDRESS"] = "127.0.0.1"
+        if (config.workingDir.isNotBlank()) env["SERVERGUARD_WORKING_DIR"] = config.workingDir
+        if (config.token.isNotBlank()) env["SERVERGUARD_API_TOKEN"] = config.token
+        if (config.agentJarPath.isNotBlank()) env["SERVERGUARD_AGENT_JAR_PATH"] = config.agentJarPath
+        if (config.verbose) {
+            env["SERVERGUARD_VERBOSE"] = "true"
+            env["SERVERGUARD_LOG_LEVEL"] = "DEBUG"
+        }
+        return env
+    }
+
+    /** 继承终端模式下不读取 stdio，仅等待进程退出并同步状态。 */
+    private fun startExitWatcher(proc: Process) {
+        val thread = Thread({
+            val code = runCatching { proc.waitFor() }.getOrDefault(-1)
+            if (process === proc && _state.value is EmbeddedState.Running) {
+                process = null
+                _state.value = EmbeddedState.Exited(code, "内嵌引擎进程已退出（退出码 $code）")
+                appendLog("[desktop] 内嵌引擎已退出（退出码 $code）")
+            }
+        }, "aluer-embedded-exit-watcher")
+        thread.isDaemon = true
+        thread.start()
     }
 
     /** 读取子进程合并后的 stdout/stderr，持续追加日志；并检测运行期意外退出。 */
@@ -284,15 +376,24 @@ class EmbeddedEngineManager(
 
     private suspend fun reapProcess(proc: Process) {
         runCatching {
-            proc.destroy()
+            destroyTree(proc, forcibly = false)
             if (proc.isAlive) {
                 withContext(Dispatchers.IO) { proc.waitFor(5, TimeUnit.SECONDS) }
             }
             if (proc.isAlive) {
-                proc.destroyForcibly()
+                destroyTree(proc, forcibly = true)
                 withContext(Dispatchers.IO) { proc.waitFor(2, TimeUnit.SECONDS) }
             }
         }
+    }
+
+    /** 先终止后代进程（如终端模拟器/包装 shell 中的引擎），再终止进程自身。 */
+    private fun destroyTree(proc: Process, forcibly: Boolean) {
+        val descendants = runCatching { proc.toHandle().descendants().toList() }.getOrDefault(emptyList())
+        for (child in descendants.asReversed()) {
+            runCatching { if (forcibly) child.destroyForcibly() else child.destroy() }
+        }
+        runCatching { if (forcibly) proc.destroyForcibly() else proc.destroy() }
     }
 
     private fun resolveWorkingDir(raw: String, base: Path): Path {
@@ -336,19 +437,69 @@ class EmbeddedEngineManager(
             }.getOrDefault(false)
         }
 
-        /** 默认启动命令：`java -jar serverguard.jar --server.port=<port> --server.address=127.0.0.1`。 */
-        fun defaultCommand(config: EmbeddedEngineConfig, jar: Path, port: Int): List<String> {
-            val javaBin = Paths.get(System.getProperty("java.home") ?: "", "bin", javaExecutableName())
-            val executable = if (Files.isExecutable(javaBin)) javaBin.toString() else "java"
-            return buildList {
-                add(executable)
-                add("-jar")
-                add(jar.toString())
-                add("--server.port=$port")
-                add("--server.address=127.0.0.1")
-                val workDir = config.workingDir.trim()
-                if (workDir.isNotEmpty()) add("--serverguard.minecraft.working-dir=$workDir")
+        /**
+         * 查找 Agent 插件 JAR（serverguard-agent.jar）。
+         *
+         * 查找顺序：显式路径 → 工作目录/当前目录 → 打包资源目录 → 仓库构建产物 → ~/.aluer/runtime。
+         * 返回 null 时调用方仍可将空路径传给引擎，由引擎侧 AgentDeployService 继续按配置查找。
+         */
+        fun locateAgentJar(explicitPath: String = "", baseDir: Path = Paths.get(System.getProperty("user.dir") ?: ".").toAbsolutePath()): Path? {
+            val explicit = explicitPath.trim()
+            if (explicit.isNotEmpty()) {
+                val candidate = Paths.get(explicit).let { if (it.isAbsolute) it else baseDir.resolve(it) }.normalize().toAbsolutePath()
+                return candidate.takeIf { Files.isRegularFile(it) }
             }
+            val candidates = mutableListOf<Path>()
+            candidates.add(baseDir.resolve("serverguard-agent.jar"))
+            candidates.add(baseDir.resolve("plugins").resolve("serverguard-agent.jar"))
+            val resourcesDir = System.getProperty("compose.application.resources.dir")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
+            if (resourcesDir != null) {
+                candidates.add(resourcesDir.resolve("agent").resolve("serverguard-agent.jar"))
+                candidates.add(resourcesDir.resolve("serverguard-agent.jar"))
+            }
+            var cursor: Path? = baseDir
+            repeat(6) {
+                val dir = cursor ?: return@repeat
+                candidates.add(dir.resolve("agent-plugin").resolve("build").resolve("libs").resolve("serverguard-agent.jar"))
+                candidates.add(dir.resolve("build").resolve("libs").resolve("serverguard-agent.jar"))
+                cursor = dir.parent
+            }
+            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
+            if (home != null) {
+                candidates.add(Paths.get(home, ".aluer", "runtime", "serverguard-agent.jar"))
+                candidates.add(Paths.get(home, ".aluer", "serverguard-agent.jar"))
+            }
+            return candidates.firstOrNull { Files.isRegularFile(it) }?.normalize()?.toAbsolutePath()
+        }
+
+        /**
+         * 解析可用于启动引擎的 Java 可执行文件。
+         *
+         * Compose jlink 运行时镜像不包含 bin/java，因此依次尝试：当前 java.home、JAVA_HOME、
+         * 常见 Linux JDK 目录，最后回退 PATH 中的 `java`。本地自托管需要 Java 21+。
+         */
+        fun resolveJavaExecutable(): String {
+            val exe = javaExecutableName()
+            val candidates = mutableListOf<Path>()
+            System.getProperty("java.home")?.takeIf { it.isNotBlank() }?.let { candidates.add(Paths.get(it, "bin", exe)) }
+            System.getenv("JAVA_HOME")?.takeIf { it.isNotBlank() }?.let { candidates.add(Paths.get(it, "bin", exe)) }
+            listOf(
+                "/usr/lib/jvm/java-21-openjdk/bin/java",
+                "/usr/lib/jvm/java-21-openjdk-amd64/bin/java",
+                "/usr/lib/jvm/default-java/bin/java",
+            ).forEach { candidates.add(Paths.get(it)) }
+            return candidates.firstOrNull { Files.isExecutable(it) }?.toString() ?: "java"
+        }
+
+        /**
+         * 默认启动命令：`java -jar serverguard.jar`。
+         *
+         * 端口/地址/工作目录/令牌通过 [buildEnvironment] 生成的环境变量传递，避免被 Spring Shell
+         * 非交互模式误当作命令参数。保留 [port] 参数用于签名兼容与调用方明确意图。
+         */
+        @Suppress("UNUSED_PARAMETER")
+        fun defaultCommand(config: EmbeddedEngineConfig, jar: Path, port: Int): List<String> {
+            return listOf(resolveJavaExecutable(), "-jar", jar.toString())
         }
 
         private fun javaExecutableName(): String =

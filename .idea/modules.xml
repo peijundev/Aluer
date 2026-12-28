@@ -2,7 +2,10 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/serverguard.iml" filepath="$PROJECT_DIR$/serverguard.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-plugin/aluer-serverguard.agent-plugin.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-plugin/aluer-serverguard.agent-plugin.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/aluer-serverguard.core.main.iml" filepath="$PROJECT_DIR$/.idea/modules/core/aluer-serverguard.core.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/engine-server/aluer-serverguard.engine-server.main.iml" filepath="$PROJECT_DIR$/.idea/modules/engine-server/aluer-serverguard.engine-server.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/security/anticheat/aluer-serverguard.security.anticheat.main.iml" filepath="$PROJECT_DIR$/.idea/modules/security/anticheat/aluer-serverguard.security.anticheat.main.iml" />
     </modules>
   </component>
 </project>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="GradleMigrationSettings" migrationVersion="1" />
+  <component name="GradleSettings">
+    <option name="linkedExternalProjectsSettings">
+      <GradleProjectSettings>
+        <option name="externalProjectPath" value="$PROJECT_DIR$" />
+        <option name="gradleJvm" value="ms-21" />
+        <option name="modules">
+          <set>
+            <option value="$PROJECT_DIR$" />
+            <option value="$PROJECT_DIR$/agent-acp" />
+            <option value="$PROJECT_DIR$/agent-plugin" />
+            <option value="$PROJECT_DIR$/core" />
+            <option value="$PROJECT_DIR$/desktop" />
+            <option value="$PROJECT_DIR$/engine-server" />
+            <option value="$PROJECT_DIR$/env-manager" />
+            <option value="$PROJECT_DIR$/intelligence" />
+            <option value="$PROJECT_DIR$/intelligence/ai" />
+            <option value="$PROJECT_DIR$/intelligence/hooks" />
+            <option value="$PROJECT_DIR$/intelligence/kernel" />
+            <option value="$PROJECT_DIR$/intelligence/ml" />
+            <option value="$PROJECT_DIR$/operations" />
+            <option value="$PROJECT_DIR$/operations/cli" />
+            <option value="$PROJECT_DIR$/operations/console" />
+            <option value="$PROJECT_DIR$/operations/deploy" />
+            <option value="$PROJECT_DIR$/operations/monitor" />
+            <option value="$PROJECT_DIR$/operations/notify" />
+            <option value="$PROJECT_DIR$/operations/selfhost" />
+            <option value="$PROJECT_DIR$/protocol" />
+            <option value="$PROJECT_DIR$/security" />
+            <option value="$PROJECT_DIR$/security/anticheat" />
+            <option value="$PROJECT_DIR$/security/defense" />
+            <option value="$PROJECT_DIR$/security/network" />
+            <option value="$PROJECT_DIR$/security/protection" />
+          </set>
+        </option>
+      </GradleProjectSettings>
+    </option>
+  </component>
+</project>

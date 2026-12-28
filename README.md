@@ -76,7 +76,7 @@ Aluer ServerGuard 是一款**专为 Minecraft 服务器打造的新一代智能�
 | **主机安全扫描** | 挖矿木马 / 反弹 Shell / webshell / 后门脚本 / 进程注入检测 |
 | **服务器自愈** | TPS < 12 或 CPU > 92% 或 Memory > 95% 自动触发恢复流程（备份 → 清理实体 → 限制连接 → 白名单 → 软重启） |
 | **双模式部署** | Agent Plugin 模式（推荐，< 1ms 延迟）+ External RCON 模式（零侵入） |
-| **Material 3 控制台** | Web（`web-console/`，Vite + React）与桌面端（Compose Multiplatform，支持 `--embedded` 本地内嵌引擎） |
+| **Material 3 控制台** | Web（`web-console/`，Vite + React）与合并入单一 `serverguard.jar` 的 Compose Multiplatform GUI（同进程运行 CLI + GUI） |
 | **接口与 Agent 访问控制** | `SERVERGUARD_API_TOKEN` 保护 `/api/**`；`SERVERGUARD_AGENT_TOKEN` 保护 Agent 握手；Profile 与日志统一脱敏 |
 | **170+ 安全模块** | 反作弊 / 网络安全 / 协议验证 / 主机安全 / 入侵检测 / 取证分析 / 合规审计 / 运维自动化 |
 
@@ -97,7 +97,7 @@ java -jar serverguard.jar
 open http://localhost:8080
 ```
 
-> Release 同时提供独立 Agent 插件 `serverguard-agent.jar` 与三平台桌面安装包（Deb / Msi / Dmg）。
+> Release 仅提供两个产物：Aluer 本体 `serverguard.jar`（同一 JAR 内包含 Spring 终端 CLI 与 Compose GUI）与独立 Agent 插件 `serverguard-agent.jar`。
 
 ### 方式二：Agent Plugin 模式（生产环境推荐）
 
@@ -148,9 +148,9 @@ cd ..
 #   engine-server/build/libs/serverguard.jar
 #   agent-plugin/build/libs/serverguard-agent.jar
 
-# 可选：运行桌面端 / 打包桌面安装包
-./gradlew :desktop:run --console=plain
-./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+# 启动 Aluer 本体（当前终端 Spring Boot/Shell CLI + GUI；无显示环境自动仅 CLI）
+java -jar dist/serverguard.jar
+# 或 ./aluer（自动构建并启动）；强制 CLI：java -jar dist/serverguard.jar --headless
 ```
 
 > 根目录旧 Maven 构建（`pom.xml`、`apache-maven-3.9.6/` 与 `mvn` 命令）已移除；Gradle Wrapper 与依赖仓库默认优先使用阿里云镜像（见 `gradle/wrapper/gradle-wrapper.properties` 与 `settings.gradle.kts`）。`frontend/` 旧前端目录已被 `web-console/` 取代，不再参与构建。
@@ -161,7 +161,7 @@ cd ..
 
 | 版本 | 日期 | 核心更新 |
 |------|------|----------|
-| **V5.2（当前重构迭代）** | 2026-12 | Gradle 8.14.3 多模块迁移（20 个子项目）与 Kotlin 2.5.0 重构 · Agent 协议 v2（`/agent/v2`）与独立 `serverguard-agent.jar` · ACP 客户端运行时与 ACP Hooks（彻底移除内置大模型 API 调用）· Environment Manager · Material 3 Web 控制台（`web-console/`）与 Compose Multiplatform 桌面客户端 · API/Agent 令牌访问控制 · CI/Release 支持三平台桌面安装包 |
+| **V5.2（当前重构迭代）** | 2026-12 | Gradle 8.14.3 多模块迁移（20 个子项目）与 Kotlin 2.5.0 重构 · Agent 协议 v2（`/agent/v2`）与独立 `serverguard-agent.jar` · ACP 客户端运行时与 ACP Hooks（彻底移除内置大模型 API 调用）· Environment Manager · Material 3 Web 控制台（`web-console/`）与 Compose Multiplatform GUI（已合并入单一 Aluer 本体 JAR，GUI + CLI 同进程） · API/Agent 令牌访问控制 · Release 仅产出 Aluer 本体与 Agent 插件两个 JAR |
 | **V5.2（基础能力）** | 2026-10 | 多平台/多版本支持（Spigot/Paper/Purpur/Folia 1.12.2+）· ServerGuard 插件系统 · Agent 自动注入与周期补注入 · 融合 Grim（BadPackets/AimModulo360/GroundSpoof）与 NoCheatPlus（NoSwing/GodMode/FastHeal/NoWeb/FastLadder）· PacketEvents 依赖 · 进程/文件安全扫描 · 进程定位器 |
 | **V5.0** | 2026-05 | Agent WebSocket 架构重构 · 151 文件安全模块分包 · 全类型外挂对抗（战斗/移动/世界/玩家 64 模块）· AI/ML 行为分析 · 网络安全 · 服务器漏洞防护 |
 | **V4.0** | 2026-03 | 29 模块安全大扩展：KillAura · Reach · Speed · Jesus · NoFall · Scaffold · Nuker · AutoClicker · 玩家行为 · 服务器保护 · 聊天安全 · 访问控制 |
@@ -544,7 +544,7 @@ serverguard:
 ## Material 3 控制台与桌面客户端
 
 - **Web 控制台**（`web-console/`）：Vite 6 + React 19 + Material 3 设计语言，构建产物输出到 `engine-server/src/main/resources/static`，随引擎同源托管。开发模式使用 `npm run dev`，监听 `0.0.0.0:4173` 并将 `/api` 代理到 `http://localhost:8080`。页面包括总览（SSE 实时流）、Agents、ACP、Hooks、环境、模块、网络、审计、设置；支持配置引擎地址与 API 令牌、深色/浅色主题与刷新间隔。
-- **桌面客户端**（`:desktop`）：Compose Multiplatform 1.13.0 + Material 3，页面与 Web 控制台一致；支持独立连接任意引擎（`--engine-url`、`--token`）与 `--embedded` 本地内嵌模式（自动拉起/回收 `serverguard.jar` 子进程，支持 `--engine-jar`、`--port`），设置持久化至 `~/.aluer/desktop-settings.json`（0600 权限，令牌脱敏）。
+- **GUI（已合并入 Aluer 本体 JAR）**：Compose Multiplatform 1.13.0 + Material 3，页面包括总览、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置。运行 `java -jar dist/serverguard.jar` 或 `./aluer` 时，同一进程同时启动 Spring Boot 引擎、终端 Spring Shell（CLI）与 GUI 窗口；无显示环境（服务器/容器）自动仅启动 CLI，`--headless` 可强制 CLI。首次启动显示配置向导，可走 **自托管** 流程：选择 Paper 版本（Fill v3 实时目录）→ 下载并校验 SHA-256（黑色安装终端）→ 展示并确认 EULA → 自动初始化服务端、注入 Agent 插件、启动 Paper 并连接 RCON 接管。日志页展示引擎/Minecraft/安装器/ACP/桌面全量日志，支持筛选、搜索高亮、Verbose（DEBUG/TRACE）与 SSE 实时流。最终只发布两个产物：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）。详见 `docs/DESKTOP_CLIENT.md`、`docs/SELF_HOSTED_SETUP.md`、`docs/LOGGING.md`。
 - **旧前端与静态资源**：`frontend/` 与旧 Nebula Console 静态资源已被 `web-console/` 取代，不参与当前构建；Vite 构建会清空 `engine-server/src/main/resources/static` 避免旧产物残留。
 
 ---
@@ -883,9 +883,9 @@ cd web-console && npm ci && npm run build && cd ..
 # 产物：engine-server/build/libs/serverguard.jar
 #       agent-plugin/build/libs/serverguard-agent.jar
 
-# 运行桌面客户端 / 打包当前平台安装包
-./gradlew :desktop:run --console=plain
-./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+# 启动 Aluer 本体（GUI + CLI 合一）；无显示环境自动 CLI
+java -jar dist/serverguard.jar
+java -jar dist/serverguard.jar --headless
 
 # 清理全部构建产物
 ./gradlew clean --console=plain
@@ -898,7 +898,7 @@ cd web-console && npm ci && npm run build && cd ..
 项目内置 GitHub Actions 工作流（`.github/workflows/`）：
 
 - **`ci.yml`**：推送到 `main` 或发起 PR 时触发。安装 JDK 21 与 Node.js 20 → 在 `web-console/` 执行 `npm ci && npm run build` → `./gradlew test --console=plain` 跑全量模块测试 → `./gradlew :engine-server:bootJar :agent-plugin:jar` 打包 → 上传各模块测试报告与 `serverguard.jar`、`serverguard-agent.jar` 产物。
-- **`release.yml`**：推送 `v*` 标签时触发。`server` 作业构建 Web 控制台、执行 `./gradlew test` 并打包引擎与 Agent 产物；`desktop` 作业在 `ubuntu-latest` / `windows-latest` / `macos-latest` 三平台矩阵执行 `./gradlew :desktop:packageDistributionForCurrentOS` 生成 Deb / Msi / Dmg 安装包；`publish` 作业汇总全部产物并自动创建 GitHub Release。
+- **`release.yml`**：推送 `v*` 标签时触发。构建 Web 控制台、执行 `./gradlew test`，仅打包两个发布产物：`serverguard.jar`（Aluer 本体：GUI + CLI 合一）与 `serverguard-agent.jar`（Agent 插件），并创建 GitHub Release 上传这两个 JAR。
 
 ### 一键部署脚本
 
@@ -1001,7 +1001,7 @@ Aluer/
 ├── Dockerfile                                 # 多阶段构建（web-console → Gradle 打包 → JRE 21）
 ├── .dockerignore / docker-compose.yml         # 容器构建上下文与 Compose 编排（含 API/Agent 令牌示例）
 ├── k8s/                                       # Kubernetes 清单（ConfigMap/Secret/PVC/Deployment/Service）
-├── .github/workflows/                         # CI 与 Release（三平台桌面安装包矩阵）
+├── .github/workflows/                         # CI 与 Release（仅两个 JAR 产物）
 ├── docs/
 │   ├── ARCHITECTURE.md                        # 架构说明（Gradle 多模块重构后）
 │   ├── AGENT_PROTOCOL.md                      # Agent 协议 v2 详细说明
@@ -1050,7 +1050,7 @@ Aluer/
 │       ├── kotlin/com/aluer/agent/plugin/     # AluerPlugin、AluerCommandExecutor、BukkitCommandBridge、
 │       │                                     # CommandInputValidator、client/、config/、listener/（8 个监听器）
 │       └── resources/                         # plugin.yml、config.yml（协议 v2）
-├── desktop/                                   # Compose Multiplatform + Material 3 桌面客户端
+├── desktop/                                   # Compose Multiplatform + Material 3 GUI 库（合并进 serverguard.jar）
 │   └── src/main/kotlin/com/aluer/desktop/     # Main、cli、config、embedded、data、state、ui/pages
 ├── web-console/                               # Material 3 Web 控制台（React 19 + Vite 6，取代旧前端）
 │   ├── package.json / vite.config.js          # dev 端口 4173，/api 代理 8080，build 输出到引擎 static
@@ -1195,7 +1195,7 @@ External 模式适合不想安装插件的临时评测或已有其他反作弊�
 1. 在 Web 控制台“环境”页或 `POST /api/acp/profiles` 创建 Environment Profile，在 `acpAgents` 中配置 `claude-code-acp`、`codex-acp` 或自定义命令及权限模式（`READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS`）；
 2. 在“ACP”页或 `POST /api/acp/profiles/{profileId}/agents/{agentId}/start` 启动 Agent，必要时用 `POST /api/acp/agents/{agentId}/prompt` 验证；
 3. 在“Hooks”页或 `POST /api/hooks` 创建 Hook（选择触发点、绑定 Agent、配置提示模板与策略），用 `POST /api/hooks/{id}/test` 测试，`GET /api/hooks/history` 查看运行记录；
-4. 桌面客户端通过 `./gradlew :desktop:run` 启动；可在设置页连接远程引擎，或使用 `--embedded --engine-jar <serverguard.jar>` 启动本地内嵌引擎。设置保存于 `~/.aluer/desktop-settings.json`。
+4. GUI 与 CLI 合并在 `serverguard.jar` 中：`java -jar dist/serverguard.jar`（或 `./aluer`）同时启动 Spring 终端与 GUI；无显示环境自动 CLI，`--headless` 强制 CLI。设置保存于 `~/.aluer/desktop-settings.json`。
 </details>
 
 <details>

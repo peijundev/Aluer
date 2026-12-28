@@ -52,6 +52,7 @@ import kotlin.time.Duration
  * @property onCloseAction 关闭时执行的外部清理动作（通常用于销毁子进程）
  * @property stderrCapacity stderr 环形缓冲保留的最大行数
  * @property defaultTimeout sendRequest 未显式指定超时时使用的默认超时
+ * @property stderrLineHandler 可选 stderr 行回调（用于接入引擎全量日志总线，不影响旧环形缓冲）
  */
 class StdioJsonRpcTransport(
     private val childStdout: InputStream,
@@ -59,7 +60,8 @@ class StdioJsonRpcTransport(
     private val childStderr: InputStream? = null,
     private val onCloseAction: (() -> Unit)? = null,
     private val stderrCapacity: Int = DEFAULT_STDERR_CAPACITY,
-    private val defaultTimeout: Duration = JsonRpcTransport.DEFAULT_REQUEST_TIMEOUT
+    private val defaultTimeout: Duration = JsonRpcTransport.DEFAULT_REQUEST_TIMEOUT,
+    private val stderrLineHandler: ((String) -> Unit)? = null
 ) : JsonRpcTransport {
 
     init {
@@ -314,6 +316,7 @@ class StdioJsonRpcTransport(
                         if (stderrBuffer.size >= stderrCapacity) stderrBuffer.removeFirst()
                         stderrBuffer.addLast(line)
                     }
+                    runCatching { stderrLineHandler?.invoke(line) }
                 }
             }
         } catch (e: CancellationException) {

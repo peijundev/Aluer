@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.spring.boot)
 }
 
@@ -48,6 +49,9 @@ dependencies {
     implementation(project(":operations:console"))
     implementation(project(":operations:cli"))
     implementation(project(":operations:deploy"))
+    implementation(project(":operations:selfhost"))
+    // 合并 GUI（Compose Desktop）与 CLI/引擎为单一 Aluer 本体 JAR
+    implementation(project(":desktop"))
 
     // Kotlin 运行时与协程/序列化（后续新代码使用）
     implementation(libs.kotlinx.coroutines.core)
@@ -80,7 +84,15 @@ dependencies {
 }
 
 springBoot {
-    mainClass.set("com.aluer.ServerGuardApplication")
+    mainClass.set("com.aluer.launcher.AluerLauncher")
+}
+
+// Compose Multiplatform 1.13 同时引入 org.jetbrains.compose.runtime 的兼容空壳 JAR 与
+// androidx.compose.runtime 的实际实现 JAR（同名文件 runtime-desktop / runtime-saveable-desktop）；
+// 合并进单一 fat jar 时排除空壳，保留包含真实类的 androidx 实现，避免 bootJar 重名冲突或选到空 JAR。
+configurations.configureEach {
+    exclude(group = "org.jetbrains.compose.runtime", module = "runtime-desktop")
+    exclude(group = "org.jetbrains.compose.runtime", module = "runtime-saveable-desktop")
 }
 
 tasks.bootJar {

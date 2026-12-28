@@ -928,7 +928,7 @@ public class AntiKillAuraService {
 
 - `engine-server/build.gradle.kts`：应用 Kotlin JVM 与 Spring Boot 插件；`springBoot.mainClass = "com.aluer.ServerGuardApplication"`；`tasks.bootJar.archiveFileName = "serverguard.jar"`；聚合全部领域模块、`agent-acp`、`env-manager`、`protocol` 等。
 - `agent-plugin/build.gradle.kts`：应用 Kotlin JVM 与 `java-library`；`tasks.jar.archiveFileName = "serverguard-agent.jar"`，将 Kotlin 标准库、kotlinx.serialization、`protocol`/`core` 合并进插件 JAR，并排除 `gson`、`slf4j-api`、`paper-api`、`junit` 等服务端已提供/测试依赖与签名文件；Paper/Bukkit API 仅 `compileOnly`。
-- `desktop/build.gradle.kts`：应用 Kotlin JVM/Compose 插件；`mainClass = "com.aluer.desktop.MainKt"`；`nativeDistributions` 目标格式 `Deb`/`Msi`/`Dmg`，包名 `Aluer-Desktop`、版本 `5.2.0`。
+- `desktop/build.gradle.kts`：应用 Kotlin JVM/Compose 插件，作为 GUI 库由 `engine-server` 运行时依赖合并进 `serverguard.jar`；不再配置独立桌面安装包。Aluer 本体入口为 `com.aluer.launcher.AluerLauncher`。
 - `web-console`：独立 npm 工程，`scripts/generate-tokens.mjs` 在 `predev`/`prebuild` 生成 Material 3 设计令牌；`vite.config.js` 指定开发端口 `0.0.0.0:4173`、`/api` 代理到 `http://localhost:8080`、构建输出 `../engine-server/src/main/resources/static`（`assetsDir: "console-assets"`、`emptyOutDir: true`）。
 
 ### 关键依赖
@@ -954,10 +954,10 @@ public class AntiKillAuraService {
 ./gradlew :desktop:compileKotlin --console=plain
 
 # 运行桌面端（需图形显示环境）
-./gradlew :desktop:run --console=plain
+java -jar dist/serverguard.jar
 
-# 打包当前平台桌面安装包
-./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+# 仅生成两个产物：dist/serverguard.jar 与 dist/serverguard-agent.jar
+./gradlew dist --console=plain
 
 # 清理全部模块构建产物
 ./gradlew clean --console=plain
@@ -983,7 +983,7 @@ agent-plugin/build/libs/
 └── serverguard-agent.jar           # 独立 Bukkit/Paper 插件 JAR（协议 v2）
 
 desktop/build/compose/binaries/main/
-└── ...                             # 当前平台安装包（Deb/Msi/Dmg）
+└── dist/{serverguard.jar,serverguard-agent.jar}  # 仅两个发布产物
 
 engine-server/src/main/resources/static/
 ├── index.html                      # web-console 构建产物（随 bootJar 打入 classpath）
@@ -994,5 +994,5 @@ engine-server/src/main/resources/static/
 
 - `serverguard.jar` 是 Spring Boot 可执行 JAR（fat jar），包含引擎、全部领域模块与 Web 控制台静态资源，直接通过 `java -jar serverguard.jar` 运行；**不能**作为 Paper 插件加载。
 - `serverguard-agent.jar` 是独立的 Bukkit/Paper 插件 JAR，复制到 Minecraft 服务端 `plugins/` 目录（或由 `AgentDeployService` 自动注入）加载；插件不启动内嵌 Spring。
-- 桌面安装包由 `:desktop:packageDistributionForCurrentOS` 生成，支持独立连接与 `--embedded` 内嵌引擎模式；内嵌模式按「显式 `--engine-jar` → 工作目录/当前目录 `serverguard.jar` → 向上逐级查找 `engine-server/build/libs/serverguard.jar` 与 `build/libs/serverguard.jar` → `~/.aluer/serverguard.jar`」定位引擎 JAR。
+- GUI 与 CLI 已合并进单一 `serverguard.jar`（入口 `com.aluer.launcher.AluerLauncher`），有显示环境同时启动终端与 GUI，无显示环境或 `--headless` 仅 CLI；不再产出独立桌面安装包。
 - 配置与 IDE 运行配置：`.idea/runConfigurations/` 提供 Gradle 运行配置（All Tests / Clean Test / Engine Server 8080 / Desktop Run / Package Engine and Agent）；在 IntelliJ IDEA 中执行一次 Gradle 项目同步（Reload Gradle Project）即可识别各子模块。

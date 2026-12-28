@@ -65,4 +65,4 @@ RUN mkdir -p /opt/serverguard/reports /opt/serverguard/serverguard/plugins
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "serverguard.jar"]
+ENTRYPOINT ["java", "-jar", "serverguard.jar", "--headless"]

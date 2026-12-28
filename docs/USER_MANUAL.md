@@ -40,7 +40,7 @@ Aluer ServerGuard 是一款面向 Minecraft PaperMC 服务器的全方位安全�
 | DDoS 防御 | 多层协同防御（SYN/UDP/ICMP/HTTP/Minecraft 专属） |
 | 自愈系统 | TPS/CPU/内存异常自动恢复，自动白名单、自动备份 |
 | Web 控制台 | Material 3 设计语言（React 19 + Vite 6），支持总览、Agents、ACP、Hooks、环境、模块、网络、审计与设置 |
-| 桌面客户端 | Compose Multiplatform + Material 3，支持独立连接引擎与 `--embedded` 本地内嵌引擎模式 |
+| GUI + CLI（合并） | Compose Multiplatform + Material 3 GUI 已合并入 Aluer 本体 `serverguard.jar`；同一进程同时提供 Spring Boot 终端（Spring Shell）与 GUI，支持首次自托管向导、全量日志页；无显示环境自动仅 CLI |
 | 邮件告警 | SMTP 邮件通知，支持速率限制和多收件人 |
 | 备份管理 | 定时全量/增量备份，完整性校验（SHA-256） |
 | 定时任务 | 每日重启/清 lag/周备份，全自动调度 |
@@ -59,7 +59,7 @@ Aluer ServerGuard 是一款面向 Minecraft PaperMC 服务器的全方位安全�
 | Gradle | 8.14.3（Wrapper） | 仓库自带 `gradlew`，Gradle 发行包与 Maven 依赖优先走阿里云镜像 |
 | Node.js / npm | Node 20 推荐 | 仅在构建 `web-console/` 时需要（`npm ci && npm run build`） |
 | PaperMC | 1.21.1 | Minecraft 服务端（Agent 模式；编译基于 PaperMC API 1.21.1-R0.1-SNAPSHOT） |
-| 操作系统 | Linux (推荐) / Windows / macOS | 64 位；桌面客户端支持三平台打包 |
+| 操作系统 | Linux (推荐) / Windows / macOS | 64 位；单个 `serverguard.jar` 内含 GUI 与 CLI，有图形环境显示 GUI，无图形环境自动 CLI |
 | 内存 | 512 MB 可用 | 引擎 JVM 占用约 200MB（视模块启用情况浮动） |
 | 磁盘 | 100 MB | 不含日志和备份 |
 
@@ -89,7 +89,7 @@ cd ..
 - 引擎：`engine-server/build/libs/serverguard.jar`
 - Agent 插件：`agent-plugin/build/libs/serverguard-agent.jar`
 
-也可从 GitHub Release 下载 `serverguard.jar` 与 `serverguard-agent.jar`（以及三平台桌面安装包）。
+也可从 GitHub Release 下载两个发布产物：`serverguard.jar`（Aluer 本体：GUI + CLI 合一）与 `serverguard-agent.jar`（Agent 插件）。
 
 **步骤 2：安装 Agent 插件**
 
@@ -193,28 +193,36 @@ rcon.password=your-rcon-password-here
 java -jar engine-server/build/libs/serverguard.jar
 ```
 
-### 方式三：桌面客户端
+### 方式三：Aluer 本体（GUI + CLI 合一，推荐一站式本机使用）
 
-桌面客户端位于 `desktop/` 模块（Compose Multiplatform + Material 3），支持两种形态：
+Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产物仅两个：`dist/serverguard.jar`（Aluer 本体）与 `dist/serverguard-agent.jar`（Agent 插件）。
 
-- **独立客户端**：连接任意 ServerGuard 引擎地址（`--engine-url`，默认 `http://127.0.0.1:8080`）；
-- **本地内嵌模式**：使用 `--embedded` 启动时以子进程方式拉起 `serverguard.jar`，就绪后自动连接。
+- 在终端运行 `./aluer`，或先执行 `./gradlew dist` 后运行 `java -jar dist/serverguard.jar`：
+  - 同一进程在后台启动 Spring Boot 引擎并输出日志与 **Spring Shell 交互提示符**，主线程打开 Compose GUI 并连接同进程引擎（自动传递实际端口与 API 令牌）；
+  - 有图形显示环境时终端 CLI 与 GUI 同时存在；无显示环境（SSH/systemd/容器）自动只启动 CLI；`--headless` / `--no-gui` / `--cli` 强制仅 CLI，`--gui` 强制尝试 GUI；
+  - 关闭 GUI 窗口后关闭 Spring 上下文（含受管 Paper 服务端）并退出；
+- **首次启动配置向导**：欢迎页提供“自托管”和“连接已有引擎”入口。自托管流程：
+  1. 选择 Paper 服务端版本（Fill v3 实时目录，推荐 1.21.1，按 Java 最低版本自动禁用不兼容版本）；
+  2. 下载 Paper 并校验 SHA-256（GUI 内黑色安装终端小窗实时显示全量日志与进度）；
+  3. 展示官方 EULA 正文，用户勾选同意后写入 `eula.txt`；选择“退出”不写 `eula.txt`、不初始化并关闭应用；
+  4. 自动初始化服务端：写入 `server.properties`（开启 RCON、端口与随机强密码）→ 注入 `serverguard-agent.jar` 与插件配置 → 启动 Paper → 等待 `Done` → RCON 认证并执行 `list` 接管 → 等待 Agent 上线；
+  5. 完成后标记写入 `~/.aluer/onboarding.json`，后续启动自动恢复并拉起受管服务端（`autoStart`）。
+- **日志页**：导航栏“日志”实时展示引擎、Minecraft 服务端、安装器、ACP 与桌面日志；支持级别/来源筛选、搜索高亮、暂停/恢复、复制、Verbose（DEBUG/TRACE）开关；详见 `docs/LOGGING.md`。
 
 ```bash
-# 直接运行（需图形显示环境）
-./gradlew :desktop:run
+# 构建并启动（当前终端：Spring 终端 + GUI；无显示环境仅 CLI）
+./aluer
 
-# 指定引擎地址与令牌
-./gradlew :desktop:run --args="--engine-url http://127.0.0.1:8080 --token your-api-token"
+# 仅构建两个发布产物
+./gradlew dist
 
-# 内嵌模式（--engine-jar 指定 serverguard.jar，--port 0 表示自动选择空闲端口）
-./gradlew :desktop:run --args="--embedded --engine-jar engine-server/build/libs/serverguard.jar --port 0"
-
-# 打包当前平台安装包（Deb / Msi / Dmg）
-./gradlew :desktop:packageDistributionForCurrentOS
+# 直接启动 Aluer 本体
+java -jar dist/serverguard.jar
+# 服务器 / 容器 / systemd 无显示环境（显式仅 CLI）
+java -jar dist/serverguard.jar --headless
 ```
 
-桌面端设置持久化到 `~/.aluer/desktop-settings.json`（令牌仅写入 0600 权限文件，不写日志）。支持的命令行参数：`--engine-url`、`--token`、`--embedded`、`--engine-jar`、`--port`、`--help`。
+设置持久化到 `~/.aluer/desktop-settings.json`，首次向导标记保存到 `~/.aluer/onboarding.json`，自托管状态保存到 `~/.aluer/selfhost.json`（均为 0600 权限并原子写入；令牌/密码不写日志）。自托管详细说明见 `docs/SELF_HOSTED_SETUP.md`，GUI 详见 `docs/DESKTOP_CLIENT.md`。
 
 ---
 
@@ -226,6 +234,8 @@ java -jar engine-server/build/libs/serverguard.jar
 - **Agent 插件配置**：`plugins/AluerServerGuard/config.yml`（首次加载由插件内默认配置复制）
 - **Environment Profile**：用户级 `~/.aluer/envs/<id>.yaml` 与项目级 `<projectDir>/.aluer/env.yaml`（详见 `docs/ENV.md`）
 - **桌面端设置**：`~/.aluer/desktop-settings.json`
+- **首次向导标记**：`~/.aluer/onboarding.json`
+- **自托管服务端状态**：`~/.aluer/selfhost.json`（0600，含 RCON 密码与 Agent 令牌，不对外回显）
 - **环境变量**：通过 `${ENV_VAR:default}` 语法覆盖或 Spring Boot relaxed binding 覆盖
 
 ### 配置节导航
@@ -457,13 +467,14 @@ npm run dev   # 0.0.0.0:4173，/api 代理到 http://localhost:8080
 8. **审计** — 聚合安全审计事件、网络事件、护盾切换与活动告警（`GET /api/console/audit`）
 9. **设置** — 配置引擎地址、API 令牌、刷新间隔、主题与连接测试（`/api/health`）
 
-### 桌面客户端（:desktop）
+### Aluer GUI（合并于 `serverguard.jar`）
 
-桌面端使用 Compose Multiplatform + Material 3，页面与 Web 控制台一致：总览、Agents、ACP、Hooks、环境、模块、网络、审计、设置。特点：
+GUI 使用 Compose Multiplatform + Material 3，页面包括：总览、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
 
-- 独立连接模式：直接连接远程或本机引擎，支持 `--engine-url` 与 `--token`；
-- 内嵌模式（`--embedded`）：自动拉起本地 `serverguard.jar` 子进程（`--engine-jar` 可指定路径，`--port` 指定端口、`0` 自动选择空闲端口），关闭窗口时回收子进程；
-- 设置保存于 `~/.aluer/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试与深色/浅色主题切换。
+- `java -jar dist/serverguard.jar` / `./aluer`：有显示环境同时启动终端 CLI 与 GUI；无显示环境或 `--headless` 仅 CLI；
+- 首次启动配置向导（自托管 / 连接已有引擎）与全量日志页（来源/级别筛选、高亮、Verbose）；详见 `docs/SELF_HOSTED_SETUP.md` 与 `docs/LOGGING.md`；
+- 设置保存于 `~/.aluer/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、自托管状态查看与“重新运行配置向导”；
+- 最终产物只有两个：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）。
 
 ### SSH 网关
 
@@ -753,7 +764,7 @@ serverguard:
 ### Q7: 日志文件在哪里？
 
 **A**:
-- ServerGuard 引擎日志：`/var/log/serverguard.log`（可在 `logging.file.name` 配置）
+- ServerGuard 引擎日志：`${SERVERGUARD_LOG_DIR:-~/.aluer/logs}/serverguard.log`（滚动保留 30 天；日志页实时查看全部来源并支持 Verbose）
 - Minecraft 服务器日志：`/opt/minecraft/logs/latest.log`
 - Agent 启动日志：Minecraft 服务端控制台与日志（`plugins/AluerServerGuard/` 配置目录）
 - 告警报告：`./reports/`（可在 `serverguard.report.dir` 配置）

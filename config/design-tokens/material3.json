@@ -83,6 +83,25 @@
       "unknown": { "light": "#5F6368", "dark": "#C3C6CF" }
     }
   },
+  "logConsole": {
+    "background": "#07090C",
+    "surface": "#0D1117",
+    "border": "#2A3038",
+    "defaultText": "#D7DEE8",
+    "muted": "#7D8590",
+    "timestamp": "#6E7681",
+    "trace": "#B39DDB",
+    "debug": "#79C0FF",
+    "info": "#E6EDF3",
+    "warn": "#FFC66D",
+    "error": "#FF7B72",
+    "success": "#7EE787",
+    "link": "#56D4DD",
+    "brand": "#FFB86C",
+    "match": "#FFD33D",
+    "matchBackground": "#3D2E00",
+    "stack": "#E5837B"
+  },
   "typography": {
     "fontFamilies": {
       "sans": "system-ui, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",

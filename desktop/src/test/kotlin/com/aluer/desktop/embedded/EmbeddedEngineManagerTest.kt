@@ -96,7 +96,7 @@ class EmbeddedEngineManagerTest {
     }
 
     @Test
-    fun `默认命令为 java -jar 并带端口与回环地址参数`() {
+    fun `默认命令为 java -jar 且不向 Spring Shell 暴露 CLI 配置参数`() {
         val command = EmbeddedEngineManager.defaultCommand(
             EmbeddedEngineConfig(workingDir = "/srv/minecraft"),
             Path.of("/opt/aluer/serverguard.jar"),
@@ -105,17 +105,9 @@ class EmbeddedEngineManagerTest {
         assertTrue(command[0].endsWith("java") || command[0] == "java")
         assertEquals("-jar", command[1])
         assertEquals("/opt/aluer/serverguard.jar", command[2])
-        assertTrue(command.contains("--server.port=18080"))
-        assertTrue(command.contains("--server.address=127.0.0.1"))
-        assertTrue(command.contains("--serverguard.minecraft.working-dir=/srv/minecraft"))
-
-        val withoutWorkDir = EmbeddedEngineManager.defaultCommand(
-            EmbeddedEngineConfig(),
-            Path.of("/opt/aluer/serverguard.jar"),
-            0,
-        )
-        assertFalse(withoutWorkDir.any { it.startsWith("--serverguard.minecraft.working-dir") })
-        assertTrue(withoutWorkDir.contains("--server.port=0"))
+        assertEquals(3, command.size, "端口/地址/工作目录应通过环境变量传递，避免 Spring Shell 误解析")
+        assertFalse(command.any { it.startsWith("--server.") })
+        assertFalse(command.any { it.startsWith("--serverguard.") })
     }
 
     @Test

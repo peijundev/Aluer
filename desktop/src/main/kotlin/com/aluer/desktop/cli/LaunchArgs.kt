@@ -22,12 +22,18 @@ data class LaunchArgs(
     val engineJar: String? = null,
     /** 内嵌引擎监听端口覆盖值；0 表示由客户端自动探测空闲端口。 */
     val port: Int? = null,
+    /** 启动模式覆盖：LOCAL 启动本地 Spring 终端 + GUI；REMOTE 仅连接远程引擎。 */
+    val launchMode: String? = null,
+    /** 是否以 DEBUG/VERBOSE 日志级别启动本地引擎。 */
+    val verbose: Boolean = false,
+    /** Agent 插件 JAR 路径覆盖值（本地自托管初始化使用）。 */
+    val agentJar: String? = null,
 ) {
     companion object {
         /** 命令行帮助文本，供解析错误与 `--help` 共用。 */
         const val USAGE: String =
-            "用法: aluer-desktop [--engine-url <url>] [--token <token>] [--embedded] " +
-                "[--engine-jar <path>] [--port <port>]"
+            "用法: aluer-desktop [--local | --remote] [--engine-url <url>] [--token <token>] [--embedded] " +
+                "[--engine-jar <path>] [--agent-jar <path>] [--port <port>] [--verbose]"
 
         /**
          * 解析命令行参数。
@@ -50,13 +56,27 @@ data class LaunchArgs(
                     "--help", "-h" -> throw IllegalArgumentException(USAGE)
                     "--embedded" -> {
                         // 布尔开关不消费下一个参数；如果需要显式赋值也接受 --embedded=true/false。
-                        val enabled = when (inlineValue?.lowercase()) {
-                            null, "", "true", "1", "yes" -> true
-                            "false", "0", "no" -> false
-                            else -> throw IllegalArgumentException("--embedded 只接受 true/false: $inlineValue")
-                        }
-                        result = result.copy(embedded = enabled)
+                        val enabled = parseBooleanFlag(flag, inlineValue, default = true)
+                        result = result.copy(embedded = enabled, launchMode = if (enabled) "LOCAL" else result.launchMode)
                         index++
+                    }
+                    "--local" -> {
+                        result = result.copy(launchMode = "LOCAL", embedded = true)
+                        index++
+                    }
+                    "--remote" -> {
+                        result = result.copy(launchMode = "REMOTE", embedded = false)
+                        index++
+                    }
+                    "--verbose" -> {
+                        result = result.copy(verbose = parseBooleanFlag(flag, inlineValue, default = true))
+                        index++
+                    }
+                    "--agent-jar" -> {
+                        val (value, next) = requireValue(flag, inlineValue, args, index)
+                        if (value.isBlank()) throw IllegalArgumentException("--agent-jar 不能为空")
+                        result = result.copy(agentJar = value)
+                        index = next
                     }
                     "--engine-url" -> {
                         val (value, next) = requireValue(flag, inlineValue, args, index)
@@ -90,6 +110,15 @@ data class LaunchArgs(
             }
             return result
         }
+
+        /** 解析布尔开关：无内联值或空/true/1/yes 为 true，false/0/no 为 false。 */
+        private fun parseBooleanFlag(flag: String, inlineValue: String?, default: Boolean): Boolean =
+            when (inlineValue?.lowercase()) {
+                null, "" -> default
+                "true", "1", "yes" -> true
+                "false", "0", "no" -> false
+                else -> throw IllegalArgumentException("$flag 只接受 true/false: $inlineValue")
+            }
 
         /**
          * 拆分 `--flag=value`；没有等号时 inlineValue 为 null。

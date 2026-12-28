@@ -25,6 +25,8 @@ public class ServerGuardConfig {
     private AnnouncementConfig announcement = new AnnouncementConfig();
     private AfkConfig afk = new AfkConfig();
     private PluginConfig plugin = new PluginConfig();
+    /** 自托管 Paper 服务端安装与接管配置 */
+    private SelfHostConfig selfhost = new SelfHostConfig();
 
     /** 运行模式：plugin（Paper 插件内部）或 external（传统外部监控），默认 external */
     private String mode = "external";
@@ -258,6 +260,8 @@ public class ServerGuardConfig {
     public void setAfk(AfkConfig afk) { this.afk = afk; }
     public PluginConfig getPlugin() { return plugin; }
     public void setPlugin(PluginConfig plugin) { this.plugin = plugin; }
+    public SelfHostConfig getSelfhost() { return selfhost; }
+    public void setSelfhost(SelfHostConfig selfhost) { this.selfhost = selfhost; }
 
     public static class BackupConfig {
         private boolean enabled = false;
@@ -1338,5 +1342,53 @@ public class ServerGuardConfig {
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getDirectory() { return directory; }
         public void setDirectory(String directory) { this.directory = directory; }
+    }
+
+    /** 自托管 Paper 服务端安装与接管配置（serverguard.selfhost）。 */
+    public static class SelfHostConfig {
+        /** 是否允许通过向导/API 执行自托管安装与启停写操作。 */
+        private boolean enabled = false;
+        private PaperConfig paper = new PaperConfig();
+        /** 状态文件路径；留空使用 ~/.aluer/selfhost.json（可被系统属性 aluer.selfhost.state 覆盖）。 */
+        private String statePath = "";
+        /** 默认服务端目录；请求未提供 serverDir 时使用。 */
+        private String serverDirDefault = "";
+        /** 默认分配内存（MB）。 */
+        private int defaultMemoryMb = 2048;
+        /** 等待 Paper 启动完成的超时秒数。 */
+        private int startupTimeoutSeconds = 180;
+        /** RCON 接管/连接重试超时秒数。 */
+        private int rconTimeoutSeconds = 30;
+        /** 推荐 Paper 基线版本（默认 1.21.1）。 */
+        private String preferredVersion = "1.21.1";
+        /** PaperMC Fill API 响应缓存 TTL（秒）。 */
+        private int apiCacheSeconds = 300;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public PaperConfig getPaper() { return paper; }
+        public void setPaper(PaperConfig paper) { this.paper = paper; }
+        public String getStatePath() { return statePath; }
+        public void setStatePath(String statePath) { this.statePath = statePath; }
+        public String getServerDirDefault() { return serverDirDefault; }
+        public void setServerDirDefault(String serverDirDefault) { this.serverDirDefault = serverDirDefault; }
+        public int getDefaultMemoryMb() { return defaultMemoryMb; }
+        public void setDefaultMemoryMb(int defaultMemoryMb) { this.defaultMemoryMb = defaultMemoryMb; }
+        public int getStartupTimeoutSeconds() { return startupTimeoutSeconds; }
+        public void setStartupTimeoutSeconds(int startupTimeoutSeconds) { this.startupTimeoutSeconds = startupTimeoutSeconds; }
+        public int getRconTimeoutSeconds() { return rconTimeoutSeconds; }
+        public void setRconTimeoutSeconds(int rconTimeoutSeconds) { this.rconTimeoutSeconds = rconTimeoutSeconds; }
+        public String getPreferredVersion() { return preferredVersion; }
+        public void setPreferredVersion(String preferredVersion) { this.preferredVersion = preferredVersion; }
+        public int getApiCacheSeconds() { return apiCacheSeconds; }
+        public void setApiCacheSeconds(int apiCacheSeconds) { this.apiCacheSeconds = apiCacheSeconds; }
+    }
+
+    /** PaperMC Fill API 配置。 */
+    public static class PaperConfig {
+        private String apiBaseUrl = "https://fill.papermc.io/v3";
+
+        public String getApiBaseUrl() { return apiBaseUrl; }
+        public void setApiBaseUrl(String apiBaseUrl) { this.apiBaseUrl = apiBaseUrl; }
     }
 }

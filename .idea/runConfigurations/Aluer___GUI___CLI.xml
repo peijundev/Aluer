@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Aluer - 调试（GUI + CLI）" type="Application" factoryName="Application">
+    <envs>
+      <env name="SERVERGUARD_SELFHOST_ENABLED" value="true" />
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="com.aluer.launcher.AluerLauncher" />
+    <module name="aluer-serverguard.engine-server.main" />
+    <shortenClasspath name="ARGS_FILE" />
+    <option name="VM_PARAMETERS" value="-Dfile.encoding=UTF-8 -Dserverguard.selfhost.enabled=true -Dserverguard.minecraft.auto-inject=false" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

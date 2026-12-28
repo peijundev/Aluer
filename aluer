@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Aluer 统一启动入口：构建并在当前终端启动 Aluer 本体（同一 JAR 内同时提供 Spring 终端 CLI 与 GUI）。
+# 无图形显示环境（SSH/systemd/容器）自动仅启动 CLI；可传 --headless 强制 CLI。
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
+
+# Gradle 8.14 不支持 Java 25；若项目环境提供 JDK 21 且未指定 JAVA_HOME，优先使用它。
+if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/lib/jvm/java-21-openjdk/bin/java ]; then
+  export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+fi
+
+./gradlew dist --console=plain -q
+JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+exec "$JAVA_BIN" -jar "$ROOT_DIR/dist/serverguard.jar" "$@"

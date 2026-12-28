@@ -309,10 +309,27 @@ serverguard:
   report:
     dir: ./reports
 
+  # 自托管 Minecraft 服务端安装与接管（默认仅由本地桌面启动器开启）
+  selfhost:
+    enabled: ${SERVERGUARD_SELFHOST_ENABLED:false}
+    paper:
+      api-base-url: ${SERVERGUARD_PAPER_API_BASE_URL:https://fill.papermc.io/v3}
+    state-path: ${SERVERGUARD_SELFHOST_STATE:}
+    server-dir-default: ${SERVERGUARD_SELFHOST_DIR:}
+    default-memory-mb: 2048
+    startup-timeout-seconds: 180
+    rcon-timeout-seconds: 30
+
+  # 全量日志：Verbose 可在运行时通过 PUT /api/logs/settings 切换
+  logging:
+    verbose: ${SERVERGUARD_VERBOSE:false}
+
 server:
   port: 8080
 
 spring:
+  jackson:
+    default-property-inclusion: always
   shell:
     interactive:
       enabled: true
@@ -322,7 +339,5 @@ spring:
 
 logging:
   level:
-    root: INFO
-    com.aluer: INFO
-  file:
-    name: /var/log/serverguard.log
+    root: ${SERVERGUARD_LOG_LEVEL:INFO}
+    com.aluer: ${SERVERGUARD_COM_AULER_LOG_LEVEL:INFO}

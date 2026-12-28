@@ -42,6 +42,12 @@ data class DesktopSettings(
     val workingDir: String = "",
     /** 内嵌引擎首选端口；0 表示自动探测空闲端口，端口被占用时也会自动回退到空闲端口。 */
     val embeddedPort: Int = DEFAULT_ENGINE_PORT,
+    /** 启动模式：LOCAL（本地 Spring 终端 + GUI）或 REMOTE（仅连接远程引擎）；空值按地址推断。 */
+    val launchMode: String = "",
+    /** Agent 插件 JAR 路径覆盖值；为空时自动查找。 */
+    val agentJarPath: String = "",
+    /** 是否以 Verbose/Debug 日志级别启动本地引擎。 */
+    val verbose: Boolean = false,
 ) {
     /**
      * 输出脱敏描述。
@@ -52,7 +58,8 @@ data class DesktopSettings(
     override fun toString(): String =
         "DesktopSettings(engineUrl=$engineUrl, token=${if (token.isBlank()) "<empty>" else "<redacted>"}, " +
             "autoRefresh=$autoRefresh, refreshIntervalSeconds=$refreshIntervalSeconds, darkTheme=$darkTheme, " +
-            "embedded=$embedded, engineJarPath=$engineJarPath, workingDir=$workingDir, embeddedPort=$embeddedPort)"
+            "embedded=$embedded, engineJarPath=$engineJarPath, workingDir=$workingDir, embeddedPort=$embeddedPort, " +
+            "launchMode=$launchMode, verbose=$verbose)"
 
     /** 归一化从磁盘或命令行合并得到的设置，避免异常值导致定时器或网络层崩溃。 */
     fun normalized(): DesktopSettings {
@@ -65,6 +72,8 @@ data class DesktopSettings(
             embeddedPort = port,
             engineJarPath = engineJarPath.trim(),
             workingDir = workingDir.trim(),
+            launchMode = normalizeLaunchMode(launchMode, url),
+            agentJarPath = agentJarPath.trim(),
         )
     }
 
@@ -81,6 +90,12 @@ data class DesktopSettings(
             embedded = if (args.embedded) true else embedded,
             engineJarPath = args.engineJar ?: engineJarPath,
             embeddedPort = args.port ?: embeddedPort,
+            launchMode = args.launchMode
+                ?: if (args.engineUrl != null) MODE_REMOTE
+                else if (args.embedded) MODE_LOCAL
+                else launchMode,
+            agentJarPath = args.agentJar ?: agentJarPath,
+            verbose = if (args.verbose) true else verbose,
         )
         return merged.normalized()
     }
@@ -88,8 +103,22 @@ data class DesktopSettings(
     companion object {
         const val DEFAULT_ENGINE_URL = "http://127.0.0.1:8080"
         const val DEFAULT_ENGINE_PORT = 8080
+        const val MODE_LOCAL = "LOCAL"
+        const val MODE_REMOTE = "REMOTE"
         const val MIN_REFRESH_SECONDS = 1
         const val MAX_REFRESH_SECONDS = 300
+
+        /** 归一化启动模式：非法/空值按引擎地址是否本机回环推断。 */
+        fun normalizeLaunchMode(raw: String?, engineUrl: String): String {
+            return when (raw?.trim()?.uppercase()) {
+                MODE_LOCAL -> MODE_LOCAL
+                MODE_REMOTE -> MODE_REMOTE
+                else -> {
+                    val host = runCatching { URI(engineUrl.trim()).host }.getOrNull()?.lowercase()
+                    if (host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]") MODE_LOCAL else MODE_REMOTE
+                }
+            }
+        }
 
         /** 校验用户输入的引擎地址，供设置页和连接测试使用。 */
         fun validateEngineUrl(raw: String): String? {

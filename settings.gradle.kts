@@ -49,6 +49,7 @@ include(
     ":operations:console",
     ":operations:cli",
     ":operations:deploy",
+    ":operations:selfhost",
     ":engine-server",
     ":agent-plugin",
     ":desktop"

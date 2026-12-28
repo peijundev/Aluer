@@ -3,6 +3,8 @@ package com.aluer.monitor;
 import com.aluer.config.ServerGuardConfig;
 import com.aluer.model.AlertEvent;
 import com.aluer.model.AlertType;
+import com.aluer.service.RconClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -20,6 +22,7 @@ public class ConnectionMonitor {
     private static final Logger logger = LoggerFactory.getLogger(ConnectionMonitor.class);
     
     private final ServerGuardConfig config;
+    private final RconClient rconClient;
     private final Map<String, Integer> ipConnectionCount = new ConcurrentHashMap<>();
     private final Map<String, Long> lastConnectionTime = new ConcurrentHashMap<>();
     private final List<String> bannedIps = Collections.synchronizedList(new ArrayList<>());
@@ -27,7 +30,13 @@ public class ConnectionMonitor {
     private static final Pattern IP_PATTERN = Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b");
 
     public ConnectionMonitor(ServerGuardConfig config) {
+        this(config, null);
+    }
+
+    @Autowired
+    public ConnectionMonitor(ServerGuardConfig config, RconClient rconClient) {
         this.config = config;
+        this.rconClient = rconClient;
     }
 
     public Map<String, Integer> getActiveConnections() {
@@ -76,6 +85,18 @@ public class ConnectionMonitor {
     }
 
     public boolean banIp(String ip, String reason) {
+        String rconResult = tryRconCommand("ban-ip " + ip);
+        if (rconResult != null) {
+            if (!isRconFailure(rconResult)) {
+                if (!bannedIps.contains(ip)) {
+                    bannedIps.add(ip);
+                }
+                logger.warn("Banned IP {} - {}", ip, reason);
+                return true;
+            }
+            logger.warn("RCON ban-ip {} failed: {}", ip, rconResult);
+            return false;
+        }
         try {
             ProcessBuilder pb = new ProcessBuilder("rcon-cli", "ban-ip", ip);
             pb.redirectErrorStream(true);
@@ -83,7 +104,9 @@ public class ConnectionMonitor {
             p.waitFor();
             
             if (p.exitValue() == 0) {
-                bannedIps.add(ip);
+                if (!bannedIps.contains(ip)) {
+                    bannedIps.add(ip);
+                }
                 logger.warn("Banned IP {} - {}", ip, reason);
                 return true;
             }
@@ -94,6 +117,15 @@ public class ConnectionMonitor {
     }
 
     public boolean unbanIp(String ip) {
+        String rconResult = tryRconCommand("pardon-ip " + ip);
+        if (rconResult != null) {
+            if (!isRconFailure(rconResult)) {
+                bannedIps.remove(ip);
+                return true;
+            }
+            logger.warn("RCON pardon-ip {} failed: {}", ip, rconResult);
+            return false;
+        }
         try {
             ProcessBuilder pb = new ProcessBuilder("rcon-cli", "pardon-ip", ip);
             pb.redirectErrorStream(true);
@@ -108,6 +140,34 @@ public class ConnectionMonitor {
             logger.error("Failed to unban IP {}: {}", ip, e.getMessage());
         }
         return false;
+    }
+
+    private String tryRconCommand(String command) {
+        if (rconClient == null || !config.getMinecraft().getRcon().isEnabled()) {
+            return null;
+        }
+        try {
+            String result = rconClient.executeCommand(command);
+            if (result == null) {
+                return null;
+            }
+            String trimmed = result.trim();
+            if (trimmed.startsWith("FAILED:")) {
+                return null;
+            }
+            return trimmed;
+        } catch (Exception e) {
+            logger.debug("RCON command '{}' failed: {}", command, e.getMessage());
+            return null;
+        }
+    }
+
+    private static boolean isRconFailure(String result) {
+        String lower = result.toLowerCase();
+        return lower.contains("could not")
+                || lower.contains("unknown request")
+                || lower.contains("failed")
+                || lower.contains("invalid");
     }
 
     public List<String> getBannedIps() {

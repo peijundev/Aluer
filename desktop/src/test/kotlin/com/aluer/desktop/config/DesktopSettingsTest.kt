@@ -118,7 +118,7 @@ class DesktopSettingsTest {
         val raw = Files.readString(store.filePath())
         assertTrue(raw.contains("\"engineUrl\": \"http://127.0.0.1:18080\""))
         assertTrue(raw.contains("\"token\": \"persisted-token\""))
-        assertEquals(settings, store.load())
+        assertEquals(settings.normalized(), store.load())
     }
 
     @Test

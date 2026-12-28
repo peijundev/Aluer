@@ -33,3 +33,14 @@ tasks.register<Exec>("buildWebConsole") {
     workingDir = file("web-console")
     commandLine("npm", "run", "build")
 }
+
+
+// 发布产物输出：构建引擎可执行 JAR 与独立 Agent 插件 JAR 并统一复制到根目录 dist/
+tasks.register<Sync>("dist") {
+    group = "distribution"
+    description = "生成两个发布产物到 dist/：serverguard.jar（Aluer 本体：CLI + GUI）与 serverguard-agent.jar（Agent 插件）"
+    dependsOn(":engine-server:bootJar", ":agent-plugin:jar")
+    into(layout.projectDirectory.dir("dist"))
+    from(layout.projectDirectory.file("engine-server/build/libs/serverguard.jar"))
+    from(layout.projectDirectory.file("agent-plugin/build/libs/serverguard-agent.jar"))
+}

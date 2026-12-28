@@ -20,12 +20,16 @@ import com.aluer.protocol.acp.AcpEnvVariable
 import com.aluer.protocol.acp.ContentBlock
 import com.aluer.protocol.acp.McpServerConfig as AcpMcpServerConfig
 import com.aluer.protocol.acp.ToolKind
+import com.aluer.protocol.log.LogEntry
+import com.aluer.protocol.log.LogLevels
+import com.aluer.protocol.log.LogSources
 import com.aluer.protocol.env.AcpAdapterPreset
 import com.aluer.protocol.env.AcpAgentConfig
 import com.aluer.protocol.env.AcpPermissionMode
 import com.aluer.protocol.env.EnvironmentProfile
 import com.aluer.protocol.env.McpTransport
 import com.aluer.server.AgentRegistry
+import com.aluer.server.logs.EngineLogHub
 import jakarta.annotation.PreDestroy
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -234,7 +238,26 @@ class AcpEngineService(
                 childStdout = process.inputStream,
                 childStdin = process.outputStream,
                 childStderr = process.errorStream,
-                onCloseAction = { runCatching { process.destroy() } }
+                onCloseAction = { runCatching { process.destroy() } },
+                stderrLineHandler = { line ->
+                    val upper = line.uppercase()
+                    val level = when {
+                        upper.contains("ERROR") || upper.contains("FATAL") || upper.contains("EXCEPTION") -> LogLevels.ERROR
+                        upper.contains("WARN") -> LogLevels.WARN
+                        upper.contains("DEBUG") || upper.contains("TRACE") -> LogLevels.DEBUG
+                        else -> LogLevels.INFO
+                    }
+                    EngineLogHub.hub.publish(
+                        LogEntry(
+                            level = level,
+                            source = LogSources.ACP,
+                            logger = "acp:$agentId",
+                            thread = "acp-stderr",
+                            message = line,
+                            fields = mapOf("agentId" to agentId, "profileId" to profileId),
+                        )
+                    )
+                }
             )
             val permissionHandler = buildPermissionHandler(agentConfig.permissionMode)
             val sandbox = PathSandbox(workspaceRoot)

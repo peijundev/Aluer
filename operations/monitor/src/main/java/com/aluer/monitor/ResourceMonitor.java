@@ -4,6 +4,8 @@ import com.aluer.config.ServerGuardConfig;
 import com.aluer.model.AlertEvent;
 import com.aluer.model.AlertType;
 import com.aluer.model.MetricsData;
+import com.aluer.service.RconClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -21,11 +23,22 @@ public class ResourceMonitor {
     private static final Logger logger = LoggerFactory.getLogger(ResourceMonitor.class);
     
     private final ServerGuardConfig config;
+    private final RconClient rconClient;
     private static final Pattern CPU_PATTERN = Pattern.compile("(\\d+\\.?\\d*)%");
     private static final Pattern MEM_PATTERN = Pattern.compile("(\\d+)kB");
+    private static final Pattern TPS_PATTERN = Pattern.compile("(?i)TPS[^:]*:\\s*([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern TICK_AVG_PATTERN = Pattern.compile("(?i)(?:tick\\s*avg|average\\s+time\\s+per\\s+tick)\\s*[:=]?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*ms");
+    private static final Pattern MS_PATTERN = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)\\s*ms");
+    private static final Pattern PLAYERS_PATTERN = Pattern.compile("(\\d+)\\s+of\\s+(?:a\\s+max\\s+of\\s+)?(\\d+)\\s+players");
 
     public ResourceMonitor(ServerGuardConfig config) {
+        this(config, null);
+    }
+
+    @Autowired
+    public ResourceMonitor(ServerGuardConfig config, RconClient rconClient) {
         this.config = config;
+        this.rconClient = rconClient;
     }
 
     public MetricsData collectMetrics() {
@@ -38,7 +51,7 @@ public class ResourceMonitor {
                 return data;
             }
 
-            data.setCpuUsage(getCpuUsage(javaProc));
+            data.setCpuUsage(Math.min(100.0, Math.max(0.0, getCpuUsage(javaProc))));
             data.setMemoryUsage(getMemoryUsage(javaProc));
             data.setTps(collectTPS());
             data.setTickTime(collectTickTime());
@@ -98,9 +111,22 @@ public class ResourceMonitor {
             
             if (memStr != null && !memStr.trim().isEmpty()) {
                 long rssKb = Long.parseLong(memStr.trim());
-                long totalMemKb = Runtime.getRuntime().totalMemory() / 1024;
-                long usedMemKb = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
-                return (usedMemKb * 100.0) / totalMemKb;
+                // 以 Minecraft 进程 RSS 相对宿主机总内存的百分比表示内存占用（上限 100%），
+                // 不再误用引擎自身 JVM 堆比例（堆扩容/收缩会产生超过 100% 甚至数万的错误值）。
+                long totalMemKb = 0L;
+                try {
+                    java.lang.management.OperatingSystemMXBean osBean = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+                    if (osBean instanceof com.sun.management.OperatingSystemMXBean sunOsBean) {
+                        totalMemKb = sunOsBean.getTotalMemorySize() / 1024;
+                    }
+                } catch (Throwable ignored) {
+                    // 非 HotSpot/受限环境回退
+                }
+                if (totalMemKb <= 0) {
+                    totalMemKb = Runtime.getRuntime().maxMemory() / 1024;
+                }
+                if (totalMemKb <= 0) return 0.0;
+                return Math.max(0.0, Math.min(100.0, (rssKb * 100.0) / totalMemKb));
             }
         } catch (Exception e) {
             logger.debug("Failed to get memory usage: {}", e.getMessage());
@@ -109,6 +135,10 @@ public class ResourceMonitor {
     }
 
     private double collectTPS() {
+        Double parsed = parseTps(tryRconCommand("tps"));
+        if (parsed != null) {
+            return parsed;
+        }
         try {
             ProcessBuilder pb = new ProcessBuilder("rcon-cli", "tps");
             pb.redirectErrorStream(true);
@@ -116,10 +146,10 @@ public class ResourceMonitor {
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String output = reader.readLine();
             p.waitFor();
-            
-            if (output != null && output.contains("TPS")) {
-                String[] parts = output.replace("TPS: ", "").split(",");
-                return Double.parseDouble(parts[0].trim());
+
+            parsed = parseTps(output);
+            if (parsed != null) {
+                return parsed;
             }
         } catch (Exception e) {
             logger.debug("Failed to collect TPS via rcon: {}", e.getMessage());
@@ -128,6 +158,10 @@ public class ResourceMonitor {
     }
 
     private double collectTickTime() {
+        Double parsed = parseTickTime(tryRconCommand("tick"));
+        if (parsed != null) {
+            return parsed;
+        }
         try {
             ProcessBuilder pb = new ProcessBuilder("rcon-cli", "tick");
             pb.redirectErrorStream(true);
@@ -135,17 +169,95 @@ public class ResourceMonitor {
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String output = reader.readLine();
             p.waitFor();
-            
-            if (output != null && output.contains("tick avg:")) {
-                String[] parts = output.split("tick avg:");
-                if (parts.length > 1) {
-                    return Double.parseDouble(parts[1].trim().replace(" ms", ""));
-                }
+
+            parsed = parseTickTime(output);
+            if (parsed != null) {
+                return parsed;
             }
         } catch (Exception e) {
             logger.debug("Failed to collect tick time: {}", e.getMessage());
         }
         return 0.0;
+    }
+
+    private String tryRconCommand(String command) {
+        if (rconClient == null || !config.getMinecraft().getRcon().isEnabled()) {
+            return null;
+        }
+        try {
+            String result = rconClient.executeCommand(command);
+            if (result == null) {
+                return null;
+            }
+            String trimmed = result.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("FAILED:")) {
+                return null;
+            }
+            return trimmed;
+        } catch (Exception e) {
+            logger.debug("RCON command '{}' failed: {}", command, e.getMessage());
+            return null;
+        }
+    }
+
+    private static String stripFormatting(String raw) {
+        return raw == null ? "" : raw.replaceAll("\u00A7.", "");
+    }
+
+    static Double parseTps(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String output = stripFormatting(raw);
+        if (!output.toUpperCase().contains("TPS")) {
+            return null;
+        }
+        Matcher matcher = TPS_PATTERN.matcher(output);
+        if (matcher.find()) {
+            try {
+                return Double.parseDouble(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        int colon = output.indexOf(':');
+        if (colon >= 0) {
+            Matcher number = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)").matcher(output.substring(colon + 1));
+            if (number.find()) {
+                try {
+                    return Double.parseDouble(number.group(1));
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    static Double parseTickTime(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String output = stripFormatting(raw);
+        Matcher matcher = TICK_AVG_PATTERN.matcher(output);
+        if (matcher.find()) {
+            try {
+                return Double.parseDouble(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        if (output.toLowerCase().contains("tick")) {
+            Matcher ms = MS_PATTERN.matcher(output);
+            if (ms.find()) {
+                try {
+                    return Double.parseDouble(ms.group(1));
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private int countConnections() {
@@ -164,6 +276,10 @@ public class ResourceMonitor {
     }
 
     private int collectOnlinePlayers() {
+        Integer parsed = parseOnlinePlayers(tryRconCommand("list"));
+        if (parsed != null) {
+            return parsed;
+        }
         try {
             ProcessBuilder pb = new ProcessBuilder("rcon-cli", "list");
             pb.redirectErrorStream(true);
@@ -171,18 +287,34 @@ public class ResourceMonitor {
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String output = reader.readLine();
             p.waitFor();
-            
-            if (output != null && output.contains("players online")) {
-                Pattern pattern = Pattern.compile("(\\d+)\\s+of\\s+(\\d+)\\s+players");
-                Matcher matcher = pattern.matcher(output);
-                if (matcher.find()) {
-                    return Integer.parseInt(matcher.group(1));
-                }
+
+            parsed = parseOnlinePlayers(output);
+            if (parsed != null) {
+                return parsed;
             }
         } catch (Exception e) {
             logger.debug("Failed to collect online players: {}", e.getMessage());
         }
         return 0;
+    }
+
+    static Integer parseOnlinePlayers(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String output = stripFormatting(raw);
+        if (!output.toLowerCase().contains("player")) {
+            return null;
+        }
+        Matcher matcher = PLAYERS_PATTERN.matcher(output);
+        if (matcher.find()) {
+            try {
+                return Integer.parseInt(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     public List<AlertEvent> checkThresholds(MetricsData data) {

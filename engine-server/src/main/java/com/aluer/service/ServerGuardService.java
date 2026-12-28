@@ -252,6 +252,11 @@ public class ServerGuardService implements CommandLineRunner {
     }
 
     private void checkProcess() {
+        // 自托管模式使用 SelfHostedSetupService/SelfHostedBootstrap 管理受管 Paper 生命周期，
+        // 不再调用 systemctl 保活，避免在服务端首次初始化/停止期间误触发外部重启。
+        if (config.getSelfhost().isEnabled()) {
+            return;
+        }
         try {
             AlertEvent event = processMonitor.checkAndRestart();
             if (event != null) handleAlert(event);

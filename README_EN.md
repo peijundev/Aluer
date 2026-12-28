@@ -45,7 +45,7 @@ Aluer ServerGuard is a **next-generation intelligent security system** for Minec
 - **Engine** (`:engine-server`, Spring Boot 3.2.0): REST API, SSE, Agent WebSocket v2, Spring Shell CLI, ACP Hooks, Environment Manager integration.
 - **Minecraft Agent** (`:agent-plugin`, standalone `serverguard-agent.jar`): a Kotlin-rewritten Bukkit/Paper plugin with 8 event listeners, 7 in-game commands, `BukkitCommandBridge`, and `AgentClient` speaking Agent Protocol v2.
 - **ACP runtime** (`:agent-acp` + `:env-manager`): launches local ACP Agents (`claude-code-acp`, `codex-acp`, or custom commands) configured by Environment Profiles via stdio JSON-RPC 2.0. Built-in LLM API calls have been removed.
-- **Console**: Material 3 **web-console/** (Vite 6 + React 19, built into the engine's static resources) and a **Compose Multiplatform desktop client** (`:desktop`, independent connection or `--embedded` local engine mode).
+- **Console**: Material 3 **web-console/** (Vite 6 + React 19, built into the engine's static resources) and a **Compose Multiplatform GUI merged into the single `serverguard.jar`** (runs CLI + GUI in the same process).
 
 Through the platform abstraction layer (`com.aluer.platform`), the same Agent plugin runs across the Bukkit family — **Spigot / Paper / Purpur / Pufferfish / Folia** — covering **Minecraft 1.12.2 through today**.
 
@@ -79,7 +79,7 @@ Through the platform abstraction layer (`com.aluer.platform`), the same Agent pl
 | **Host Security Scanning** | Crypto-miner / reverse shell / webshell / backdoor script / process injection detection |
 | **Server Self-Healing** | TPS < 12 or CPU > 92% or Memory > 95% auto-triggers recovery (backup → clear entities → throttle → whitelist → soft restart) |
 | **Dual-Mode** | Agent Plugin mode (recommended, <1ms latency) + External RCON mode (zero invasion) |
-| **Material 3 Console** | Web (`web-console/`, Vite + React) and Desktop (`:desktop`, Compose Multiplatform, independent or `--embedded` mode) |
+| **Material 3 Console** | Web (`web-console/`, Vite + React) and GUI merged into `serverguard.jar` (Compose Multiplatform, CLI + GUI in one JAR) |
 | **API & Agent Auth** | `SERVERGUARD_API_TOKEN` protects `/api/**`; `SERVERGUARD_AGENT_TOKEN` protects Agent handshake; Profiles and logs are redacted |
 | **170+ Security Modules** | Anti-cheat / network / protocol validation / host security / intrusion detection / forensics / compliance / ops automation |
 
@@ -100,7 +100,7 @@ java -jar serverguard.jar
 open http://localhost:8080
 ```
 
-> Releases also include the standalone Agent plugin `serverguard-agent.jar` and desktop installers for Deb / Msi / Dmg.
+> Releases provide only two artifacts: the Aluer main JAR `serverguard.jar` (CLI + GUI merged) and the standalone Agent plugin `serverguard-agent.jar`.
 
 ### Option 2: Agent Plugin Mode (Production)
 
@@ -150,9 +150,13 @@ cd ..
 #   engine-server/build/libs/serverguard.jar
 #   agent-plugin/build/libs/serverguard-agent.jar
 
-# Optional: run / package the desktop client
-./gradlew :desktop:run --console=plain
-./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+# Publish artifacts to dist/ (also available as IDE run configuration "Aluer - 生成产物（dist）")
+./gradlew dist --console=plain
+# Artifacts: dist/serverguard.jar, dist/serverguard-agent.jar (dist/ is git-ignored)
+
+# Start the Aluer main artifact (terminal CLI + GUI in one JAR); headless environments run CLI only
+java -jar dist/serverguard.jar
+java -jar dist/serverguard.jar --headless
 ```
 
 > The legacy Maven build (`pom.xml`, bundled `apache-maven-3.9.6/`, `mvn` commands) has been removed. Gradle Wrapper and dependency resolution use Aliyun mirrors first (see `gradle/wrapper/gradle-wrapper.properties` and `settings.gradle.kts`). The old `frontend/` directory is superseded by `web-console/` and is no longer part of the build.
@@ -307,7 +311,7 @@ See [`docs/ENV.md`](docs/ENV.md) for details.
 ## Material 3 Console & Desktop Client
 
 - **Web console** (`web-console/`): Vite 6 + React 19 + Material 3 design language. `npm ci && npm run build` outputs to `engine-server/src/main/resources/static` (served by the engine). Dev server listens on `0.0.0.0:4173` and proxies `/api` to `http://localhost:8080`. Pages: Overview (SSE live stream), Agents, ACP, Hooks, Environment, Modules, Network, Audit, Settings (engine URL, API token, refresh interval, theme, connection test).
-- **Desktop client** (`:desktop`): Compose Multiplatform 1.13.0 + Material 3 with the same 9 pages. Supports independent connection (`--engine-url`, `--token`) and `--embedded` local engine mode (launches/reaps `serverguard.jar` subprocess; `--engine-jar`, `--port`), settings persisted in `~/.aluer/desktop-settings.json` (0600, token redacted).
+- **GUI (merged into the Aluer main JAR)**: Compose Multiplatform 1.13.0 + Material 3 with Overview, Agents, ACP, Hooks, Environment, Modules, Network, Audit, Logs and Settings pages. Running `java -jar dist/serverguard.jar` (or `./aluer`) launches the Spring Boot engine, the terminal Spring Shell (CLI) and the GUI window in one process; headless environments run CLI only, and `--headless` forces CLI. First launch shows a setup wizard with a **self-hosted** flow: pick a Paper version (live Fill v3 catalog) → download with SHA-256 verification (black installer console) → review and accept EULA → initialize the server, inject the Agent plugin, start Paper and take over via RCON. The Logs page streams engine/Minecraft/installer/ACP/desktop logs with filters, search highlighting, Verbose (DEBUG/TRACE) and SSE. Only two release artifacts are produced: `dist/serverguard.jar` (Aluer main: CLI + GUI) and `dist/serverguard-agent.jar` (Agent plugin). See `docs/DESKTOP_CLIENT.md`, `docs/SELF_HOSTED_SETUP.md`, `docs/LOGGING.md`.
 - The old `frontend/` directory and legacy static console assets are superseded by `web-console/`; Vite clears the engine static directory during builds to avoid stale assets.
 
 ---
@@ -467,7 +471,7 @@ Agent Plugin registers 7 commands (`plugins/AluerServerGuard/`):
 GitHub Actions workflows (`.github/workflows/`):
 
 - **`ci.yml`**: on push/PR to `main` — install JDK 21 & Node.js 20 → build `web-console/` (`npm ci && npm run build`) → run `./gradlew test --console=plain` across all modules → run `./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain` → upload test reports and `serverguard.jar` / `serverguard-agent.jar`.
-- **`release.yml`**: on `v*` tag — `server` job builds web-console, runs `./gradlew test`, packages engine and Agent artifacts; `desktop` job runs a 3-OS matrix (`ubuntu-latest` / `windows-latest` / `macos-latest`) executing `./gradlew :desktop:packageDistributionForCurrentOS` for Deb/Msi/Dmg; `publish` job creates the GitHub Release with all artifacts.
+- **`release.yml`**: on `v*` tag — builds web-console, runs `./gradlew test`, and publishes exactly two artifacts: `serverguard.jar` (Aluer main: CLI + GUI merged) and `serverguard-agent.jar` (Agent plugin).
 
 ### Commands
 
@@ -485,8 +489,8 @@ GitHub Actions workflows (`.github/workflows/`):
 ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
 
 # Desktop client
-./gradlew :desktop:run --console=plain
-./gradlew :desktop:packageDistributionForCurrentOS --console=plain
+java -jar dist/serverguard.jar
+java -jar dist/serverguard.jar --headless
 ```
 
 > The legacy Maven build has been removed; only Gradle multi-module builds remain. See [`docs/GRADLE_BUILD.md`](docs/GRADLE_BUILD.md) for module list, Aliyun mirror configuration and verification details.

@@ -1,6 +1,8 @@
 package com.aluer.desktop.state
 
 import com.aluer.desktop.config.DesktopSettings
+import com.aluer.desktop.config.OnboardingState
+import com.aluer.desktop.config.OnboardingStore
 import com.aluer.desktop.config.SettingsStore
 import com.aluer.desktop.data.AcpAgentInfo
 import com.aluer.desktop.data.AgentDetail
@@ -12,14 +14,21 @@ import com.aluer.desktop.data.EngineApiException
 import com.aluer.desktop.data.HealthReport
 import com.aluer.desktop.data.HookBootstrap
 import com.aluer.desktop.data.HookHistoryItem
+import com.aluer.desktop.data.LogHistoryPage
+import com.aluer.desktop.data.LogModels
+import com.aluer.desktop.data.LogStreamClient
 import com.aluer.desktop.data.ModelsJson
 import com.aluer.desktop.data.ModuleInfo
 import com.aluer.desktop.data.NetworkIncident
 import com.aluer.desktop.data.NetworkOffender
 import com.aluer.desktop.data.OverviewData
 import com.aluer.desktop.data.OverviewStreamClient
+import com.aluer.desktop.data.EulaDocument
+import com.aluer.desktop.data.PaperVersionCatalog
 import com.aluer.desktop.data.ProfileInfo
 import com.aluer.desktop.data.PromptResult
+import com.aluer.desktop.data.SetupModels
+import com.aluer.desktop.data.SetupStatus
 import com.aluer.desktop.data.StreamState
 import com.aluer.desktop.data.asObj
 import com.aluer.desktop.data.boolOr
@@ -32,8 +41,13 @@ import com.aluer.desktop.data.strOr
 import com.aluer.desktop.data.text
 import com.aluer.desktop.embedded.EmbeddedEngineConfig
 import com.aluer.desktop.embedded.EmbeddedEngineManager
+import com.aluer.desktop.embedded.EngineIoMode
 import com.aluer.desktop.embedded.EmbeddedState
 import com.aluer.protocol.env.EnvironmentProfileJson
+import com.aluer.protocol.log.LogEntry
+import com.aluer.protocol.log.LogLevels
+import com.aluer.protocol.log.LogSources
+import kotlinx.serialization.json.JsonArray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,8 +85,24 @@ enum class AppPage(val title: String, val subtitle: String) {
     MODULES("模块", "Mirage Shield、内核与协同模块目录"),
     NETWORK("网络", "风险 IP、网络事件、查询与隔离释放"),
     AUDIT("审计", "审计事件、网络事件、护盾切换与告警过滤"),
+    LOGS("日志", "全量引擎、Minecraft、安装器、ACP 与桌面日志（Debug/Verbose）"),
     SETTINGS("设置", "连接、主题、刷新与内嵌引擎"),
 }
+
+private const val MAX_LOG_ENTRIES = 5_000
+
+/** 日志页状态：引擎 SSE 日志与桌面本地日志统一保存在 [entries] 中。 */
+data class LogsState(
+    val entries: List<LogEntry> = emptyList(),
+    val connected: Boolean = false,
+    val loading: Boolean = false,
+    val error: String? = null,
+    val verbose: Boolean = false,
+    val paused: Boolean = false,
+    val dropped: Int = 0,
+    val latestSeq: Long = 0L,
+    val streamState: StreamState = StreamState.Disconnected,
+)
 
 /** 通用异步数据状态：保留旧数据的同时展示刷新状态/错误。 */
 data class DataState<T>(
@@ -125,6 +155,7 @@ class AppState(
         EngineApiClient(baseUrl = url, tokenProvider = token)
     },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val onboardingStore: OnboardingStore = OnboardingStore(),
 ) {
     private val _settings = MutableStateFlow(initialSettings.normalized())
     val settings: StateFlow<DesktopSettings> = _settings.asStateFlow()
@@ -195,6 +226,21 @@ class AppState(
     private val _audit = MutableStateFlow(DataState<AuditFeed>())
     val audit: StateFlow<DataState<AuditFeed>> = _audit.asStateFlow()
 
+    private val _logs = MutableStateFlow(LogsState())
+    val logs: StateFlow<LogsState> = _logs.asStateFlow()
+
+    private val _onboarding = MutableStateFlow(onboardingStore.load())
+    val onboarding: StateFlow<OnboardingState> = _onboarding.asStateFlow()
+
+    private val _setupStatus = MutableStateFlow(DataState<SetupStatus>())
+    val setupStatus: StateFlow<DataState<SetupStatus>> = _setupStatus.asStateFlow()
+
+    private val _paperVersions = MutableStateFlow(DataState<PaperVersionCatalog>())
+    val paperVersions: StateFlow<DataState<PaperVersionCatalog>> = _paperVersions.asStateFlow()
+
+    private val _eula = MutableStateFlow(DataState<EulaDocument>())
+    val eula: StateFlow<DataState<EulaDocument>> = _eula.asStateFlow()
+
     private val _busyActions = MutableStateFlow<Set<String>>(emptySet())
     val busyActions: StateFlow<Set<String>> = _busyActions.asStateFlow()
 
@@ -219,6 +265,19 @@ class AppState(
     private var streamClient: OverviewStreamClient? = null
     private var streamCollectJob: Job? = null
     private var pollJob: Job? = null
+
+    private var logStreamClient: LogStreamClient? = null
+    private var logStreamCollectJob: Job? = null
+    private var logHistoryJob: Job? = null
+    private val logStreamingStarted = AtomicBoolean(false)
+    private val logGeneration = AtomicLong(0L)
+    private val localLogSeq = AtomicLong(0L)
+    private val pendingLogLock = Any()
+    private val pendingLogs = ArrayList<LogEntry>()
+    private var logFlushJob: Job? = null
+    private var setupPollJob: Job? = null
+    @Volatile
+    private var wizardForced: Boolean = false
 
     init {
         startRuntime()
@@ -263,6 +322,13 @@ class AppState(
         streamCollectJob = null
         runCatching { streamClient?.stop() }
         streamClient = null
+        logHistoryJob?.cancel()
+        logStreamCollectJob?.cancel()
+        logFlushJob?.cancel()
+        runCatching { logStreamClient?.stop() }
+        logStreamClient = null
+        setupPollJob?.cancel()
+        setupPollJob = null
         embeddedManager.shutdownBlocking()
         scope.cancel()
     }
@@ -340,7 +406,7 @@ class AppState(
                     }
                 }
                 val page = _currentPage.value
-                if (page != AppPage.OVERVIEW && page != AppPage.SETTINGS) {
+                if (page != AppPage.OVERVIEW && page != AppPage.SETTINGS && page != AppPage.LOGS) {
                     refreshPageInternal(page, showLoading = false, notifyError = false)
                 }
             }
@@ -481,6 +547,12 @@ class AppState(
         when (page) {
             AppPage.OVERVIEW -> Unit
             AppPage.SETTINGS -> Unit
+            AppPage.LOGS -> {
+                startLogStreaming()
+                if (_logs.value.error != null || _logs.value.entries.isEmpty()) {
+                    scope.launch { refreshLogsInternal(showLoading = _logs.value.entries.isEmpty(), notifyError = false) }
+                }
+            }
             else -> scope.launch { refreshPageInternal(page, showLoading = dataMissing(page), notifyError = true) }
         }
     }
@@ -493,6 +565,7 @@ class AppState(
         AppPage.MODULES -> _modules.value.data == null
         AppPage.NETWORK -> _networkOffenders.value.data == null && _networkIncidents.value.data == null
         AppPage.AUDIT -> _audit.value.data == null
+        AppPage.LOGS -> _logs.value.entries.isEmpty()
         else -> true
     }
 
@@ -512,6 +585,7 @@ class AppState(
             AppPage.MODULES -> refreshModulesInternal(showLoading, notifyError)
             AppPage.NETWORK -> refreshNetworkInternal(showLoading, notifyError)
             AppPage.AUDIT -> refreshAuditInternal(showLoading, notifyError)
+            AppPage.LOGS -> refreshLogsInternal(showLoading, notifyError)
             AppPage.SETTINGS -> Unit
         }
     }
@@ -1205,6 +1279,508 @@ class AppState(
         }
     }
 
+    // ─── 日志 ───────────────────────────────────────────
+
+    /** 启动引擎日志流（幂等）；未连接时自动退避重试，连接后由 [LogStreamClient] 负责重连。 */
+    fun startLogStreaming() {
+        if (!logStreamingStarted.compareAndSet(false, true)) return
+        restartLogPipeline()
+    }
+
+    /** 手动刷新日志：重新拉取历史并重建 SSE 会话。 */
+    fun refreshLogs() {
+        startLogStreaming()
+        restartLogPipeline()
+    }
+
+    private suspend fun refreshLogsInternal(showLoading: Boolean, notifyError: Boolean) {
+        if (!logStreamingStarted.get()) {
+            startLogStreaming()
+            return
+        }
+        loadLogHistoryOnce(notifyError)
+    }
+
+    private fun restartLogPipeline() {
+        logHistoryJob?.cancel()
+        stopLogStreamClient()
+        val generation = logGeneration.incrementAndGet()
+        logHistoryJob = scope.launch {
+            var attempt = 0
+            while (isActive && generation == logGeneration.get()) {
+                if (loadLogHistoryOnce(notifyError = false)) {
+                    if (generation == logGeneration.get()) {
+                        _logs.update { it.copy(loading = false, error = null) }
+                        startLogStreamClient()
+                    }
+                    return@launch
+                }
+                attempt += 1
+                delay(minOf(5_000L, 500L * attempt))
+            }
+        }
+    }
+
+    private suspend fun loadLogHistoryOnce(notifyError: Boolean): Boolean {
+        _logs.update { it.copy(loading = it.entries.isEmpty(), error = null) }
+        return try {
+            val pageElement = api().get("/api/logs/history", mapOf("limit" to "5000"))
+            val page: LogHistoryPage = LogModels.parseHistory(pageElement)
+            val verbose = runCatching {
+                LogModels.parseVerbose(api().get("/api/logs/settings"))
+            }.getOrNull()
+            _logs.update { state ->
+                val local = state.entries.filter { it.seq <= 0L }
+                val combined = (page.items + local).sortedWith(
+                    compareBy<LogEntry> { it.timestamp }.thenBy { it.seq },
+                )
+                val trimmed = if (combined.size > MAX_LOG_ENTRIES) combined.takeLast(MAX_LOG_ENTRIES) else combined
+                state.copy(
+                    entries = trimmed,
+                    loading = false,
+                    error = null,
+                    dropped = page.dropped,
+                    latestSeq = maxOf(page.latestSeq, page.items.maxOfOrNull { it.seq } ?: 0L),
+                    verbose = verbose ?: state.verbose,
+                )
+            }
+            true
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            val msg = e.readable()
+            _logs.update { it.copy(loading = false, error = msg) }
+            if (notifyError) notify("加载日志历史失败：$msg", "critical")
+            false
+        }
+    }
+
+    private fun startLogStreamClient() {
+        logStreamCollectJob?.cancel()
+        runCatching { logStreamClient?.stop() }
+        val generation = logGeneration.get()
+        val client = LogStreamClient(
+            baseUrlProvider = { _settings.value.engineUrl },
+            tokenProvider = { _settings.value.token },
+            scope = scope,
+            onLog = { entry -> if (generation == logGeneration.get()) handleIncomingLog(entry) },
+            onReady = { latestSeq, verbose ->
+                if (generation == logGeneration.get()) {
+                    val previous = _logs.value.latestSeq
+                    if (latestSeq < previous) {
+                        // 引擎重启后序号归零：清空旧引擎日志并重新拉取历史。
+                        _logs.update { state ->
+                            val local = state.entries.filter { it.seq <= 0L }
+                            state.copy(entries = local, latestSeq = 0L, verbose = verbose)
+                        }
+                        scope.launch {
+                            if (loadLogHistoryOnce(notifyError = false)) {
+                                logStreamClient?.setAfterSeq(_logs.value.latestSeq)
+                            }
+                        }
+                    } else if (verbose != _logs.value.verbose) {
+                        _logs.update { it.copy(verbose = verbose) }
+                    }
+                }
+            },
+            onOverflow = {
+                if (generation == logGeneration.get()) {
+                    scope.launch {
+                        if (loadLogHistoryOnce(notifyError = false)) {
+                            logStreamClient?.setAfterSeq(_logs.value.latestSeq)
+                        }
+                    }
+                }
+            },
+        )
+        logStreamClient = client
+        client.setAfterSeq(_logs.value.latestSeq)
+        logStreamCollectJob = scope.launch {
+            client.state.collect { state ->
+                if (logStreamClient === client) {
+                    _logs.update {
+                        it.copy(
+                            connected = state is StreamState.Connected,
+                            streamState = state,
+                        )
+                    }
+                }
+            }
+        }
+        client.start()
+    }
+
+    private fun stopLogStreamClient() {
+        logStreamCollectJob?.cancel()
+        logStreamCollectJob = null
+        runCatching { logStreamClient?.stop() }
+        logStreamClient = null
+        _logs.update { it.copy(connected = false, streamState = StreamState.Disconnected) }
+    }
+
+    private fun handleIncomingLog(entry: LogEntry) {
+        if (_logs.value.paused) {
+            _logs.update { it.copy(latestSeq = maxOf(it.latestSeq, entry.seq)) }
+            return
+        }
+        synchronized(pendingLogLock) { pendingLogs.add(entry) }
+        if (logFlushJob?.isActive != true) {
+            logFlushJob = scope.launch {
+                delay(80L)
+                flushPendingLogs()
+            }
+        }
+    }
+
+    private fun flushPendingLogs() {
+        val batch = synchronized(pendingLogLock) {
+            if (pendingLogs.isEmpty()) return
+            val copy = pendingLogs.toList()
+            pendingLogs.clear()
+            copy
+        }
+        _logs.update { state ->
+            val fresh = batch.filter { it.seq > state.latestSeq }.sortedBy { it.seq }
+            if (fresh.isEmpty()) return@update state
+            val combined = (state.entries + fresh).sortedWith(
+                compareBy<LogEntry> { it.timestamp }.thenBy { it.seq },
+            )
+            val trimmed = if (combined.size > MAX_LOG_ENTRIES) combined.takeLast(MAX_LOG_ENTRIES) else combined
+            state.copy(
+                entries = trimmed,
+                latestSeq = maxOf(state.latestSeq, fresh.maxOf { it.seq }),
+                loading = false,
+                error = null,
+            )
+        }
+    }
+
+    /** 记录一条桌面端本地日志（不作为引擎日志发送）。 */
+    fun appendDesktopLog(level: String, message: String, logger: String = "log") {
+        val entry = LogEntry(
+            seq = -localLogSeq.incrementAndGet(),
+            timestamp = System.currentTimeMillis(),
+            level = LogLevels.normalize(level),
+            source = LogSources.DESKTOP,
+            logger = logger,
+            thread = Thread.currentThread().name,
+            message = message,
+        )
+        _logs.update { state ->
+            val combined = (state.entries + entry).sortedWith(
+                compareBy<LogEntry> { it.timestamp }.thenBy { it.seq },
+            )
+            val trimmed = if (combined.size > MAX_LOG_ENTRIES) combined.takeLast(MAX_LOG_ENTRIES) else combined
+            state.copy(entries = trimmed)
+        }
+    }
+
+    /** 切换引擎 Verbose/Debug 日志级别（PUT /api/logs/settings）。 */
+    fun setLogVerbose(enabled: Boolean) {
+        val key = "logs-verbose"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().put(
+                    "/api/logs/settings",
+                    buildJsonObject { put("verbose", enabled) },
+                )
+                val obj = result as? JsonObject
+                val actual = obj?.boolOr("verbose", enabled) ?: enabled
+                _logs.update { it.copy(verbose = actual) }
+                notify(if (actual) "Verbose 日志已开启（DEBUG/TRACE）" else "Verbose 日志已关闭", "success")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("切换 Verbose 失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 暂停/恢复日志追加；恢复时回补历史，避免暂停期间遗漏。 */
+    fun setLogsPaused(paused: Boolean) {
+        if (_logs.value.paused == paused) return
+        _logs.update { it.copy(paused = paused) }
+        if (!paused) {
+            synchronized(pendingLogLock) { pendingLogs.clear() }
+            scope.launch {
+                if (loadLogHistoryOnce(notifyError = false)) {
+                    logStreamClient?.setAfterSeq(_logs.value.latestSeq)
+                }
+            }
+        }
+    }
+
+    /** 清空当前日志视图（仅本地展示，不影响引擎缓冲区）。 */
+    fun clearLogsView() {
+        _logs.update { it.copy(entries = emptyList()) }
+    }
+
+    private fun restartLogsIfStarted() {
+        if (logStreamingStarted.get()) {
+            _logs.update { it.copy(latestSeq = 0L, entries = it.entries.filter { e -> e.seq <= 0L }) }
+            restartLogPipeline()
+        }
+    }
+
+    // ─── 首次启动配置向导 / 自托管 ─────────────────────
+
+    /** 开始轮询 /api/setup/status；仅向导显示期间调用。 */
+    fun startSetupPolling() {
+        if (setupPollJob?.isActive == true) return
+        setupPollJob = scope.launch {
+            while (isActive) {
+                if (_onboarding.value.completed && !wizardForced) return@launch
+                refreshSetupStatusInternal(notifyError = false)
+                delay(700L)
+            }
+        }
+    }
+
+    fun stopSetupPolling() {
+        setupPollJob?.cancel()
+        setupPollJob = null
+    }
+
+    fun refreshSetupStatus() {
+        scope.launch { refreshSetupStatusInternal(notifyError = false) }
+    }
+
+    private suspend fun refreshSetupStatusInternal(notifyError: Boolean) {
+        _setupStatus.update { if (it.data == null) it.copy(loading = true) else it }
+        try {
+            val element = api().get("/api/setup/status")
+            val status = SetupModels.parseStatus(element)
+            _setupStatus.value = DataState(data = status, loading = false, error = null)
+            maybeAutoCompleteFromStatus(status)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            val msg = e.readable()
+            _setupStatus.update { it.copy(loading = false, error = msg) }
+            if (notifyError) notify("读取自托管状态失败：$msg", "critical")
+        }
+    }
+
+    private fun maybeAutoCompleteFromStatus(status: SetupStatus) {
+        if (!status.isReady || _onboarding.value.completed || wizardForced) return
+        completeOnboarding("selfhosted", silent = true)
+    }
+
+    fun loadPaperVersions() {
+        _paperVersions.value = DataState(loading = true, data = _paperVersions.value.data)
+        scope.launch {
+            try {
+                val element = api().get("/api/setup/paper/versions")
+                val catalog = SetupModels.parsePaperCatalog(element)
+                _paperVersions.value = DataState(data = catalog, loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val msg = e.readable()
+                _paperVersions.update { it.copy(loading = false, error = msg) }
+                notify("加载 Paper 版本目录失败：$msg", "critical")
+            }
+        }
+    }
+
+    fun loadEula() {
+        _eula.value = DataState(loading = true, data = _eula.value.data)
+        scope.launch {
+            try {
+                val element = api().get("/api/setup/eula")
+                _eula.value = DataState(data = SetupModels.parseEula(element), loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val msg = e.readable()
+                _eula.update { it.copy(loading = false, error = msg) }
+            }
+        }
+    }
+
+    /** 提交自托管下载请求（异步任务）；成功返回后向导依赖轮询状态推进步骤。 */
+    fun startSelfHostDownload(
+        version: String,
+        serverDir: String,
+        memoryMb: Int,
+        serverPort: Int,
+        rconPort: Int,
+        javaPath: String = "",
+    ) {
+        val key = "setup-download"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    put("version", version)
+                    put("serverDir", serverDir)
+                    put("memoryMb", memoryMb)
+                    put("serverPort", serverPort)
+                    put("rconPort", rconPort)
+                    if (javaPath.isNotBlank()) put("javaPath", javaPath)
+                }
+                val result = api().post("/api/setup/selfhost/download", body)
+                val obj = result as? JsonObject
+                val stateEl = obj?.get("state") ?: result
+                val parsed = runCatching { SetupModels.parseStatus(stateEl) }.getOrNull()
+                val job = SetupModels.parseJob(obj?.get("job") ?: obj?.get("activeJob"))
+                _setupStatus.update { state ->
+                    val base = parsed ?: state.data ?: SetupStatus()
+                    val merged = if (base.phase.isBlank() || base.phase == "NOT_CONFIGURED") {
+                        base.copy(phase = "DOWNLOADING", activeJob = job ?: base.activeJob)
+                    } else {
+                        base.copy(activeJob = job ?: base.activeJob)
+                    }
+                    DataState(data = merged, loading = false, error = null)
+                }
+                appendDesktopLog("INFO", "已提交 Paper $version 下载任务", "setup")
+                startSetupPolling()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("启动 Paper 下载失败：${e.readable()}", "critical")
+                _setupStatus.update { it.copy(error = e.readable()) }
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        val key = "setup-download-cancel"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                api().post("/api/setup/download/cancel")
+                notify("已取消下载", "info")
+                refreshSetupStatusInternal(notifyError = false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("取消下载失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 同意 EULA：引擎写 eula.txt 并自动进入初始化流程。 */
+    fun agreeEula() {
+        val key = "setup-eula-agree"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().post("/api/setup/eula/agree")
+                applySetupStatusResponse(result)
+                appendDesktopLog("INFO", "用户已同意 Minecraft EULA，开始自动初始化服务端", "setup")
+                startSetupPolling()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("同意 EULA 失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 拒绝 EULA 并退出应用；不写 eula.txt、不初始化服务端。 */
+    fun declineEulaAndExit(onExit: () -> Unit) {
+        scope.launch {
+            runCatching { api().post("/api/setup/eula/decline") }
+            appendDesktopLog("INFO", "用户拒绝 EULA，退出配置向导", "setup")
+            onExit()
+        }
+    }
+
+    fun retryInitialize() {
+        val key = "setup-initialize"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().post("/api/setup/initialize")
+                applySetupStatusResponse(result)
+                startSetupPolling()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("重试初始化失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    private fun applySetupStatusResponse(element: JsonElement) {
+        val obj = element as? JsonObject
+        val stateEl = when {
+            obj == null -> element
+            obj.containsKey("phase") || obj.containsKey("selfHosted") -> obj
+            obj.containsKey("state") -> obj["state"]!!
+            else -> element
+        }
+        val status = runCatching { SetupModels.parseStatus(stateEl) }.getOrNull() ?: return
+        val job = SetupModels.parseJob(obj?.get("job") ?: obj?.get("activeJob"))
+        _setupStatus.value = DataState(
+            data = if (job != null) status.copy(activeJob = job) else status,
+            loading = false,
+            error = null,
+        )
+        maybeAutoCompleteFromStatus(status)
+    }
+
+    /** 标记向导完成并进入主界面（自托管成功或用户选择连接已有引擎）。 */
+    fun completeOnboarding(mode: String = "selfhosted", silent: Boolean = false) {
+        runCatching { onboardingStore.markCompleted(mode) }
+        _onboarding.value = onboardingStore.load()
+        wizardForced = false
+        setupPollJob?.cancel()
+        setupPollJob = null
+        _currentPage.value = AppPage.OVERVIEW
+        if (!silent) notify("配置向导已完成，欢迎使用 Aluer ServerGuard", "success")
+        refreshCurrent()
+    }
+
+    /** 设置页“重新运行配置向导”：清除本地完成标记并回到向导；不删除已有服务端。 */
+    fun restartSetupWizard() {
+        runCatching { onboardingStore.reset() }
+        _onboarding.value = onboardingStore.load()
+        wizardForced = true
+        _setupStatus.value = DataState()
+        _paperVersions.value = DataState()
+        _eula.value = DataState()
+        _currentPage.value = AppPage.OVERVIEW
+        startSetupPolling()
+    }
+
+    /** 向导“连接已有引擎”入口：保存连接参数并完成首次向导。 */
+    fun completeRemoteOnboarding(url: String, token: String): Boolean {
+        val updated = _settings.value.copy(
+            engineUrl = url.trim().trimEnd('/'),
+            token = token,
+            launchMode = DesktopSettings.MODE_REMOTE,
+        )
+        val ok = saveConnectionSettings(updated)
+        if (ok) {
+            runCatching { onboardingStore.markCompleted("remote") }
+            _onboarding.value = onboardingStore.load()
+            wizardForced = false
+            setupPollJob?.cancel()
+            setupPollJob = null
+            _currentPage.value = AppPage.OVERVIEW
+            notify("已连接引擎并完成配置向导", "success")
+        }
+        return ok
+    }
+
     // ─── 通用动作执行器 ─────────────────────────────────
 
     /**
@@ -1313,6 +1889,7 @@ class AppState(
                 _connection.value = ConnectionStatus(ConnectionKind.CONNECTING, "正在连接 ${normalized.engineUrl}…")
                 if (old.engineUrl != normalized.engineUrl) resetEngineCaches() else _overview.value = DataState(loading = true)
                 restartStream()
+                restartLogsIfStarted()
                 scope.launch {
                     refreshOverviewInternal(showLoading = true, notifyError = true)
                     refreshHealthInternal()
@@ -1368,6 +1945,9 @@ class AppState(
                     workingDir = workingDir,
                     preferredPort = port,
                     token = _settings.value.token,
+                    ioMode = EngineIoMode.TERMINAL,
+                    agentJarPath = _settings.value.agentJarPath,
+                    verbose = _settings.value.verbose,
                 )
                 val state = embeddedManager.start(config)
                 when (state) {
@@ -1389,18 +1969,27 @@ class AppState(
                         )
                         resetEngineCaches()
                         restartStream()
+                        appendDesktopLog("INFO", "内嵌引擎已就绪：${state.baseUrl}（PID ${state.pid}）", "embedded")
+                        restartLogsIfStarted()
                         if (old.refreshIntervalSeconds != _settings.value.refreshIntervalSeconds) restartPolling()
                         refreshOverviewInternal(showLoading = true, notifyError = false)
                         refreshHealthInternal()
                         notify("内嵌引擎已就绪：${state.baseUrl}（PID ${state.pid}）", "success")
                     }
-                    is EmbeddedState.Failed -> notify("内嵌引擎启动失败：${state.message}", "critical")
-                    is EmbeddedState.Exited -> notify(state.message, "critical")
+                    is EmbeddedState.Failed -> {
+                        appendDesktopLog("ERROR", "内嵌引擎启动失败：${state.message}", "embedded")
+                        notify("内嵌引擎启动失败：${state.message}", "critical")
+                    }
+                    is EmbeddedState.Exited -> {
+                        appendDesktopLog("ERROR", state.message, "embedded")
+                        notify(state.message, "critical")
+                    }
                     else -> Unit
                 }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
+                appendDesktopLog("ERROR", "内嵌引擎启动失败：${e.readable()}", "embedded")
                 notify("内嵌引擎启动失败：${e.readable()}", "critical")
             } finally {
                 _busyActions.update { it - key }
@@ -1427,6 +2016,8 @@ class AppState(
                     persistQuietly(old.copy(embedded = false))
                 }
                 _connection.value = ConnectionStatus(ConnectionKind.DISCONNECTED, "内嵌引擎已停止")
+                stopLogStreamClient()
+                appendDesktopLog("INFO", "内嵌引擎已停止", "embedded")
                 notify("内嵌引擎已停止", "info")
             } catch (c: CancellationException) {
                 throw c
