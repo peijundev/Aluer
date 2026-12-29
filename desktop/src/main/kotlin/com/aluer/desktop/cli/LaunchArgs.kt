@@ -9,7 +9,7 @@ package com.aluer.desktop.cli
  * 这组对外契约只有一处解析逻辑，避免入口与设置面板各自解释参数导致行为漂移。
  *
  * 所有字段均可空，表示“用户本次没有覆盖该配置”，未覆盖项沿用
- * `~/.aluer/desktop-settings.json` 中持久化的值。
+ * `<Aluer目录>/data/desktop-settings.json` 中持久化的值。
  */
 data class LaunchArgs(
     /** 引擎 HTTP 基地址，例如 `http://127.0.0.1:8080`。 */

@@ -4,7 +4,6 @@ import com.aluer.protocol.log.LogEntry
 import com.aluer.protocol.log.LogLevels
 import com.aluer.protocol.log.LogProtocolJson
 import com.aluer.protocol.log.LogSources
-import com.aluer.server.logs.EngineLogHub
 import com.aluer.server.logs.LogHub
 import com.aluer.server.logs.LogLevelService
 import org.springframework.http.MediaType
@@ -30,8 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 @RequestMapping("/api/logs")
 class LogController(
     private val logLevelService: LogLevelService,
+    private val hub: LogHub,
 ) {
-    private val hub: LogHub = EngineLogHub.hub
     private val streamExecutor: ExecutorService = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "aluer-log-stream").apply { isDaemon = true }
     }
@@ -44,6 +43,7 @@ class LogController(
         @RequestParam(required = false) source: String?,
         @RequestParam(required = false) jobId: String?,
         @RequestParam(required = false) q: String?,
+        @RequestParam(required = false) instanceId: String?,
     ): Map<String, Any?> {
         val page = hub.history(
             limit = limit,
@@ -52,6 +52,7 @@ class LogController(
             source = source,
             jobId = jobId,
             query = q,
+            instanceId = instanceId,
         )
         return mapOf(
             "items" to page.items.map(::toMap),
@@ -69,11 +70,12 @@ class LogController(
         @RequestParam(required = false) minLevel: String?,
         @RequestParam(required = false) source: String?,
         @RequestParam(required = false) jobId: String?,
+        @RequestParam(required = false) instanceId: String?,
         @RequestHeader(value = "Last-Event-ID", required = false) lastEventId: String?,
     ): ResponseEntity<SseEmitter> {
         val emitter = SseEmitter(0L)
         val resumeAfter = afterSeq ?: lastEventId?.trim()?.toLongOrNull() ?: 0L
-        val subscription = hub.subscribe(minLevel = minLevel, source = source, jobId = jobId)
+        val subscription = hub.subscribe(minLevel = minLevel, source = source, jobId = jobId, instanceId = instanceId)
         val closed = AtomicBoolean(false)
         val close = {
             if (closed.compareAndSet(false, true)) {
@@ -109,7 +111,7 @@ class LogController(
                             .data(mapOf("oldestSeq" to oldest, "latestSeq" to hub.latestSeq()), MediaType.APPLICATION_JSON),
                     )
                 } else if (resumeAfter > 0) {
-                    val replay = hub.entriesAfter(resumeAfter, minLevel, source, jobId)
+                    val replay = hub.entriesAfter(resumeAfter, minLevel, source, jobId, instanceId = instanceId)
                     for (entry in replay) {
                         emitter.send(SseEmitter.event().name("log").id(entry.seq.toString()).data(LogProtocolJson.encode(entry)))
                     }

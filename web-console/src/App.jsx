@@ -11,6 +11,7 @@ import { NavigationDrawer, NAV_ITEMS } from "./components/NavigationDrawer.jsx";
 import TopAppBar from "./components/TopAppBar.jsx";
 import Snackbar from "./components/Snackbar.jsx";
 import OverviewPage from "./pages/OverviewPage.jsx";
+import ServerPage from "./pages/ServerPage.jsx";
 import AgentsPage from "./pages/AgentsPage.jsx";
 import AcpPage from "./pages/AcpPage.jsx";
 import HooksPage from "./pages/HooksPage.jsx";
@@ -354,6 +355,8 @@ function ConsoleApp() {
             onNavigate={navigate}
           />
         );
+      case "server":
+        return <ServerPage />;
       case "agents":
         return <AgentsPage />;
       case "acp":

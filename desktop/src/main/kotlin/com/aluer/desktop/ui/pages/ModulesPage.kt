@@ -65,7 +65,8 @@ fun ModulesPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "模块目录 · ${items.size} 个模块",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "数据来源：GET /api/console/modules；signal 为模块当前负载/活动强度（0–100）",

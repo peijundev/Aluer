@@ -33,6 +33,8 @@ open class RconTakeoverService(
     private val auditHook: (category: String, player: String, action: String, details: String) -> Unit = { _, _, _, _ -> },
     private val retryIntervalMs: Long = 500L,
     private val reconnectCheckIntervalSeconds: Long = 5L,
+    /** 是否把实例状态写回全局 ServerGuardConfig（单实例/默认主实例兼容使用）。 */
+    private val syncCoreConfig: Boolean = true,
 ) {
     @Volatile
     private var takeoverActive: Boolean = false
@@ -74,10 +76,19 @@ open class RconTakeoverService(
      * @param timeoutSeconds 默认使用 config.serverguard.selfhost.rcon-timeout-seconds
      */
     open fun takeover(state: SelfHostedState, timeoutSeconds: Long? = null): TakeoverResult {
-        applyState(state)
+        if (syncCoreConfig) applyState(state)
         val host = state.rconHost.trim().ifEmpty { "127.0.0.1" }
         val port = state.rconPort
         val passwordConfigured = state.rconPassword.isNotBlank()
+        if (syncCoreConfig && passwordConfigured) {
+            secretRegistrar(state.rconPassword)
+            if (state.agentToken.isNotBlank()) secretRegistrar(state.agentToken)
+        }
+        if (!syncCoreConfig && passwordConfigured) {
+            secretRegistrar(state.rconPassword)
+            if (state.agentToken.isNotBlank()) secretRegistrar(state.agentToken)
+            rconClient.setEndpoint(host, port, state.rconPassword)
+        }
         if (!passwordConfigured) {
             val message = "RCON 接管失败：未配置 RCON 密码"
             publishInstallerLog(logSink, LogLevels.ERROR, message)

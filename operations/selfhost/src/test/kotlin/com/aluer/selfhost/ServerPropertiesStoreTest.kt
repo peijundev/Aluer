@@ -77,6 +77,34 @@ class ServerPropertiesStoreTest {
     }
 
     @Test
+    fun `read and parse handle comments escapes and multiline motd`(@TempDir tempDir: Path) {
+        val serverDir = tempDir.resolve("server")
+        store.write(
+            serverDir,
+            linkedMapOf(
+                "motd" to "Line1\nLine2 §aGreen",
+                "online-mode" to "true",
+                "resource-pack-prompt" to "hello=world:test",
+            ),
+        )
+        val parsed = store.read(serverDir)
+        assertEquals("Line1\nLine2 §aGreen", parsed["motd"])
+        assertEquals("true", parsed["online-mode"])
+        assertEquals("hello=world:test", parsed["resource-pack-prompt"])
+
+        val fromEscapes = store.parse(
+            """
+            # comment
+            motd=Hello\u0020World\nSecond
+            key\:with\=sep=value\:with\=chars
+            """.trimIndent(),
+        )
+        assertEquals("Hello World\nSecond", fromEscapes["motd"])
+        assertEquals("value:with=chars", fromEscapes["key:with=sep"])
+        assertTrue(store.read(tempDir.resolve("missing")).isEmpty())
+    }
+
+    @Test
     fun `server dir validation rejects root and system directories`(@TempDir tempDir: Path) {
         assertThrows(SetupValidationException::class.java) { ServerPropertiesStore.validateServerDir("") }
         assertThrows(SetupValidationException::class.java) { ServerPropertiesStore.validateServerDir("   ") }

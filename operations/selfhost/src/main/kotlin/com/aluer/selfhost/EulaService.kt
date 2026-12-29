@@ -1,5 +1,6 @@
 package com.aluer.selfhost
 
+import com.aluer.paths.AluerPaths
 import com.aluer.protocol.setup.EulaDto
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -24,7 +25,7 @@ data class EulaDocument(
 /**
  * Minecraft EULA 获取、缓存与同意文件写入服务。
  *
- * - 从官方页面获取 HTML 并提取可读正文，缓存到 `~/.aluer/cache/minecraft-eula.json`；
+ * - 从官方页面获取 HTML 并提取可读正文，缓存到 `<Aluer目录>/data/cache/minecraft-eula.json`；
  * - 抓取失败时若存在缓存则回退旧缓存，否则抛出带可读错误信息的 [EulaUnavailableException]；
  * - 只有显式调用 {@link #writeAcceptance} 才写入 `eula.txt`，获取/展示 EULA 绝不自动同意。
  */
@@ -159,8 +160,7 @@ open class EulaService(
         fun defaultCacheDir(): Path {
             val override = System.getProperty("aluer.selfhost.cache")?.trim().orEmpty()
             if (override.isNotEmpty()) return Path.of(override)
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: "."
-            return Path.of(home, ".aluer", "cache")
+            return AluerPaths.cacheDir()
         }
     }
 }

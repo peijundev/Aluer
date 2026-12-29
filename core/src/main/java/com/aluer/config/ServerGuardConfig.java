@@ -22,6 +22,8 @@ public class ServerGuardConfig {
     private ChatFilterConfig chatFilter = new ChatFilterConfig();
     private SecurityConfig security = new SecurityConfig();
     private DashboardConfig dashboard = new DashboardConfig();
+    private WebhookConfig webhook = new WebhookConfig();
+    private ReportConfig report = new ReportConfig();
     private AnnouncementConfig announcement = new AnnouncementConfig();
     private AfkConfig afk = new AfkConfig();
     private PluginConfig plugin = new PluginConfig();
@@ -252,6 +254,11 @@ public class ServerGuardConfig {
     public void setChatFilter(ChatFilterConfig chatFilter) { this.chatFilter = chatFilter; }
     public SecurityConfig getSecurity() { return security; }
     public void setSecurity(SecurityConfig security) { this.security = security; }
+    public WebhookConfig getWebhook() { return webhook; }
+    public void setWebhook(WebhookConfig webhook) { this.webhook = webhook; }
+    public ReportConfig getReport() { return report; }
+    public void setReport(ReportConfig report) { this.report = report; }
+
     public DashboardConfig getDashboard() { return dashboard; }
     public void setDashboard(DashboardConfig dashboard) { this.dashboard = dashboard; }
     public AnnouncementConfig getAnnouncement() { return announcement; }
@@ -1296,6 +1303,26 @@ public class ServerGuardConfig {
         public void setFileSecurity(boolean fileSecurity) { this.fileSecurity = fileSecurity; }
     }
 
+    /** Webhook 通知配置（serverguard.webhook）。 */
+    public static class WebhookConfig {
+        private boolean enabled = false;
+        private String discordUrl = "";
+        private String slackUrl = "";
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getDiscordUrl() { return discordUrl; }
+        public void setDiscordUrl(String discordUrl) { this.discordUrl = discordUrl; }
+        public String getSlackUrl() { return slackUrl; }
+        public void setSlackUrl(String slackUrl) { this.slackUrl = slackUrl; }
+    }
+
+    /** 报告输出配置（serverguard.report）。 */
+    public static class ReportConfig {
+        private String dir = "./reports";
+        public String getDir() { return dir; }
+        public void setDir(String dir) { this.dir = dir; }
+    }
+
     public static class AnnouncementConfig {
         private boolean enabled = false;
         private int intervalSeconds = 300;
@@ -1349,7 +1376,7 @@ public class ServerGuardConfig {
         /** 是否允许通过向导/API 执行自托管安装与启停写操作。 */
         private boolean enabled = false;
         private PaperConfig paper = new PaperConfig();
-        /** 状态文件路径；留空使用 ~/.aluer/selfhost.json（可被系统属性 aluer.selfhost.state 覆盖）。 */
+        /** 状态文件路径；留空使用 <Aluer目录>/data/state/instances.json（可被系统属性 aluer.selfhost.state 覆盖）。 */
         private String statePath = "";
         /** 默认服务端目录；请求未提供 serverDir 时使用。 */
         private String serverDirDefault = "";
@@ -1359,8 +1386,10 @@ public class ServerGuardConfig {
         private int startupTimeoutSeconds = 180;
         /** RCON 接管/连接重试超时秒数。 */
         private int rconTimeoutSeconds = 30;
-        /** 推荐 Paper 基线版本（默认 1.21.1）。 */
-        private String preferredVersion = "1.21.1";
+        /** 推荐 Paper 版本；留空表示推荐与可用 Java 兼容的最新稳定版。 */
+        private String preferredVersion = "";
+        /** 缺少兼容 Java 运行时是否自动下载托管 Temurin 到 Aluer 数据目录。 */
+        private boolean autoProvisionJava = true;
         /** PaperMC Fill API 响应缓存 TTL（秒）。 */
         private int apiCacheSeconds = 300;
 
@@ -1380,6 +1409,8 @@ public class ServerGuardConfig {
         public void setRconTimeoutSeconds(int rconTimeoutSeconds) { this.rconTimeoutSeconds = rconTimeoutSeconds; }
         public String getPreferredVersion() { return preferredVersion; }
         public void setPreferredVersion(String preferredVersion) { this.preferredVersion = preferredVersion; }
+        public boolean isAutoProvisionJava() { return autoProvisionJava; }
+        public void setAutoProvisionJava(boolean autoProvisionJava) { this.autoProvisionJava = autoProvisionJava; }
         public int getApiCacheSeconds() { return apiCacheSeconds; }
         public void setApiCacheSeconds(int apiCacheSeconds) { this.apiCacheSeconds = apiCacheSeconds; }
     }

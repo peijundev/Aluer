@@ -20,37 +20,48 @@ Aluer 的图形界面（Compose Multiplatform Desktop + Material 3）已与 Spri
 # 已有产物时直接启动
 java -jar dist/serverguard.jar
 
-# 无图形显示环境（SSH/systemd/容器）自动仅启动 CLI；也可显式指定
+# 显式激活 Spring Profile（desktop=GUI+Spring Shell；cli=仅 Spring Shell；server=无头服务端）
+java -jar dist/serverguard.jar --spring.profiles.active=desktop
+java -jar dist/serverguard.jar --spring.profiles.active=cli
+java -jar dist/serverguard.jar --spring.profiles.active=server
+
+# 兼容旧开关（映射为对应 Profile）
 java -jar dist/serverguard.jar --headless
 
 # 无显示环境但仍希望尝试 GUI（例如需要观察失败信息）
 java -jar dist/serverguard.jar --gui
 ```
 
-启动入口为 `com.aluer.launcher.AluerLauncher`：
+启动入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`：
 
-- **有图形显示环境**（Linux 检测 `DISPLAY`/`WAYLAND_DISPLAY`，Windows/macOS 非 headless）：
-  1. 后台线程启动 `ServerGuardApplication.start(...)`，终端输出 Spring Boot 日志与 Spring Shell 交互提示符（Spring Boot 由 `ApplicationStartedEvent` 报告就绪，不等待 Spring Shell 阻塞的 runner）；
-  2. 主线程启动 Compose GUI，自动连接同进程引擎 `http://127.0.0.1:<实际端口>`；若引擎配置了 `serverguard.dashboard.api-token`，令牌自动传递给 GUI；
-  3. 本地合并模式默认启用自托管向导（`serverguard.selfhost.enabled=true`，显式环境变量/系统属性优先）；
-  4. 关闭 GUI 窗口后关闭 Spring 上下文（优雅停止受管 Paper 服务端）并退出进程。
-- **无图形显示环境 / `--headless` / `--no-gui` / `--cli`**：只启动 Spring Boot 引擎与 Spring Shell（与旧版 CLI 行为一致）。
-- 兼容参数：`--server.port=...` 等 Spring Boot 参数继续透传；`--gui`、`--headless`、`--no-gui`、`--cli` 由启动器消费。
-- 环境变量 `ALUER_HEADLESS=true` / `SERVERGUARD_HEADLESS=true` 可强制 CLI 模式。
+- **Profile 解析**：`AluerStartupProfiles` 优先采用显式 `--spring.profiles.active=...`、`SPRING_PROFILES_ACTIVE` 或 `-Dspring.profiles.active=...`；未指定时按旧 UI 开关与运行环境自动选择：`--gui` → `desktop`；`--cli` → `cli`；`--headless`/`--no-gui` 有 TTY → `cli`、否则 `server`；无参数时图形显示环境（需存在 `DISPLAY` 或 `WAYLAND_DISPLAY`）→ `desktop`，仅 TTY → `cli`，否则 `server`。环境变量 `GUI=0`（或 `GUI=false`/`ALUER_GUI=0`）强制 `cli`，由 CLI 负责首次初始化（优先于 `--gui`，但不覆盖显式 Spring Profile）。
+- **CLI 首次初始化**：`cli` Profile 下若 `onboarding.json` 未完成且实例未初始化，`CliSetupWizardAutoRunner` 在自托管恢复之后、Spring Shell 之前运行终端向导（版本/build/下载进度/EULA 展示与 `agree`/`decline`/初始化启动），等价于桌面端 `SetupWizard`；非交互终端跳过并提示使用 `wizard` 或 `selfhost install ... --accept-eula`。所有管理页面能力均有对应 Shell 命令（服务器管理、ACP、配置中心、日志、Agents、Hooks）以及 `api` 通用兜底命令，详见 `docs/USER_MANUAL.md`。
+- **`desktop` Profile**（Linux 检测 `DISPLAY`/`WAYLAND_DISPLAY`，Windows/macOS 非 headless）：
+  1. Spring Boot 在 Spring 容器内以 `@Order` 早于交互式 Shell 的 `ApplicationRunner` 启动监控与自托管恢复；
+  2. `DesktopGuiLauncher` 在独立线程启动 Compose GUI，自动连接同进程引擎 `http://127.0.0.1:<实际端口>`；若引擎配置了 `serverguard.dashboard.api-token`，令牌自动传递给 GUI；
+  3. 主线程随后进入标准 Spring Shell 交互提示符，终端输出 Spring Boot 日志；
+  4. 本地桌面 Profile 默认启用自托管向导（`serverguard.selfhost.enabled=true`，显式环境变量优先）并绑定 `127.0.0.1`；
+  5. 关闭 GUI 窗口后关闭 Spring 上下文（优雅停止受管 Paper 服务端）并退出进程。
+- **`cli` / `server` Profile**：不启动 GUI；`cli` 提供交互式 Spring Shell，`server` 默认关闭交互式 Shell（可用 `SERVERGUARD_SHELL_INTERACTIVE=true` 开启），用于 systemd/容器/无头部署。
+- **`dev` Profile**：调试修饰配置（`com.aluer` DEBUG 日志与 Verbose），与上述 Profile 组合使用。
+- 兼容参数：`--server.port=...` 等 Spring Boot 参数继续透传；`--gui`、`--headless`、`--no-gui`、`--cli` 在入口消费并剥离。
+- 环境变量 `ALUER_HEADLESS=true` / `SERVERGUARD_HEADLESS=true` 强制选择非桌面 Profile；`GUI=0` 明确强制 CLI 初始化。
 
 > 合并后不再需要桌面端 `--embedded` / `--engine-jar` / `--agent-jar` / `--remote` 启动模型；如需连接远程引擎，使用浏览器访问 Web 控制台，或在 GUI 设置页修改连接地址。
 
 ## 3. 首次启动配置向导与页面
 
-首次启动（`~/.aluer/onboarding.json` 未完成）显示配置向导：
+首次启动（`<Aluer目录>/data/onboarding.json` 未完成）显示配置向导：
 
 - 欢迎入口：**自托管（本机安装 Paper 服务端）** 与 **连接已有引擎**；
-- 自托管流程：PaperMC Fill v3 版本选择（推荐 1.21.1，按 Java 最低版本筛选）→ 黑色安装终端小窗实时显示下载/校验日志 → 展示 EULA 并同意/退出 → 自动写入 `server.properties`、注入 `serverguard-agent.jar` 与插件配置、启动 Paper、RCON 接管、等待 Agent 上线；
-- 完成后写入 `~/.aluer/onboarding.json`，进入主界面。
+- 自托管流程（多实例）：在“服务器”页新建实例 → 选择 Paper 1.17+ 版本（支持预发布开关与任意 build）→ 黑色安装终端实时显示下载/校验/托管 Temurin Java 日志 → 展示 EULA 并同意/退出 → 自动写入 `server.properties`、注入 `serverguard-agent.jar` 与插件配置、启动 Paper、RCON 接管、等待 Agent 上线；支持切换版本（保留世界/配置/EULA，失败回滚）、启动/重启/停止、实时控制台、服务器身份广播与玩家原生控制（kick/ban/pardon/op/deop/whitelist）；
+- 完成后写入 `<Aluer目录>/data/onboarding.json`，进入主界面。
 
-页面：总览、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置。日志页展示合并来源的引擎/Minecraft/安装器/ACP/桌面全量日志，支持级别/来源筛选、搜索高亮、暂停/恢复、复制、Verbose（DEBUG/TRACE）与 SSE 实时流；详见 `docs/LOGGING.md`。
+**主界面布局（参考 Android 系统设置）**：采用 Material 3 平板/折叠屏设置双栏——左侧为设置首页风格导航（顶部 `logo.png` + “设置 / Aluer ServerGuard” 标题、引擎连接状态卡、圆角搜索框、按“设备与运行 / 安全与网络 / 系统”分组的导航列表，每项带 40dp 圆形 tonal 图标容器与摘要，选中项为 tonal pill），左侧搜索框可按页面标题、摘要与别名（如 `motd`、`claude`、`verbose`、`令牌`）即时过滤设置项；右侧为详情区，顶部是 Android 设置式大标题栏（页面大标题、副标题、连接状态胶囊、刷新按钮与溢出菜单：深浅主题切换、自动刷新开关、刷新间隔 3/5/10/30/60 秒），内容区居中限宽（最大 1120dp），以 24dp 大圆角分组卡片与设置行承载各页面内容。主题令牌同步 Android Settings 圆角/密度（`AluerDensity.settingsPaneWidth` 等），深浅主题均适用。
 
-设置保存于 `~/.aluer/desktop-settings.json`（0600）；向导标记 `~/.aluer/onboarding.json`；自托管状态 `~/.aluer/selfhost.json`（0600）。
+页面：总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置。日志页展示合并来源的引擎/Minecraft/安装器/ACP/桌面全量日志，支持级别/来源筛选、圆角搜索栏高亮、暂停/恢复、复制、Verbose（DEBUG/TRACE）与 SSE 实时流；详见 `docs/LOGGING.md`。服务器页包含实例列表、电源/控制台/广播/玩家操作以及 `server.properties`（MOTD、64×64 图标、正版验证等）配置表单。首次启动 `SetupWizard` 使用同一 Material 3 圆角卡片与步骤胶囊样式。
+
+设置保存于 `<Aluer目录>/data/desktop-settings.json`（0600）；向导标记 `data/onboarding.json`；多实例状态 `data/state/instances.json`（0600）；全量配置 `data/config/aluer.yml`（0600）。页面新增“服务器”页与设置页内“引擎全量配置”。
 
 ## 4. 构建、调试与测试
 
@@ -70,9 +81,13 @@ java -jar dist/serverguard.jar --gui
 IDE 配置：
 
 - `.idea/gradle.xml` 关联 Gradle 多模块（JDK 21 `ms-21`）；
-- **`Aluer - 调试（GUI + CLI）`**：Application 配置，主类 `com.aluer.launcher.AluerLauncher`，模块 `aluer-serverguard.engine-server.main`，可直接下断点调试引擎与 GUI（在图形环境中同时打开 GUI 与终端 Spring Shell）；
+- **`Aluer - 调试（GUI + CLI · dev,desktop）`**：Application 配置，主类 `com.aluer.ServerGuardApplication`，模块 `aluer-serverguard.engine-server.main`，程序参数 `--spring.profiles.active=dev,desktop`，可直接下断点调试引擎与 GUI（同时打开 GUI 与终端 Spring Shell）；
+- **`Aluer - 调试（Spring Shell CLI · dev,cli）`**：仅终端 Spring Shell；
+- **`Aluer - 调试（服务端 · dev,server）`**：无头服务端；
 - **`Aluer - 生成产物（dist）`**：Gradle 配置，执行 `dist` 任务，直接生成仅有的两个产物到 `dist/`；
-- **`Aluer - 终端 + GUI（本地）`**：Gradle 配置，执行 `:engine-server:bootRun`。
+- **`Aluer - 终端 + GUI（本地）`**：Gradle 配置，执行 `:engine-server:bootRun --args=--spring.profiles.active=dev,desktop`。
+
+所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`（运行 `dist/serverguard.jar` 时为 `dist/data` 与 `dist/server`；部署在 `/opt/serverguard` 时为 `/opt/serverguard/data` 与 `/opt/serverguard/server`；IDE/开发为项目根目录下）。启动时自动迁移旧 `~/.aluer` 与旧默认服务端目录；`aluer.home`/`ALUER_HOME` 可覆盖 Aluer 所在目录。GUI 侧边栏与首次向导徽标使用 `logo.png`。
 
 ## 5. 迁移说明
 

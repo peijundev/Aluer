@@ -36,7 +36,9 @@ tasks.register<Exec>("buildWebConsole") {
 
 
 // 发布产物输出：构建引擎可执行 JAR 与独立 Agent 插件 JAR 并统一复制到根目录 dist/
-tasks.register<Sync>("dist") {
+// 使用 Copy 而非 Sync：Aluer 的 `data/`、`server/` 等运行期数据默认位于 JAR 所在目录（通常是 dist/），
+// 发布任务不能清理这些用户数据或托管 Java 目录中的符号链接。
+tasks.register<Copy>("dist") {
     group = "distribution"
     description = "生成两个发布产物到 dist/：serverguard.jar（Aluer 本体：CLI + GUI）与 serverguard-agent.jar（Agent 插件）"
     dependsOn(":engine-server:bootJar", ":agent-plugin:jar")

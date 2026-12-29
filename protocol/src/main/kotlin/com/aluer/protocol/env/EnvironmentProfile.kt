@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class EnvironmentProfile(
-    /** Profile 唯一标识；用户级存储用它作为文件名 `~/.aluer/envs/<id>.yaml`，必须为安全 slug。 */
+    /** Profile 唯一标识；用户级存储用它作为文件名 `<Aluer目录>/data/envs/<id>.yaml`，必须为安全 slug。 */
     val id: String = "",
     /** 人类可读名称，仅用于展示，不参与路径计算。 */
     val name: String = "",

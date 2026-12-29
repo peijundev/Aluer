@@ -15,9 +15,13 @@ import com.aluer.server.hooks.HookService;
 import com.google.gson.JsonObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -38,7 +42,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 3. 告警处理管道（AI 分析 + 自动执行 + 邮件通知），两种模式共用
  */
 @Service
-public class ServerGuardService implements CommandLineRunner {
+@Order(Ordered.HIGHEST_PRECEDENCE + 500)
+public class ServerGuardService implements ApplicationRunner {
     private static final Logger logger = LoggerFactory.getLogger(ServerGuardService.class);
 
     private final ServerGuardConfig config;
@@ -55,16 +60,17 @@ public class ServerGuardService implements CommandLineRunner {
     /** 最近一次采集的服务器指标，供健康报告 Hook 构建上下文。 */
     private volatile MetricsData latestMetrics;
 
+    private final ObjectProvider<MinecraftAgentGateway> agentServerProvider;
+    private final ObjectProvider<AgentCommandDispatcher> agentCommandDispatcherProvider;
+    /** 多实例自托管管理器；用于在自托管服务端尚未启动时跳过外部资源监控。 */
+    private final ObjectProvider<com.aluer.selfhost.ServerInstanceManager> instanceManagerProvider;
+    private final int serverPort;
+
     /** Agent WebSocket 服务器（接收 Paper 插件 Agent 的实时数据推送） */
-    @Autowired(required = false)
     private MinecraftAgentGateway agentServer;
 
     /** Agent 命令调度器（通过 WebSocket 向 Agent 下发防御指令） */
-    @Autowired(required = false)
     private AgentCommandDispatcher agentCommandDispatcher;
-
-    @Value("${server.port:8080}")
-    private int serverPort;
 
     private final ScheduledExecutorService scheduler;
     private final AtomicBoolean running = new AtomicBoolean(true);
@@ -82,7 +88,15 @@ public class ServerGuardService implements CommandLineRunner {
             AttackDetector attackDetector,
             EmailAlertService emailAlertService,
             HookService hookService,
-            AutoExecutor autoExecutor) {
+            AutoExecutor autoExecutor,
+            ObjectProvider<MinecraftAgentGateway> agentServerProvider,
+            ObjectProvider<AgentCommandDispatcher> agentCommandDispatcherProvider,
+            ObjectProvider<com.aluer.selfhost.ServerInstanceManager> instanceManagerProvider,
+            @Value("${server.port:8080}") int serverPort) {
+        this.agentServerProvider = agentServerProvider;
+        this.agentCommandDispatcherProvider = agentCommandDispatcherProvider;
+        this.instanceManagerProvider = instanceManagerProvider;
+        this.serverPort = serverPort;
         this.config = config;
         this.processMonitor = processMonitor;
         this.resourceMonitor = resourceMonitor;
@@ -102,7 +116,9 @@ public class ServerGuardService implements CommandLineRunner {
     }
 
     @Override
-    public void run(String... args) {
+    public void run(ApplicationArguments args) {
+        agentServer = agentServerProvider.getIfAvailable();
+        agentCommandDispatcher = agentCommandDispatcherProvider.getIfAvailable();
         printBanner();
         validateConfiguration();
 
@@ -115,20 +131,27 @@ public class ServerGuardService implements CommandLineRunner {
 
         // 启动监控（external 模式使用传统监控，agent 模式使用 agent 推送 + 传统指标补充）
         startMonitoring();
+    }
 
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            logger.info("Shutdown signal received, gracefully stopping...");
-            running.set(false);
-            scheduler.shutdown();
-            try {
-                if (!scheduler.awaitTermination(8, TimeUnit.SECONDS)) scheduler.shutdownNow();
-            } catch (InterruptedException e) {
-                scheduler.shutdownNow();
-                Thread.currentThread().interrupt();
-            }
-            emailAlertService.shutdown();
-            logger.info("Aluer ServerGuard stopped");
-        }, "serverguard-shutdown"));
+    /**
+     * 由 Spring 容器关闭时调用，优雅停止调度器与告警服务。
+     *
+     * <p>WHY：启动逻辑运行在 {@code @Order} 早于 Spring Shell 的 {@code ApplicationRunner} 中；
+     * 关闭同样交由 Spring 生命周期管理，不再自行注册 JVM ShutdownHook。</p>
+     */
+    @PreDestroy
+    public void shutdown() {
+        logger.info("Shutdown signal received, gracefully stopping...");
+        running.set(false);
+        scheduler.shutdown();
+        try {
+            if (!scheduler.awaitTermination(8, TimeUnit.SECONDS)) scheduler.shutdownNow();
+        } catch (InterruptedException e) {
+            scheduler.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        emailAlertService.shutdown();
+        logger.info("Aluer ServerGuard stopped");
     }
 
     // ─── Agent 事件处理器注册 ──────────────────────────
@@ -265,9 +288,28 @@ public class ServerGuardService implements CommandLineRunner {
         }
     }
 
+    /**
+     * 自托管模式下，在托管服务端启动之前不进行外部资源监控，避免产生
+     * “No Java process found” 与 TPS 0.0 的误报告警；任意托管实例运行后恢复采集。
+     */
+    private boolean selfHostedServerNotStarted() {
+        if (!config.getSelfhost().isEnabled()) {
+            return false;
+        }
+        com.aluer.selfhost.ServerInstanceManager manager = instanceManagerProvider != null
+                ? instanceManagerProvider.getIfAvailable() : null;
+        return manager != null && !manager.hasRunningInstance();
+    }
+
     private void collectAndAnalyzeMetrics() {
         try {
+            if (selfHostedServerNotStarted()) {
+                return;
+            }
             MetricsData data = resourceMonitor.collectMetrics();
+            if (!resourceMonitor.isProcessAvailable()) {
+                return;
+            }
             latestMetrics = data;
             adaptiveThreshold.addMetric(data);
             anomalyDetector.addMetric(data);
@@ -284,8 +326,8 @@ public class ServerGuardService implements CommandLineRunner {
             if (config.getAi().isEnabled() && config.getAi().isUsePrediction()) {
                 TimeSeriesPredictor.PredictionResult prediction = timeSeriesPredictor.predict();
                 if (prediction != null && prediction.isWillBreachThreshold() && prediction.getConfidence() > 0.6) {
-                    logger.warn("TPS Prediction: {} (confidence: {:.0f}%) — {}",
-                        prediction.getPredictedValue(), prediction.getConfidence() * 100, prediction.getRecommendation());
+                    logger.warn("TPS Prediction: {} (confidence: {}%) — {}",
+                        prediction.getPredictedValue(), Math.round(prediction.getConfidence() * 100), prediction.getRecommendation());
                 }
             }
 
@@ -304,6 +346,7 @@ public class ServerGuardService implements CommandLineRunner {
      * Agent 时直接返回，不阻塞调度线程。HookService 内部按策略超时等待 ACP Agent 返回。</p>
      */
     private void runHookHealthAnalysis() {
+        if (selfHostedServerNotStarted()) return;
         if (!hookService.hasEnabledHook(HookPoint.HEALTH_REPORT)) return;
         try {
             MetricsData data = latestMetrics != null ? latestMetrics : resourceMonitor.collectMetrics();
@@ -331,7 +374,7 @@ public class ServerGuardService implements CommandLineRunner {
     // ─── 告警处理管道 ──────────────────────────────────
 
     private void handleAlert(AlertEvent alert) {
-        logger.warn("Alert [{}]: {} (confidence: {:.0f}%)", alert.getType(), alert.getMessage(), alert.getConfidence() * 100);
+        logger.warn("Alert [{}]: {} (confidence: {}%)", alert.getType(), alert.getMessage(), Math.round(alert.getConfidence() * 100));
 
         // 告警深度分析经 ACP alert.analyze Hook 异步执行；未配置 Hook 时保持确定性告警路径
         if (config.getAi().getHooks().isEnabled() && config.getAi().getHooks().isAutoAnalyzeAlerts()

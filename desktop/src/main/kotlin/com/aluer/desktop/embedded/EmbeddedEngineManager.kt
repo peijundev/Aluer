@@ -1,5 +1,6 @@
 package com.aluer.desktop.embedded
 
+import com.aluer.paths.AluerPaths
 import com.aluer.desktop.data.EngineApiClient
 import com.aluer.desktop.data.ModelsJson
 import kotlinx.coroutines.CancellationException
@@ -120,7 +121,7 @@ class EmbeddedEngineManager(
      *
      * 查找顺序：用户显式路径 → 工作目录/serverguard.jar → 当前目录/serverguard.jar →
      * 从当前目录向上逐级查找 `engine-server/build/libs/serverguard.jar` 与 `build/libs/serverguard.jar` →
-     * `~/.aluer/serverguard.jar`。这样从源码仓库 `./gradlew :desktop:run` 启动时无需手工填写路径。
+     * `<Aluer目录>/data/runtime/serverguard.jar`。这样从源码仓库 `./gradlew :desktop:run` 启动时无需手工填写路径。
      */
     fun locateJar(config: EmbeddedEngineConfig): Path {
         val cwd = baseDirProvider()
@@ -151,8 +152,7 @@ class EmbeddedEngineManager(
                 add(dir.resolve("build").resolve("libs").resolve("serverguard.jar"))
                 cursor = dir.parent
             }
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
-            if (home != null) add(Paths.get(home, ".aluer", "serverguard.jar"))
+            runCatching { add(AluerPaths.runtimeDir().resolve("serverguard.jar")) }
         }
         return candidates.firstOrNull { Files.isRegularFile(it) }
             ?: throw IllegalArgumentException(
@@ -440,7 +440,7 @@ class EmbeddedEngineManager(
         /**
          * 查找 Agent 插件 JAR（serverguard-agent.jar）。
          *
-         * 查找顺序：显式路径 → 工作目录/当前目录 → 打包资源目录 → 仓库构建产物 → ~/.aluer/runtime。
+         * 查找顺序：显式路径 → 工作目录/当前目录 → 打包资源目录 → 仓库构建产物 → <Aluer目录>/data/runtime。
          * 返回 null 时调用方仍可将空路径传给引擎，由引擎侧 AgentDeployService 继续按配置查找。
          */
         fun locateAgentJar(explicitPath: String = "", baseDir: Path = Paths.get(System.getProperty("user.dir") ?: ".").toAbsolutePath()): Path? {
@@ -464,10 +464,9 @@ class EmbeddedEngineManager(
                 candidates.add(dir.resolve("build").resolve("libs").resolve("serverguard-agent.jar"))
                 cursor = dir.parent
             }
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
-            if (home != null) {
-                candidates.add(Paths.get(home, ".aluer", "runtime", "serverguard-agent.jar"))
-                candidates.add(Paths.get(home, ".aluer", "serverguard-agent.jar"))
+            runCatching {
+                candidates.add(AluerPaths.runtimeDir().resolve("serverguard-agent.jar"))
+                candidates.add(AluerPaths.dataDirPath().resolve("serverguard-agent.jar"))
             }
             return candidates.firstOrNull { Files.isRegularFile(it) }?.normalize()?.toAbsolutePath()
         }

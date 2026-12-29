@@ -84,7 +84,8 @@ fun NetworkPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "网络威胁融合 · 风险 IP ${offenders.size} 个 · 事件 ${incidents.size} 条",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "GET /api/security/network/offenders|incidents|ip · POST quarantine|release",

@@ -65,4 +65,4 @@ RUN mkdir -p /opt/serverguard/reports /opt/serverguard/serverguard/plugins
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "serverguard.jar", "--headless"]
+ENTRYPOINT ["java", "-jar", "serverguard.jar", "--spring.profiles.active=server"]

@@ -52,7 +52,7 @@ serverguard:
 
 ## 3. 状态模型与持久化
 
-- 状态文件默认 `~/.aluer/selfhost.json`，可通过系统属性 `aluer.selfhost.state` 或配置 `state-path` 覆盖；原子写入并收紧为 POSIX 0600。
+- 多实例状态默认存储在 `<Aluer目录>/data/state/instances.json`（0600，原子写），旧单实例 `selfhost.json` 会迁移为 `default` 实例；测试可通过 `aluer.instances.state` / `serverguard.selfhost.state-path` 覆盖。每个实例目录固定在 `<Aluer目录>/server/<instanceId>`。
 - 脱敏后的状态通过 `/api/setup/status` 暴露；`rconPassword`、`agentToken` 明文只写入 0600 状态文件、不返回 API、不写入日志，并登记到 `LogSecretRedactor`。
 - 主要阶段（`SetupPhases`）：`NOT_CONFIGURED` → `DOWNLOADING` → `EULA_PENDING` → `INITIALIZING` → `STARTING_SERVER` → `CONNECTING_RCON` → `READY`；另有 `STOPPED`、`FAILED`。
 - 活跃任务 `SetupJobDto` 描述 `phase`、`status`（`RUNNING`/`SUCCEEDED`/`FAILED`/`CANCELLED`）、`progress`、`downloadedBytes`、`totalBytes`、`speedBps`、`message`。
@@ -62,7 +62,7 @@ serverguard:
 
 由 `SelfHostedSetupService` 在 `POST /api/setup/eula/agree` 后自动执行：
 
-1. **目录与 EULA**：校验 `serverDir`（默认 `~/aluer-server`，可通过向导/配置 `server-dir-default` 修改；规范化、拒绝根目录/系统目录、可写检查）；写入 `eula.txt`（包含同意时间说明与 `eula=true`）。`POST /api/setup/eula/decline` 不写 `eula.txt`、不初始化。
+1. **目录与 EULA**：校验 `serverDir`（新实例默认 `<Aluer 所在目录>/server/<instanceId>`，`default` 实例为 `<Aluer目录>/server/default`；兼容显式 `server-dir-default` / `SERVERGUARD_SELFHOST_DIR` 覆盖，规范化、拒绝根目录/系统目录、可写检查）；写入 `eula.txt`（包含同意时间说明与 `eula=true`）。`POST /api/setup/eula/decline` 不写 `eula.txt`、不初始化。每个实例独立同意 EULA；版本切换保留已同意 EULA。
 2. **`server.properties`**：`ServerPropertiesStore` 保留已有注释、顺序和未知键，覆盖写入 `server-port`、`enable-rcon=true`、`rcon.port`、`rcon.password`（`SecureRandom` 生成强密码）。
 3. **Agent 插件注入**：`AgentPluginProvisioner` 调用现有 `AgentDeployService.resolveAgentJar()`/`deployTo(serverDir, "serverguard-agent.jar")` 复制插件并校验 SHA-256；同时写入/合并 `serverDir/plugins/AluerServerGuard/config.yml`：
    - `server-url: ws://127.0.0.1:<enginePort>/agent/v2`（端口由 `EnginePortProvider` 读取当前 Web 服务器实际端口；后续每次启动 `SelfHostedBootstrap` 会同步该地址）；
@@ -80,7 +80,7 @@ serverguard:
 `SelfHostedBootstrap`：
 
 - `@PostConstruct` 读取状态文件，登记密钥脱敏并应用 `workingDir`/RCON/Agent token 等配置；
-- `ApplicationReadyEvent` 时把插件 `config.yml` 的 `server-url` 同步为本次引擎实际端口；若状态为 `READY` 且 `autoStart=true` 且服务端未运行或 RCON 未连接，异步调用 `setupService.initialize()` 恢复启动与接管；
+- 以负 `@Order` 的 `ApplicationRunner`（早于 `@Order(0)` 的 Spring Shell 交互式 Runner）遍历所有实例，把各实例插件 `config.yml` 的 `server-url` 同步为本次引擎实际端口；对 `autoStart=true` 且状态为 `READY`/`STOPPED` 且未运行或 RCON 未连接的实例异步恢复启动并接管；默认实例的配置同步到全局 `ServerGuardConfig` 以兼容现有监控；
 - `@PreDestroy` 停止受管进程并清理 RCON/进程管理器。
 - 引擎关闭 hook 同样触发 Spring 上下文关闭，因此桌面关闭引擎时受管 Paper 会被优雅停止。
 

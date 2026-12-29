@@ -95,7 +95,8 @@ fun EnvironmentPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "Environment Profiles · ${profiles.size} 个",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "GET/POST/DELETE /api/acp/profiles · 敏感字段由引擎 SecretRedactor 脱敏，不显示明文密钥",

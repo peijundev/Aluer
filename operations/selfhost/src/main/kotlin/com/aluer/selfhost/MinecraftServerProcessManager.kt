@@ -71,6 +71,7 @@ open class MinecraftServerProcessManager(
         jarName: String,
         timeoutSeconds: Long = defaultStartupTimeoutSeconds,
         jobId: String? = null,
+        jvmFlags: List<String> = emptyList(),
     ): ServerStartResult {
         val safeDir = ServerPropertiesStore.validateServerDirPath(serverDir)
         val safeJarName = jarName.trim()
@@ -97,6 +98,7 @@ open class MinecraftServerProcessManager(
             throw SetupException("内存设置超出范围（$MIN_MEMORY_MB-$MAX_MEMORY_MB MB）: $memoryMb", 400)
         }
         val timeout = if (timeoutSeconds > 0) timeoutSeconds else defaultStartupTimeoutSeconds
+        val safeFlags = validateJvmFlags(jvmFlags)
 
         val doneLatch = CountDownLatch(1)
         val failure = AtomicReference<String?>(null)
@@ -149,14 +151,7 @@ open class MinecraftServerProcessManager(
                 return ServerStartResult(true, true, existing.pid(), "已接管运行中的服务端进程 (pid=${existing.pid()})")
             }
 
-            val command = listOf(
-                java,
-                "-Xms${memoryMb}M",
-                "-Xmx${memoryMb}M",
-                "-jar",
-                safeJarName,
-                "nogui",
-            )
+            val command = buildLaunchCommand(java, memoryMb, safeJarName, safeFlags)
             val builder = ProcessBuilder(command)
                 .directory(safeDir.toFile())
                 .redirectErrorStream(true)
@@ -179,7 +174,7 @@ open class MinecraftServerProcessManager(
             publishMinecraftLog(
                 logSink,
                 LogLevels.INFO,
-                "[Aluer] 启动 Paper 服务端: $java -Xms${memoryMb}M -Xmx${memoryMb}M -jar $safeJarName nogui (dir=$safeDir)",
+                "[Aluer] 启动 Paper 服务端: ${command.joinToString(" ")} (dir=$safeDir)",
                 jobId,
             )
 
@@ -443,6 +438,40 @@ open class MinecraftServerProcessManager(
         private val COLOR_CODE_REGEX = Regex("\\u00A7.")
         private val ANSI_ESCAPE_REGEX = Regex("\\u001B\\[[0-9;]*[A-Za-z]")
         private val LEVEL_REGEX = Regex("""(?:^|[/\s\[])(FATAL|ERROR|SEVERE|WARN|WARNING|DEBUG|TRACE|INFO)(?=[\]:\s])""")
+
+        private val JVM_FLAG_REGEX = Regex("^-(?:X[A-Za-z0-9:+._=-]*|XX:[A-Za-z0-9+=_,.\\-]+|D[A-Za-z0-9_.-]+=[^\r\n]*)$")
+
+        /** 校验并规范化额外 JVM 参数（只允许 -X* / -XX:* / -D*，拒绝换行与 shell 元字符）。 */
+        fun validateJvmFlags(flags: List<String>): List<String> {
+            if (flags.isEmpty()) return emptyList()
+            if (flags.size > 64) throw SetupException("JVM 参数过多（最多 64 项）", 400)
+            val result = LinkedHashSet<String>()
+            for (raw in flags) {
+                val flag = raw.trim()
+                if (flag.isEmpty()) continue
+                if (flag.length > 256 || flag.contains('\n') || flag.contains('\r') || flag.contains('\u0000')) {
+                    throw SetupException("JVM 参数非法: ${flag.take(80)}", 400)
+                }
+                if (!JVM_FLAG_REGEX.matches(flag)) {
+                    throw SetupException("不支持的 JVM 参数: ${flag.take(80)}（仅允许 -X* / -XX:* / -D*）", 400)
+                }
+                result.add(flag)
+            }
+            return result.toList()
+        }
+
+        /** 构造 Paper 启动命令参数列表（不经过 shell）。 */
+        fun buildLaunchCommand(java: String, memoryMb: Int, jarName: String, jvmFlags: List<String> = emptyList()): List<String> {
+            val command = ArrayList<String>()
+            command.add(java)
+            command.add("-Xms${memoryMb}M")
+            command.add("-Xmx${memoryMb}M")
+            command.addAll(jvmFlags)
+            command.add("-jar")
+            command.add(jarName)
+            command.add("nogui")
+            return command
+        }
 
         fun stripFormatting(line: String): String {
             var result = COLOR_CODE_REGEX.replace(line, "")

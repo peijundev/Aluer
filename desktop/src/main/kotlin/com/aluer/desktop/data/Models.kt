@@ -228,6 +228,28 @@ data class AcpAgentInfo(
     val startedAt: Long? = null,
 )
 
+/** 系统 ACP Agent（Claude Code / Codex）检测与一键连接信息。 */
+data class AcpIntegrationInfo(
+    val kind: String = "",
+    val displayName: String = "",
+    val cliName: String = "",
+    val cliInstalled: Boolean = false,
+    val cliPath: String? = null,
+    val cliVersion: String? = null,
+    val adapterInstalled: Boolean = false,
+    val adapterPath: String? = null,
+    val adapterVersion: String? = null,
+    val npxInstalled: Boolean = false,
+    val npxPath: String? = null,
+    val launchMode: String = "UNAVAILABLE",
+    val command: String = "",
+    val args: List<String> = emptyList(),
+    val packageName: String = "",
+    val ready: Boolean = false,
+    val hint: String = "",
+    val permissionModes: List<String> = listOf("READ_ONLY", "WORKSPACE_WRITE", "FULL_ACCESS"),
+)
+
 /** Prompt 执行结果（POST /api/acp/agents/{id}/prompt）。 */
 data class PromptResult(
     val status: String = "",
@@ -600,6 +622,29 @@ object ModelsJson {
         sessionId = obj.text("sessionId"),
         lastError = obj.text("lastError"),
         startedAt = obj.longOrNull("startedAt"),
+    )
+
+    fun parseAcpIntegration(obj: JsonObject): AcpIntegrationInfo = AcpIntegrationInfo(
+        kind = obj.str("kind"),
+        displayName = obj.strOr("displayName", obj.str("kind")),
+        cliName = obj.str("cliName"),
+        cliInstalled = obj.boolOr("cliInstalled"),
+        cliPath = obj.text("cliPath"),
+        cliVersion = obj.text("cliVersion"),
+        adapterInstalled = obj.boolOr("adapterInstalled"),
+        adapterPath = obj.text("adapterPath"),
+        adapterVersion = obj.text("adapterVersion"),
+        npxInstalled = obj.boolOr("npxInstalled"),
+        npxPath = obj.text("npxPath"),
+        launchMode = obj.strOr("launchMode", "UNAVAILABLE"),
+        command = obj.str("command"),
+        args = obj.strList("args"),
+        packageName = obj.str("packageName"),
+        ready = obj.boolOr("ready"),
+        hint = obj.str("hint"),
+        permissionModes = obj.strList("permissionModes").let {
+            if (it.isEmpty()) listOf("READ_ONLY", "WORKSPACE_WRITE", "FULL_ACCESS") else it
+        },
     )
 
     fun parsePromptResult(obj: JsonObject): PromptResult = PromptResult(

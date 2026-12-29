@@ -27,9 +27,11 @@ class AcpEngineServiceIntegrationTest {
     @Test
     fun `start agent and run prompt through real mock acp process`(@TempDir tempDir: Path) {
         val oldHome = System.getProperty("user.home")
+        val oldDataDir = System.getProperty("aluer.data.dir")
         val workspace = tempDir.resolve("workspace").also { Files.createDirectories(it) }
         val fakeHome = tempDir.resolve("home").also { Files.createDirectories(it) }
         System.setProperty("user.home", fakeHome.toString())
+        System.setProperty("aluer.data.dir", tempDir.resolve("data").toString())
         val javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString()
         val classpath = System.getProperty("java.class.path")
 
@@ -77,6 +79,7 @@ class AcpEngineServiceIntegrationTest {
         } finally {
             service.shutdown()
             System.setProperty("user.home", oldHome)
+            if (oldDataDir == null) System.clearProperty("aluer.data.dir") else System.setProperty("aluer.data.dir", oldDataDir)
         }
     }
 }

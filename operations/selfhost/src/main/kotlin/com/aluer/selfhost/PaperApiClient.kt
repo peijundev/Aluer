@@ -30,6 +30,7 @@ data class PaperVersionInfo(
     val javaMinimum: Int?,
     val supportStatus: String?,
     val buildIds: List<Int>,
+    val recommendedJvmFlags: List<String> = emptyList(),
 )
 
 /**
@@ -85,10 +86,14 @@ open class PaperApiClient(
     }
 
     /**
-     * 获取稳定版本目录（按版本号降序），并结合本地 Java 运行时标记兼容性与推荐版本。
+     * 获取 Paper 1.17+ 版本目录（按版本号降序），并结合本地/托管 Java 运行时标记兼容性与推荐版本。
+     *
+     * @param includePrereleases 是否包含 rc/pre/snapshot 等预发布版本（默认仅稳定版）
      */
-    open fun getCatalog(): PaperCatalog {
-        val entries = parseProjectVersions()
+    @JvmOverloads
+    open fun getCatalog(includePrereleases: Boolean = false): PaperCatalog {
+        val allEntries = parseProjectVersions()
+        val entries = allEntries.filter { (version, _) -> includePrereleases || !isPrereleaseVersion(version) }
         val infos = fetchVersionInfos(entries.map { it.first })
         val runtimes = localJavaRuntimes()
 
@@ -97,13 +102,15 @@ open class PaperApiClient(
             return runtimes.any { it.majorVersion >= minimum }
         }
 
+        val stableEntries = entries.filter { !isPrereleaseVersion(it.first) }.ifEmpty { entries }
         val recommended = if (preferred.isNotEmpty()
             && entries.any { it.first == preferred }
             && compatible(infos[preferred])
         ) {
             preferred
         } else {
-            entries.firstOrNull { compatible(infos[it.first]) }?.first
+            stableEntries.firstOrNull { compatible(infos[it.first]) }?.first
+                ?: entries.firstOrNull { compatible(infos[it.first]) }?.first
         }
 
         val versions = entries.map { (version, group) ->
@@ -113,13 +120,15 @@ open class PaperApiClient(
                 version = version,
                 versionGroup = group,
                 latestBuild = info?.buildIds?.maxOrNull(),
-                channel = "STABLE",
+                channel = if (isPrereleaseVersion(version)) "PRERELEASE" else "STABLE",
                 sizeBytes = null,
                 javaMinimum = info?.javaMinimum,
                 supportStatus = info?.supportStatus,
                 compatible = compatibleFlag,
                 compatibleWithSelectedJava = compatibleFlag,
                 recommended = version == recommended,
+                prerelease = isPrereleaseVersion(version),
+                latestStableBuild = info?.buildIds?.maxOrNull(),
             )
         }
         return PaperCatalog(versions = versions, recommendedVersion = recommended)
@@ -148,23 +157,29 @@ open class PaperApiClient(
             ?: root["support"].asObjectOrNull()?.get("status").asString()
             ?: root["supportStatus"].asString()
         val buildIds = (root["builds"] as? JsonArray)?.mapNotNull { it.asInt() } ?: emptyList()
+        val recommendedJvmFlags = javaObj?.get("flags").asObjectOrNull()?.get("recommended")
+            ?.let { it as? JsonArray }
+            ?.mapNotNull { it.asString()?.trim()?.takeIf { flag -> flag.isNotEmpty() } }
+            ?: emptyList()
         val info = PaperVersionInfo(
             version = id,
             javaMinimum = javaMinimum,
             supportStatus = supportStatus,
             buildIds = buildIds,
+            recommendedJvmFlags = recommendedJvmFlags,
         )
         putCache(key, info)
         return info
     }
 
-    /** 获取指定版本的稳定构建列表（按 build id 降序）。 */
-    open fun listBuilds(version: String): List<PaperBuildDto> {
+    /** 获取指定版本的构建列表（按 build id 降序）；includePrereleases=true 时包含实验/预发布 build。 */
+    @JvmOverloads
+    open fun listBuilds(version: String, includePrereleases: Boolean = false): List<PaperBuildDto> {
         val normalized = version.trim()
         if (normalized.isEmpty()) {
             throw SetupValidationException("version 不能为空")
         }
-        val key = "builds:$normalized"
+        val key = "builds:$normalized:${if (includePrereleases) "all" else "stable"}"
         @Suppress("UNCHECKED_CAST")
         cached(key)?.let { return it as List<PaperBuildDto> }
 
@@ -181,7 +196,7 @@ open class PaperApiClient(
             val obj = element.asObjectOrNull() ?: continue
             val id = obj["id"].asInt() ?: obj["build"].asInt() ?: continue
             val channel = obj["channel"].asString()?.trim()?.ifEmpty { null } ?: "STABLE"
-            if (isPrereleaseChannel(channel)) continue
+            if (!includePrereleases && isPrereleaseChannel(channel)) continue
             val downloads = obj["downloads"].asObjectOrNull()
             val download = downloads?.get("server:default")?.asObjectOrNull()
                 ?: downloads?.entries?.firstOrNull { (k, v) ->
@@ -252,11 +267,11 @@ open class PaperApiClient(
         }
 
         val filtered = entries
-            .filter { (version, _) -> !isPrereleaseVersion(version) }
+            .filter { (version, _) -> isModernPaperVersion(version) }
             .distinctBy { it.first }
             .sortedWith { a, b -> compareVersionStringsDesc(a.first, b.first) }
         if (filtered.isEmpty()) {
-            throw PaperApiException("PaperMC API 未返回任何稳定版本")
+            throw PaperApiException("PaperMC API 未返回任何 1.17+ 可用版本")
         }
         putCache(key, filtered)
         return filtered
@@ -354,7 +369,7 @@ open class PaperApiClient(
 
     companion object {
         const val DEFAULT_API_BASE_URL = "https://fill.papermc.io/v3"
-        const val DEFAULT_PREFERRED_VERSION = "1.21.1"
+        const val DEFAULT_PREFERRED_VERSION = ""
         const val USER_AGENT = "AluerServerGuard/5.2.0 (selfhost)"
         private const val RUNTIME_CACHE_TTL_MS = 60_000L
         private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(15)
@@ -377,6 +392,15 @@ open class PaperApiClient(
             .build()
 
         fun isPrereleaseVersion(version: String): Boolean = PRERELEASE_VERSION_REGEX.containsMatchIn(version)
+
+        /** 仅支持 Paper 1.17 及以上版本（含 26.x 等新版本号体系）。 */
+        fun isModernPaperVersion(version: String): Boolean {
+            val parts = versionParts(version)
+            val major = parts.getOrNull(0) ?: return false
+            if (major > 1) return true
+            if (major < 1) return false
+            return (parts.getOrNull(1) ?: 0) >= 17
+        }
 
         fun isPrereleaseChannel(channel: String): Boolean = channel.trim().uppercase() in PRERELEASE_CHANNELS
 

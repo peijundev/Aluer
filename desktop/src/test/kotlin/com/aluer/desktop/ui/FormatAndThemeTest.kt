@@ -194,10 +194,17 @@ class ThemeTest {
         assertEquals(4.dp, AluerSpacing.xs)
         assertEquals(24.dp, AluerSpacing.xl)
         assertEquals(48.dp, AluerSpacing.xxxl)
-        assertEquals(52.dp, AluerDensity.comfortableRowHeight)
+        assertEquals(56.dp, AluerDensity.comfortableRowHeight)
         assertEquals(40.dp, AluerDensity.compactRowHeight)
         assertEquals(88.dp, AluerDensity.navigationRailWidth)
         assertEquals(64.dp, AluerDensity.topBarHeight)
+        // Android 设置平板双栏令牌
+        assertEquals(320.dp, AluerDensity.settingsPaneWidth)
+        assertEquals(280.dp, AluerDensity.settingsPaneMinWidth)
+        assertEquals(1120.dp, AluerDensity.settingsContentMaxWidth)
+        assertEquals(64.dp, AluerDensity.settingsRowHeight)
+        assertEquals(40.dp, AluerDensity.settingsIconSize)
+        assertEquals(16.dp, AluerSpacing.lg)
 
         assertEquals(57.sp, AluerTypography.displayLarge.fontSize)
         assertEquals(64.sp, AluerTypography.displayLarge.lineHeight)

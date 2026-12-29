@@ -42,8 +42,9 @@ public class ProcessMonitor {
         String serviceName = config.getMinecraft().getServiceName();
         try {
             logger.info("Attempting to restart Minecraft service: {}", serviceName);
-            ProcessBuilder pb = new ProcessBuilder("sudo", "systemctl", "restart", serviceName);
+            ProcessBuilder pb = new ProcessBuilder("sudo", "-n", "systemctl", "restart", serviceName);
             pb.redirectErrorStream(true);
+            pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
             Process p = pb.start();
             p.waitFor(30, TimeUnit.SECONDS);
             
@@ -63,8 +64,9 @@ public class ProcessMonitor {
     public boolean stopProcess() {
         String serviceName = config.getMinecraft().getServiceName();
         try {
-            ProcessBuilder pb = new ProcessBuilder("sudo", "systemctl", "stop", serviceName);
+            ProcessBuilder pb = new ProcessBuilder("sudo", "-n", "systemctl", "stop", serviceName);
             pb.redirectErrorStream(true);
+            pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
             Process p = pb.start();
             p.waitFor(30, TimeUnit.SECONDS);
             processRunning = false;

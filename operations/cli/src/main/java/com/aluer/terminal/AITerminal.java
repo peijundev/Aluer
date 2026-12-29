@@ -3,7 +3,6 @@ package com.aluer.terminal;
 import org.springframework.shell.standard.ShellComponent;
 import org.springframework.shell.standard.ShellMethod;
 import org.springframework.shell.standard.ShellOption;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import com.aluer.hooks.HookAiPort;
 import com.aluer.hooks.HookPoint;
@@ -51,42 +50,117 @@ import java.time.format.DateTimeFormatter;
 @ShellComponent
 public class AITerminal {
 
-    @Autowired private HookAiPort hookAiPort;
-    @Autowired private ProcessMonitor processMonitor;
-    @Autowired private ResourceMonitor resourceMonitor;
-    @Autowired private ConnectionMonitor connectionMonitor;
-    @Autowired private LogMonitor logMonitor;
-    @Autowired private DDoSProtectionService ddosProtection;
-    @Autowired private FirewallService firewallService;
-    @Autowired private IntrusionDetectionService intrusionDetection;
-    @Autowired private RateLimitService rateLimitService;
-    @Autowired private LogAnalysisService logAnalysisService;
-    @Autowired private NetworkMonitorService networkMonitorService;
-    @Autowired private GeoIPService geoIPService;
-    @Autowired private IPReputationService ipReputationService;
-    @Autowired private NetworkThreatFusionService networkThreatFusionService;
-    @Autowired private TrafficAnalysisService trafficAnalysisService;
-    @Autowired private PortScanDetectionService portScanDetection;
-    @Autowired private PacketInspectionService packetInspection;
-    @Autowired private AIAutonomousService aiAutonomousService;
-    @Autowired private AIStrategyEngine aiStrategyEngine;
-    @Autowired private AluerSovereignEngine aluerSovereignEngine;
-    @Autowired private AluerKernelEngine aluerKernelEngine;
-    @Autowired private AluerKernelTaskBus aluerKernelTaskBus;
-    @Autowired private AluerSelfHealingOrchestrator aluerSelfHealingOrchestrator;
-    @Autowired private BackupService backupService;
-    @Autowired private AntiCheatService antiCheatService;
-    @Autowired private PunishmentService punishmentService;
-    @Autowired private VPNDetectionService vpnDetectionService;
-    @Autowired private EmailAlertService emailAlertService;
-    @Autowired private ChatFilterService chatFilterService;
-    @Autowired private WorldManagementService worldManagementService;
-    @Autowired private SecurityAuditService securityAuditService;
-    @Autowired private MetricsCollectionService metricsCollectionService;
-    @Autowired private ScheduledTaskService scheduledTaskService;
-    @Autowired private RconClient rconClient;
-    @Autowired private SecurityBaselineHardeningService securityBaselineHardeningService;
-    @Autowired private WebApplicationFirewall webApplicationFirewall;
+    private final HookAiPort hookAiPort;
+    private final ProcessMonitor processMonitor;
+    private final ResourceMonitor resourceMonitor;
+    private final ConnectionMonitor connectionMonitor;
+    private final LogMonitor logMonitor;
+    private final DDoSProtectionService ddosProtection;
+    private final FirewallService firewallService;
+    private final IntrusionDetectionService intrusionDetection;
+    private final RateLimitService rateLimitService;
+    private final LogAnalysisService logAnalysisService;
+    private final NetworkMonitorService networkMonitorService;
+    private final GeoIPService geoIPService;
+    private final IPReputationService ipReputationService;
+    private final NetworkThreatFusionService networkThreatFusionService;
+    private final TrafficAnalysisService trafficAnalysisService;
+    private final PortScanDetectionService portScanDetection;
+    private final PacketInspectionService packetInspection;
+    private final AIAutonomousService aiAutonomousService;
+    private final AIStrategyEngine aiStrategyEngine;
+    private final AluerSovereignEngine aluerSovereignEngine;
+    private final AluerKernelEngine aluerKernelEngine;
+    private final AluerKernelTaskBus aluerKernelTaskBus;
+    private final AluerSelfHealingOrchestrator aluerSelfHealingOrchestrator;
+    private final BackupService backupService;
+    private final AntiCheatService antiCheatService;
+    private final PunishmentService punishmentService;
+    private final VPNDetectionService vpnDetectionService;
+    private final EmailAlertService emailAlertService;
+    private final ChatFilterService chatFilterService;
+    private final WorldManagementService worldManagementService;
+    private final SecurityAuditService securityAuditService;
+    private final MetricsCollectionService metricsCollectionService;
+    private final ScheduledTaskService scheduledTaskService;
+    private final RconClient rconClient;
+    private final SecurityBaselineHardeningService securityBaselineHardeningService;
+    private final WebApplicationFirewall webApplicationFirewall;
+
+    public AITerminal(
+            HookAiPort hookAiPort,
+            ProcessMonitor processMonitor,
+            ResourceMonitor resourceMonitor,
+            ConnectionMonitor connectionMonitor,
+            LogMonitor logMonitor,
+            DDoSProtectionService ddosProtection,
+            FirewallService firewallService,
+            IntrusionDetectionService intrusionDetection,
+            RateLimitService rateLimitService,
+            LogAnalysisService logAnalysisService,
+            NetworkMonitorService networkMonitorService,
+            GeoIPService geoIPService,
+            IPReputationService ipReputationService,
+            NetworkThreatFusionService networkThreatFusionService,
+            TrafficAnalysisService trafficAnalysisService,
+            PortScanDetectionService portScanDetection,
+            PacketInspectionService packetInspection,
+            AIAutonomousService aiAutonomousService,
+            AIStrategyEngine aiStrategyEngine,
+            AluerSovereignEngine aluerSovereignEngine,
+            AluerKernelEngine aluerKernelEngine,
+            AluerKernelTaskBus aluerKernelTaskBus,
+            AluerSelfHealingOrchestrator aluerSelfHealingOrchestrator,
+            BackupService backupService,
+            AntiCheatService antiCheatService,
+            PunishmentService punishmentService,
+            VPNDetectionService vpnDetectionService,
+            EmailAlertService emailAlertService,
+            ChatFilterService chatFilterService,
+            WorldManagementService worldManagementService,
+            SecurityAuditService securityAuditService,
+            MetricsCollectionService metricsCollectionService,
+            ScheduledTaskService scheduledTaskService,
+            RconClient rconClient,
+            SecurityBaselineHardeningService securityBaselineHardeningService,
+            WebApplicationFirewall webApplicationFirewall) {
+        this.hookAiPort = hookAiPort;
+        this.processMonitor = processMonitor;
+        this.resourceMonitor = resourceMonitor;
+        this.connectionMonitor = connectionMonitor;
+        this.logMonitor = logMonitor;
+        this.ddosProtection = ddosProtection;
+        this.firewallService = firewallService;
+        this.intrusionDetection = intrusionDetection;
+        this.rateLimitService = rateLimitService;
+        this.logAnalysisService = logAnalysisService;
+        this.networkMonitorService = networkMonitorService;
+        this.geoIPService = geoIPService;
+        this.ipReputationService = ipReputationService;
+        this.networkThreatFusionService = networkThreatFusionService;
+        this.trafficAnalysisService = trafficAnalysisService;
+        this.portScanDetection = portScanDetection;
+        this.packetInspection = packetInspection;
+        this.aiAutonomousService = aiAutonomousService;
+        this.aiStrategyEngine = aiStrategyEngine;
+        this.aluerSovereignEngine = aluerSovereignEngine;
+        this.aluerKernelEngine = aluerKernelEngine;
+        this.aluerKernelTaskBus = aluerKernelTaskBus;
+        this.aluerSelfHealingOrchestrator = aluerSelfHealingOrchestrator;
+        this.backupService = backupService;
+        this.antiCheatService = antiCheatService;
+        this.punishmentService = punishmentService;
+        this.vpnDetectionService = vpnDetectionService;
+        this.emailAlertService = emailAlertService;
+        this.chatFilterService = chatFilterService;
+        this.worldManagementService = worldManagementService;
+        this.securityAuditService = securityAuditService;
+        this.metricsCollectionService = metricsCollectionService;
+        this.scheduledTaskService = scheduledTaskService;
+        this.rconClient = rconClient;
+        this.securityBaselineHardeningService = securityBaselineHardeningService;
+        this.webApplicationFirewall = webApplicationFirewall;
+    }
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 

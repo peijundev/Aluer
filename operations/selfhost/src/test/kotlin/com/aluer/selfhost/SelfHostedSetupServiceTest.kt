@@ -47,7 +47,7 @@ class SelfHostedSetupServiceTest {
         override fun getVersionInfo(version: String): PaperVersionInfo =
             PaperVersionInfo(version = version, javaMinimum = minJava, supportStatus = "STABLE", buildIds = listOf(133))
 
-        override fun listBuilds(version: String): List<PaperBuildDto> = listOf(
+        override fun listBuilds(version: String, includePrereleases: Boolean): List<PaperBuildDto> = listOf(
             PaperBuildDto(
                 id = 133,
                 channel = "STABLE",
@@ -75,6 +75,7 @@ class SelfHostedSetupServiceTest {
             jarName: String,
             timeoutSeconds: Long,
             jobId: String?,
+            jvmFlags: List<String>,
         ): ServerStartResult {
             startCalls.incrementAndGet()
             if (failNext) {
@@ -208,6 +209,7 @@ class SelfHostedSetupServiceTest {
         logs: RecordingLogSink = RecordingLogSink(),
         secrets: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
         agentWaitTimeoutSeconds: Long = 0L,
+        defaultServerDirProvider: (() -> String)? = null,
     ): Fixture {
         val agentJar = tempDir.resolve("dist/serverguard-agent.jar")
         if (!Files.exists(agentJar)) writeAgentJar(agentJar)
@@ -230,8 +232,31 @@ class SelfHostedSetupServiceTest {
             enginePortProvider = EnginePortProvider { 9090 },
             secretRegistrar = { secret -> if (secret.isNotBlank()) secrets.add(secret) },
             agentWaitTimeoutSeconds = agentWaitTimeoutSeconds,
+            defaultServerDirProvider = defaultServerDirProvider ?: { DefaultAluerPaths.defaultServerDir() },
         )
         return Fixture(config, stateStore, processManager, rconTakeover, logs, secrets, service)
+    }
+
+    @Test
+    fun `默认安装目录来自 Aluer 目录提供器且可被显式配置覆盖`(@TempDir tempDir: Path) {
+        val expected = tempDir.resolve("aluer-server").toString()
+        val paperApi = FakePaperApiClient(
+            runtimes = listOf(JavaRuntimeDto(path = "/jdk21/bin/java", version = "21.0.2", majorVersion = 21)),
+            buildUrl = "http://127.0.0.1:1/paper.jar",
+            buildSize = 1L,
+            buildSha = "0".repeat(64),
+        )
+        val fixture = fixture(
+            tempDir = tempDir,
+            paperApi = paperApi,
+            defaultServerDirProvider = { expected },
+        )
+        assertEquals(expected, fixture.service.buildDefaults().serverDir)
+        assertEquals(expected, fixture.service.status().defaults.serverDir)
+
+        val configured = tempDir.resolve("custom-server").toString()
+        fixture.config.selfhost.setServerDirDefault(configured)
+        assertEquals(configured, fixture.service.buildDefaults().serverDir)
     }
 
     private fun waitUntil(timeoutMs: Long = 5000, description: String = "条件", condition: () -> Boolean) {

@@ -1,23 +1,24 @@
 package com.aluer.server.setup
 
 import com.aluer.audit.SecurityAuditService
+import com.aluer.config.AluerProperties
 import com.aluer.config.ServerGuardConfig
 import com.aluer.deploy.AgentDeployService
+import com.aluer.paths.AluerPaths
 import com.aluer.selfhost.AgentPluginProvisioner
 import com.aluer.selfhost.EnginePortProvider
 import com.aluer.selfhost.EulaService
-import com.aluer.selfhost.MinecraftServerProcessManager
+import com.aluer.selfhost.ManagedJavaRuntimeManager
 import com.aluer.selfhost.PaperApiClient
 import com.aluer.selfhost.PaperDownloadService
-import com.aluer.selfhost.RconTakeoverService
 import com.aluer.selfhost.SelfHostLogSink
 import com.aluer.selfhost.SelfHostedSetupService
-import com.aluer.selfhost.SelfHostedStateStore
+import com.aluer.selfhost.ServerInstanceManager
+import com.aluer.selfhost.ServerInstanceStore
 import com.aluer.selfhost.ServerPropertiesStore
 import com.aluer.server.MinecraftAgentGateway
-import com.aluer.server.logs.EngineLogHub
+import com.aluer.server.logs.LogHub
 import com.aluer.server.logs.LogSecretRedactor
-import com.aluer.service.RconClient
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.web.context.WebServerApplicationContext
 import org.springframework.context.ApplicationContext
@@ -27,17 +28,17 @@ import org.springframework.core.env.Environment
 import java.nio.file.Path
 
 /**
- * 自托管安装模块的 Spring 装配。
+ * 自托管/多实例模块的 Spring 装配。
  *
- * selfhost 模块本身不依赖 Spring，这里集中创建 Bean 并接入引擎日志总线、
- * 密钥脱敏、审计服务与 Agent 连接状态。
+ * <p>selfhost 模块本身不依赖 Spring；这里集中创建多实例注册表、每实例运行时所需共享服务、
+ * Java 托管运行时管理器，并把默认实例的 [SelfHostedSetupService] 暴露为旧单实例接口的兼容 Bean。</p>
  */
 @Configuration(proxyBeanMethods = false)
 class SelfHostConfig {
 
     @Bean
-    fun selfHostLogSink(): SelfHostLogSink = SelfHostLogSink { entry ->
-        EngineLogHub.hub.publish(entry)
+    fun selfHostLogSink(logHub: LogHub): SelfHostLogSink = SelfHostLogSink { entry ->
+        logHub.publish(entry)
     }
 
     @Bean
@@ -56,10 +57,16 @@ class SelfHostConfig {
     }
 
     @Bean
-    fun selfHostedStateStore(config: ServerGuardConfig): SelfHostedStateStore {
+    fun serverInstanceStore(
+        config: ServerGuardConfig,
+        properties: AluerProperties,
+    ): ServerInstanceStore {
         val configured = config.selfhost.statePath.trim()
-        val path = if (configured.isNotEmpty()) Path.of(configured) else SelfHostedStateStore.defaultPath()
-        return SelfHostedStateStore(path)
+        val path = if (configured.isNotEmpty()) Path.of(configured) else AluerPaths.instancesStateFile()
+        val baseDir = resolveBaseDir(properties)
+        val serverRoot = AluerPaths.serverRoot(baseDir)
+        val legacyFile = AluerPaths.dataDirPath(baseDir).resolve("selfhost.json")
+        return ServerInstanceStore(path = path, serverRoot = serverRoot, legacyStateFile = legacyFile)
     }
 
     @Bean
@@ -83,57 +90,63 @@ class SelfHostConfig {
         AgentPluginProvisioner(deployService)
 
     @Bean
-    fun minecraftServerProcessManager(
-        logSink: SelfHostLogSink,
+    fun managedJavaRuntimeManager(
         config: ServerGuardConfig,
-    ): MinecraftServerProcessManager = MinecraftServerProcessManager(
-        logSink = logSink,
-        defaultStartupTimeoutSeconds = config.selfhost.startupTimeoutSeconds.toLong().takeIf { it > 0 } ?: 180L,
-    )
+        properties: AluerProperties,
+    ): ManagedJavaRuntimeManager {
+        val baseDir = resolveBaseDir(properties)
+        return ManagedJavaRuntimeManager(
+            javaRoot = AluerPaths.managedJavaRoot(AluerPaths.dataDirPath(baseDir)),
+            cacheDir = AluerPaths.cacheDir(AluerPaths.dataDirPath(baseDir)).resolve("java"),
+            autoProvision = config.selfhost.isAutoProvisionJava,
+        )
+    }
 
     @Bean
-    fun rconTakeoverService(
+    fun serverInstanceManager(
+        store: ServerInstanceStore,
         config: ServerGuardConfig,
-        rconClient: RconClient,
-        logSink: SelfHostLogSink,
-        auditProvider: ObjectProvider<SecurityAuditService>,
-    ): RconTakeoverService = RconTakeoverService(
-        config = config,
-        rconClient = rconClient,
-        logSink = logSink,
-        secretRegistrar = { secret -> LogSecretRedactor.registerSecret(secret) },
-        auditHook = { category, player, action, details ->
-            auditProvider.ifAvailable?.logEvent(category, player, action, details)
-        },
-    )
-
-    @Bean
-    fun selfHostedSetupService(
-        config: ServerGuardConfig,
-        stateStore: SelfHostedStateStore,
         paperApiClient: PaperApiClient,
         downloadService: PaperDownloadService,
         eulaService: EulaService,
         serverPropertiesStore: ServerPropertiesStore,
         pluginProvisioner: AgentPluginProvisioner,
-        processManager: MinecraftServerProcessManager,
-        rconTakeover: RconTakeoverService,
-        logSink: SelfHostLogSink,
+        logHub: LogHub,
         gateway: MinecraftAgentGateway,
         enginePortProvider: EnginePortProvider,
-    ): SelfHostedSetupService = SelfHostedSetupService(
+        logSecretRedactor: LogSecretRedactor,
+        auditProvider: ObjectProvider<SecurityAuditService>,
+        managedJavaManager: ManagedJavaRuntimeManager,
+        properties: AluerProperties,
+    ): ServerInstanceManager = ServerInstanceManager(
+        store = store,
         config = config,
-        stateStore = stateStore,
         paperApiClient = paperApiClient,
         downloadService = downloadService,
         eulaService = eulaService,
         serverPropertiesStore = serverPropertiesStore,
         pluginProvisioner = pluginProvisioner,
-        processManager = processManager,
-        rconTakeover = rconTakeover,
-        logSink = logSink,
+        logPublisher = { entry -> logHub.publish(entry) },
         agentConnectedProvider = { agentId -> gateway.isAgentConnected(agentId) },
         enginePortProvider = enginePortProvider,
-        secretRegistrar = { secret -> LogSecretRedactor.registerSecret(secret) },
+        secretRegistrar = { secret -> logSecretRedactor.registerSecret(secret) },
+        auditHook = { category, player, action, details ->
+            auditProvider.ifAvailable?.logEvent(category, player, action, details)
+        },
+        managedJavaManager = managedJavaManager,
     )
+
+    /** 旧单实例 API/Bean 兼容：委托默认实例。 */
+    @Bean
+    fun selfHostedSetupService(manager: ServerInstanceManager): SelfHostedSetupService =
+        manager.defaultSetupService()
+
+    private fun resolveBaseDir(properties: AluerProperties): Path {
+        val configuredHome = properties.home.trim().ifEmpty {
+            System.getenv(AluerPaths.HOME_ENV)?.trim().orEmpty().ifEmpty {
+                System.getProperty(AluerPaths.HOME_PROPERTY, "").trim()
+            }
+        }
+        return AluerPaths.resolveAluerBaseDir(configuredHome = configuredHome.ifEmpty { null })
+    }
 }

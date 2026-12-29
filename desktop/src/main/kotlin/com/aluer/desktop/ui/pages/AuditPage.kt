@@ -155,7 +155,8 @@ fun AuditPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "审计与事件 · 共 ${allRows.size} 条 · 当前筛选 ${filtered.size} 条",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "GET /api/console/audit?limit=200 · 合并审计事件、网络事件、护盾切换与活跃告警",

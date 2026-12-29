@@ -66,7 +66,7 @@ class AluerPlugin : JavaPlugin() {
     override fun onLoad() {
         instance = this
         logger.info("══════════════════════════════════════════════")
-        logger.info("  Aluer ServerGuard Agent v${pluginMeta.version}（协议 v2）")
+        logger.info("  Aluer ServerGuard Agent v${description.version}（协议 v2）")
         logger.info("  轻量数据采集前端 — 连接外部 ServerGuard 引擎")
         logger.info("══════════════════════════════════════════════")
     }
@@ -107,7 +107,7 @@ class AluerPlugin : JavaPlugin() {
 
         val runtimeInfoProvider: () -> AgentRuntimeInfo = {
             AgentRuntimeInfo(
-                agentVersion = pluginMeta.version,
+                agentVersion = description.version,
                 minecraftVersion = resolveMinecraftVersion(detectedPlatform),
                 serverBrand = prettyBrand(detectedPlatform.type()),
                 serverPort = runCatching { server.port }.getOrNull()
@@ -326,7 +326,7 @@ class AluerPlugin : JavaPlugin() {
     fun isServerConnected(): Boolean = agentClient?.isAuthenticated() == true
 
     /** 当前插件版本号，供管理命令展示 */
-    fun getAgentVersion(): String = pluginMeta.version
+    fun getAgentVersion(): String = description.version
 
     /** 本地采样结果：tps 与来源标记（bukkit/fallback） */
     private data class TpsSample(val tps: Double, val source: String)

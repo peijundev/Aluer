@@ -6,7 +6,7 @@ serverguard:
   # 插件系统：第三方扩展模块加载
   plugin:
     enabled: true
-    directory: ${SERVERGUARD_PLUGIN_DIR:serverguard/plugins}
+    directory: ${SERVERGUARD_PLUGIN_DIR:${aluer.data.dir:${user.dir}/data}/plugins}
 
   minecraft:
     service-name: minecraft
@@ -307,7 +307,7 @@ serverguard:
     slack-url: ${ALUER_WEBHOOK_SLACK:}
 
   report:
-    dir: ./reports
+    dir: ${ALUER_REPORT_DIR:${aluer.data.dir:${user.dir}/data}/reports}
 
   # 自托管 Minecraft 服务端安装与接管（默认仅由本地桌面启动器开启）
   selfhost:
@@ -319,20 +319,52 @@ serverguard:
     default-memory-mb: 2048
     startup-timeout-seconds: 180
     rcon-timeout-seconds: 30
+    # 推荐版本留空 = 自动推荐与可用 Java 兼容的最新稳定版
+    preferred-version: ""
+    # 缺少兼容 Java 时自动下载托管 Temurin 运行时到 <dataDir>/java
+    auto-provision-java: true
 
   # 全量日志：Verbose 可在运行时通过 PUT /api/logs/settings 切换
   logging:
     verbose: ${SERVERGUARD_VERBOSE:false}
 
+# Aluer 应用级配置（由 AluerProperties 绑定）
+aluer:
+  # desktop Profile 下是否启动 Compose GUI（desktop Profile 覆盖为 true）
+  desktop:
+    enabled: false
+  # Aluer 所在目录覆盖值；为空时按运行 JAR 所在目录 / 工作目录自动解析
+  home: ${ALUER_HOME:}
+  # 统一数据目录；由 AluerDataBootstrap 在启动前设置系统属性 aluer.data.dir
+  data-dir: ${aluer.data.dir:${user.dir}/data}
+  cli:
+    # 无 GUI/CLI 模式首次启动自动运行初始化向导：auto（默认）/ always / never
+    wizard: ${ALUER_CLI_WIZARD:auto}
+
 server:
   port: 8080
 
 spring:
+  config:
+    # 设置界面持久化的全量配置；aluer.data.dir 由 AluerDataBootstrap 在启动前设置
+    import: optional:file:${aluer.data.dir:${user.dir}/data}/config/aluer.yml
   jackson:
     default-property-inclusion: always
+  # 默认按服务端安全策略关闭交互式 Shell；desktop/cli Profile 覆盖为 true
+  # server Profile 可通过 SERVERGUARD_SHELL_INTERACTIVE=true 显式开启。
+  # 关闭非交互/脚本 Runner：Spring Shell 3.1.3 的 NonInteractiveShellRunner 会把所有 Spring Boot
+  # 命令行参数（如 --spring.profiles.active=...）当作 Shell 命令执行并报 CommandNotFound，
+  # Aluer 不使用 Spring Shell 的命令参数执行模式。
   shell:
+    noninteractive:
+      enabled: false
+    script:
+      enabled: false
     interactive:
-      enabled: true
+      enabled: false
+    config:
+      # Spring Shell 历史/配置文件也收归 Aluer 数据目录
+      location: ${aluer.data.dir:${user.dir}/data}/shell
     command:
       init:
         delay: 0

@@ -116,10 +116,11 @@ fun AgentsPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "已注册 ${items.size} 个 Agent · 在线 ${items.count { it.status == "ONLINE" }}",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "数据来源：GET /api/agents；详情与事件来自 /api/agents/{id}",
+                    text = "详情与事件来自引擎 Agent 注册表",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

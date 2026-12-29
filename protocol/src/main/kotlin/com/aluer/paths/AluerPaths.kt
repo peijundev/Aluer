@@ -1,0 +1,186 @@
+package com.aluer.paths
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * Aluer 统一本地路径解析。
+ *
+ * <p>布局约定（全部位于 Aluer 所在目录内，删除目录即可完全清理）：</p>
+ * <pre>
+ * &lt;AluerDir&gt;/data/      配置、状态、日志、缓存、环境 Profile、托管 Java、报告等
+ * &lt;AluerDir&gt;/server/    每个 Paper 实例一个子目录（&lt;instanceId&gt;/）
+ * </pre>
+ *
+ * <p>Aluer 所在目录解析优先级：显式 `aluer.home` 系统属性 / `ALUER_HOME` 环境变量 →
+ * 运行 JAR 所在目录 → 当前工作目录（IDE/开发）→ 用户目录。数据目录可通过
+ * `aluer.data.dir` 系统属性 / `ALUER_DATA_DIR` 环境变量单独覆盖。</p>
+ */
+object AluerPaths {
+    const val HOME_PROPERTY = "aluer.home"
+    const val DATA_DIR_PROPERTY = "aluer.data.dir"
+    const val HOME_ENV = "ALUER_HOME"
+    const val DATA_DIR_ENV = "ALUER_DATA_DIR"
+    const val DATA_DIR_NAME = "data"
+    const val SERVER_DIR_NAME = "server"
+    const val DEFAULT_INSTANCE_ID = "default"
+
+    /**
+     * 解析 Aluer 基准目录。
+     *
+     * 候选顺序：显式配置目录 → 运行 JAR 所在目录 → 当前工作目录 → 用户目录；
+     * 返回第一个可写候选，全部不可写时返回第一个候选（由后续操作给出明确错误）。
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun resolveAluerBaseDir(
+        configuredHome: String? = configuredHomeFromEnvironment(),
+        jarPath: Path? = detectRunningJar(),
+        workingDir: Path = currentWorkingDir(),
+        isWritable: (Path) -> Boolean = { isWritableLocation(it) },
+        userHome: Path? = defaultUserHome(),
+    ): Path {
+        val candidates = ArrayList<Path>()
+        configuredHome?.trim()?.takeIf { it.isNotEmpty() }?.let { candidates.add(normalize(Path.of(it))) }
+        if (jarPath != null) {
+            val jar = jarPath.toAbsolutePath().normalize()
+            val jarDir = if (Files.isDirectory(jar)) jar else jar.parent
+            if (jarDir != null) candidates.add(normalize(jarDir))
+        }
+        candidates.add(normalize(workingDir))
+        if (userHome != null) candidates.add(normalize(userHome))
+        if (candidates.isEmpty()) return normalize(workingDir)
+        return candidates.firstOrNull { isWritable(it) } ?: candidates.first()
+    }
+
+    /** 当前 Aluer 基准目录（Aluer 所在目录）。 */
+    @JvmStatic
+    fun baseDir(): Path = resolveAluerBaseDir()
+
+    /** 数据目录：优先显式系统属性/环境变量覆盖，否则 `<AluerDir>/data`。 */
+    @JvmStatic
+    fun dataDirPath(baseDir: Path = baseDir()): Path {
+        val override = System.getProperty(DATA_DIR_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(DATA_DIR_ENV)?.trim()?.takeIf { it.isNotEmpty() }
+        if (override != null) return normalize(Path.of(override))
+        return normalize(baseDir.resolve(DATA_DIR_NAME))
+    }
+
+    /** 以指定基准目录计算数据目录（忽略覆盖属性；测试/迁移使用）。 */
+    @JvmStatic
+    fun dataDirFor(baseDir: Path): Path = normalize(baseDir.resolve(DATA_DIR_NAME))
+
+    /** 服务端实例根目录：`<AluerDir>/server`。 */
+    @JvmStatic
+    fun serverRoot(baseDir: Path = baseDir()): Path = normalize(baseDir.resolve(SERVER_DIR_NAME))
+
+    /** 指定实例目录：`<AluerDir>/server/<instanceId>`。 */
+    @JvmStatic
+    fun instanceDir(instanceId: String, baseDir: Path = baseDir()): Path {
+        require(instanceId.isNotBlank() && !instanceId.contains('/') && !instanceId.contains('\\') &&
+            instanceId != "." && instanceId != "..") { "非法实例 ID: $instanceId" }
+        return normalize(serverRoot(baseDir).resolve(instanceId))
+    }
+
+    @JvmStatic
+    fun configFile(baseDir: Path = baseDir(), dataDir: Path = dataDirPath(baseDir)): Path =
+        normalize(dataDir.resolve("config").resolve("aluer.yml"))
+
+    @JvmStatic
+    fun instancesStateFile(dataDir: Path = dataDirPath()): Path =
+        normalize(dataDir.resolve("state").resolve("instances.json"))
+
+    @JvmStatic
+    fun logsDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("logs"))
+
+    @JvmStatic
+    fun cacheDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("cache"))
+
+    @JvmStatic
+    fun envsDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("envs"))
+
+    @JvmStatic
+    fun managedJavaRoot(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("java"))
+
+    @JvmStatic
+    fun shellDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("shell"))
+
+    @JvmStatic
+    fun npmCacheDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("npm-cache"))
+
+    @JvmStatic
+    fun reportsDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("reports"))
+
+    @JvmStatic
+    fun pluginsDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("plugins"))
+
+    @JvmStatic
+    fun runtimeDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("runtime"))
+
+    @JvmStatic
+    fun desktopSettingsFile(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("desktop-settings.json"))
+
+    @JvmStatic
+    fun onboardingFile(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("onboarding.json"))
+
+    @JvmStatic
+    fun loggingStateFile(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("logging.json"))
+
+    /** 读取显式配置的 Aluer 目录（系统属性优先于环境变量）。 */
+    @JvmStatic
+    fun configuredHomeFromEnvironment(): String? =
+        System.getProperty(HOME_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(HOME_ENV)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** 检测当前进程是否从可执行 JAR 启动，返回该 JAR 路径；开发/IDE 运行返回 null。 */
+    @JvmStatic
+    fun detectRunningJar(): Path? {
+        val location = runCatching {
+            AluerPaths::class.java.protectionDomain?.codeSource?.location?.toURI()
+        }.getOrNull()
+        val codePath = location?.let { runCatching { Path.of(it) }.getOrNull() }
+        if (codePath != null && Files.isRegularFile(codePath) && isJarFile(codePath)) {
+            return codePath
+        }
+        val classpath = System.getProperty("java.class.path").orEmpty()
+            .split(File.pathSeparator)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (classpath.size == 1) {
+            val single = runCatching { Path.of(classpath[0]) }.getOrNull()
+            if (single != null && Files.isRegularFile(single) && isJarFile(single)) return single
+        }
+        return null
+    }
+
+    /** 判断目录（或将要创建的最近父目录）是否可写。 */
+    @JvmStatic
+    fun isWritableLocation(path: Path): Boolean {
+        val normalized = normalize(path)
+        if (Files.exists(normalized)) {
+            return Files.isDirectory(normalized) && Files.isWritable(normalized)
+        }
+        var parent = normalized.parent
+        while (parent != null) {
+            if (Files.exists(parent)) {
+                return Files.isDirectory(parent) && Files.isWritable(parent)
+            }
+            parent = parent.parent
+        }
+        return false
+    }
+
+    /** 默认用户目录（仅作为最终回退与兼容扫描使用）。 */
+    @JvmStatic
+    fun defaultUserHome(): Path? =
+        System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let { normalize(Path.of(it)) }
+
+    private fun currentWorkingDir(): Path =
+        normalize(Path.of(System.getProperty("user.dir")?.takeIf { it.isNotBlank() } ?: "."))
+
+    private fun isJarFile(path: Path): Boolean =
+        path.fileName?.toString()?.endsWith(".jar", ignoreCase = true) == true
+
+    private fun normalize(path: Path): Path = path.toAbsolutePath().normalize()
+}

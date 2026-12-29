@@ -51,7 +51,7 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=/opt/serverguard
-ExecStart=/usr/bin/java -jar /opt/serverguard/serverguard.jar --headless
+ExecStart=/usr/bin/java -jar /opt/serverguard/serverguard.jar --spring.profiles.active=server
 ExecStop=/bin/kill -15 $MAINPID
 Restart=always
 RestartSec=10

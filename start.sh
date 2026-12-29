@@ -5,7 +5,7 @@
 cd /opt/serverguard
 
 echo "正在启动服务..."
-nohup java -jar serverguard.jar --headless > serverguard.log 2>&1 &
+nohup java -jar serverguard.jar --spring.profiles.active=server > serverguard.log 2>&1 &
 
 PID=$!
 echo "服务已启动, PID: $PID"

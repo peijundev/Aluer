@@ -11,6 +11,7 @@ data class SetupJob(
     val phase: String = "",
     val status: String = "",
     val progress: Double = 0.0,
+    val progressPercent: Int = 0,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
     val speedBps: Double = 0.0,
@@ -27,7 +28,13 @@ data class SetupDefaults(
 )
 
 /** 本地 Java 运行时探测结果。 */
-data class JavaRuntime(val path: String = "", val version: String = "")
+data class JavaRuntime(
+    val path: String = "",
+    val version: String = "",
+    val majorVersion: Int = 0,
+    val vendor: String = "",
+    val managed: Boolean = false,
+)
 
 /** 自托管安装状态快照（与 /api/setup/status 对齐，宽松解析）。 */
 data class SetupStatus(
@@ -64,6 +71,9 @@ data class PaperVersionSummary(
     val supportStatus: String = "",
     val recommended: Boolean = false,
     val compatibleWithSelectedJava: Boolean = true,
+    val prerelease: Boolean = false,
+    val latestStableBuild: Int? = null,
+    val versionGroup: String? = null,
 )
 
 /** Paper 版本目录响应。 */
@@ -100,6 +110,7 @@ object SetupModels {
             phase = obj.str("phase"),
             status = obj.str("status"),
             progress = obj.doubleOr("progress", 0.0),
+            progressPercent = obj.intOr("progressPercent", 0),
             downloadedBytes = obj.longOr("downloadedBytes", 0L),
             totalBytes = obj.longOr("totalBytes", 0L),
             speedBps = obj.doubleOr("speedBps", 0.0),
@@ -152,6 +163,9 @@ object SetupModels {
                 is JsonObject -> JavaRuntime(
                     path = item.str("path").ifBlank { item.str("home") },
                     version = item.text("version") ?: item.str("major"),
+                    majorVersion = item.intOr("majorVersion", 0),
+                    vendor = item.str("vendor"),
+                    managed = item.boolOr("managed", false),
                 )
                 is JsonPrimitive -> JavaRuntime(path = "", version = item.content)
                 else -> null
@@ -169,6 +183,9 @@ object SetupModels {
         supportStatus = item.str("supportStatus").ifBlank { item.str("support") },
         recommended = item.boolOr("recommended", false),
         compatibleWithSelectedJava = item.boolOr("compatibleWithSelectedJava", true),
+        prerelease = item.boolOr("prerelease", false),
+        latestStableBuild = item.intOrNull("latestStableBuild"),
+        versionGroup = item.text("versionGroup"),
     )
 
     fun parsePaperCatalog(element: JsonElement): PaperVersionCatalog {
@@ -183,7 +200,13 @@ object SetupModels {
             versions = versions,
             javaRuntimes = parseRuntimes(obj?.get("javaRuntimes")),
             selectedJava = obj?.objOrNull("selectedJava")?.let {
-                JavaRuntime(path = it.str("path").ifBlank { it.str("home") }, version = it.text("version") ?: it.str("major"))
+                JavaRuntime(
+                    path = it.str("path").ifBlank { it.str("home") },
+                    version = it.text("version") ?: it.str("major"),
+                    majorVersion = it.intOr("majorVersion", 0),
+                    vendor = it.str("vendor"),
+                    managed = it.boolOr("managed", false),
+                )
             },
         )
     }

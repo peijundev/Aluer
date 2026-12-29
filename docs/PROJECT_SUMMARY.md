@@ -73,7 +73,7 @@ java -jar dist/serverguard.jar --headless
 | `:protocol` | `protocol/` | 纯 Kotlin + kotlinx.serialization：Agent 协议 v2 信封/握手/事件/命令、ACP JSON-RPC DTO、EnvironmentProfile 模型 |
 | `:env-manager` | `env-manager/` | 纯 Kotlin：`.env` 解析、变量注入、密钥脱敏、Profile 存储与校验、工作区上下文、Minecraft 环境快照、环境载入就绪检查 |
 | `:agent-acp` | `agent-acp/` | 纯 Kotlin ACP 客户端运行时：stdio JSON-RPC 传输、子进程管理、会话与流式事件、权限代理、文件系统/终端回调与路径沙箱 |
-| `:core` | `core/` | 领域模型（AlertEvent/AlertType/MetricsData）、平台抽象（Paper/Bukkit 兼容）、ServerGuardConfig、RconClient、旧 AgentMessage、ServiceRegistry（无 Spring 依赖） |
+| `:core` | `core/` | 领域模型（AlertEvent/AlertType/MetricsData）、平台抽象（Paper/Bukkit 兼容）、ServerGuardConfig、RconClient、旧 AgentMessage（无 Spring 依赖） |
 | `:security:anticheat` | `security/anticheat/` | 反作弊检测（战斗/移动/世界/玩家）与 Grim 数学库移植（`ac.grim.grimac.utils.math`） |
 | `:security:network` | `security/network/` | 网络边界防护、DDoS、协议安全、威胁情报、流量分析 |
 | `:security:defense` | `security/defense/` | 纵深防御：主机与服务器防御、入侵检测、WAF、基线加固、取证、事件响应、数据防泄漏等；含 `NetworkThreatFusionService` / `ProtocolAnalysisService` |

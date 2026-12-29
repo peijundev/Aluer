@@ -4,7 +4,7 @@
       <option name="executionName" />
       <option name="externalProjectPath" value="$PROJECT_DIR$" />
       <option name="externalSystemIdString" value="GRADLE" />
-      <option name="scriptParameters" value="--console=plain" />
+      <option name="scriptParameters" value="--console=plain --args=--spring.profiles.active=dev,server" />
       <option name="taskDescriptions">
         <list />
       </option>

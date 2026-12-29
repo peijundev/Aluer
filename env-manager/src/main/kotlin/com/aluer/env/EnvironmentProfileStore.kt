@@ -1,5 +1,6 @@
 package com.aluer.env
 
+import com.aluer.paths.AluerPaths
 import com.aluer.protocol.env.EnvironmentProfile
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
@@ -12,7 +13,7 @@ import java.nio.file.attribute.PosixFilePermissions
  * Environment Profile 持久化存储。
  *
  * WHY：Profile 有两个来源，分别服务不同场景：
- * - **用户级**：`~/.aluer/envs/<id>.yaml`，保存个人机器上的多套环境（如 dev、prod、lobby）；
+ * - **用户级**：`<AluerDir>/data/envs/<id>.yaml`，保存个人机器上的多套环境（如 dev、prod、lobby）；
  * - **项目级**：`<projectDir>/.aluer/env.yaml`，随仓库分发给团队，描述该项目默认环境。
  *
  * 安全设计：
@@ -23,8 +24,8 @@ import java.nio.file.attribute.PosixFilePermissions
  * 4. 导出能力默认走 [SecretRedactor]，确保导出文件不包含任何敏感明文。
  */
 class EnvironmentProfileStore(
-    /** 用户主目录；测试时注入临时目录，避免污染真实 ~/.aluer。 */
-    private val homeDir: Path = Path.of(System.getProperty("user.home")),
+    /** Aluer 数据目录；默认 `<AluerDir>/data`，测试时注入临时目录。 */
+    private val dataDir: Path = AluerPaths.dataDirPath(),
     private val redactor: SecretRedactor = SecretRedactor()
 ) {
 
@@ -32,19 +33,16 @@ class EnvironmentProfileStore(
         /** Profile id 允许的字符集：字母数字开头，后接字母数字、点、下划线、连字符，最长 128。 */
         private val PROFILE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
-        /** 用户级 Profile 存放目录名。 */
-        private const val ALUER_DIR = ".aluer"
-
-        /** 用户级 Profile 子目录名。 */
+        /** 用户级 Profile 子目录名（位于 Aluer 数据目录下）。 */
         private const val ENVS_DIR = "envs"
 
         /** 项目级 Profile 相对路径。 */
         private const val PROJECT_PROFILE = ".aluer/env.yaml"
     }
 
-    /** 用户级 Profile 目录：`<home>/.aluer/envs`。 */
+    /** 用户级 Profile 目录：`<AluerDir>/data/envs`。 */
     val globalEnvsDirectory: Path
-        get() = homeDir.toAbsolutePath().normalize().resolve(ALUER_DIR).resolve(ENVS_DIR)
+        get() = dataDir.toAbsolutePath().normalize().resolve(ENVS_DIR)
 
     /**
      * 计算用户级 Profile 文件路径。
@@ -80,7 +78,7 @@ class EnvironmentProfileStore(
     }
 
     /**
-     * 按 id 加载 Profile：优先用户级 `<home>/.aluer/envs/<id>.yaml`；
+     * 按 id 加载 Profile：优先用户级 `<AluerDir>/data/envs/<id>.yaml`；
      * 若用户级不存在且提供了 projectDir，则回退检查项目级 `.aluer/env.yaml`
      * （仅当其 id 与请求 id 一致，避免把别的 Profile 误当作目标）。
      */
@@ -121,11 +119,11 @@ class EnvironmentProfileStore(
     }
 
     /**
-     * 保存用户级 Profile 到 `~/.aluer/envs/<id>.yaml`。
+     * 保存用户级 Profile 到 `<AluerDir>/data/envs/<id>.yaml`。
      *
      * WHY：以 id 作为文件名前必须再次校验，防止调用方传入构造好的恶意 id。
      */
-    /** 保存 Profile 的默认入口：默认写入用户级存储 `~/.aluer/envs/<id>.yaml`。 */
+    /** 保存 Profile 的默认入口：默认写入用户级存储 `<AluerDir>/data/envs/<id>.yaml`。 */
     fun save(profile: EnvironmentProfile) {
         saveUserProfile(profile)
     }

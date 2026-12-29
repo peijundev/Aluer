@@ -38,10 +38,10 @@ public class CoreBeansConfig {
      * 启动时把已配置的敏感值登记到日志脱敏器，避免日志/SSE 泄露令牌与 RCON 密码。
      */
     @Bean
-    public Object logSecretBootstrap(ServerGuardConfig config) {
-        LogSecretRedactor.INSTANCE.registerSecret(config.getDashboard().getApiToken());
-        LogSecretRedactor.INSTANCE.registerSecret(config.getMinecraft().getAgentToken());
-        LogSecretRedactor.INSTANCE.registerSecret(config.getMinecraft().getRcon().getPassword());
+    public Object logSecretBootstrap(ServerGuardConfig config, LogSecretRedactor redactor) {
+        redactor.registerSecret(config.getDashboard().getApiToken());
+        redactor.registerSecret(config.getMinecraft().getAgentToken());
+        redactor.registerSecret(config.getMinecraft().getRcon().getPassword());
         return new Object();
     }
 }

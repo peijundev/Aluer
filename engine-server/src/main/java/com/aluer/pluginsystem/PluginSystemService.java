@@ -7,6 +7,7 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
@@ -33,10 +34,13 @@ public class PluginSystemService {
     private final ObjectProvider<ServerGuardService> serverGuardServiceProvider;
 
     public PluginSystemService(ServerGuardConfig config,
-                               ObjectProvider<ServerGuardService> serverGuardServiceProvider) {
+                               ObjectProvider<ServerGuardService> serverGuardServiceProvider,
+                               ApplicationContext applicationContext) {
         this.config = config;
         this.serverGuardServiceProvider = serverGuardServiceProvider;
         this.pluginManager = new PluginManager(resolvePluginsDirectory(config));
+        // 通过依赖注入把容器 Bean 查找能力交给 PluginManager，避免静态 ServiceRegistry 全局状态
+        this.pluginManager.setServiceLookup(applicationContext::getBean);
     }
 
     @PostConstruct

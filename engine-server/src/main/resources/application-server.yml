@@ -1,0 +1,9 @@
+# Aluer server Profile：服务器/容器/systemd 部署（无 GUI，默认关闭交互式 Shell）
+aluer:
+  desktop:
+    enabled: false
+
+spring:
+  shell:
+    interactive:
+      enabled: ${SERVERGUARD_SHELL_INTERACTIVE:false}

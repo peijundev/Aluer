@@ -16,6 +16,7 @@ import com.aluer.protocol.agent.AgentMessageTypes
 import com.aluer.protocol.agent.AgentMetricsPayload
 import com.aluer.protocol.agent.AgentProtocolJson
 import com.aluer.protocol.agent.AGENT_PROTOCOL_VERSION
+import com.aluer.selfhost.ServerInstanceStore
 import com.google.gson.JsonObject
 import kotlinx.serialization.json.JsonObject as KJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -49,7 +50,8 @@ import java.util.function.BiConsumer
 @Component
 class MinecraftAgentGateway(
     private val registry: AgentRegistry,
-    private val config: ServerGuardConfig
+    private val config: ServerGuardConfig,
+    private val instanceStore: ServerInstanceStore? = null,
 ) : TextWebSocketHandler() {
 
     private val logger = LoggerFactory.getLogger(MinecraftAgentGateway::class.java)
@@ -190,7 +192,9 @@ class MinecraftAgentGateway(
             return
         }
 
-        val expectedToken = config.minecraft.agentToken.trim()
+        // 多实例：优先按 agentId 匹配实例独立 token；未匹配时回退全局 agent token（兼容外部 Agent）
+        val instanceToken = instanceStore?.findByAgentId(agentId)?.state?.agentToken?.trim().orEmpty()
+        val expectedToken = instanceToken.ifEmpty { config.minecraft.agentToken.trim() }
         if (expectedToken.isNotEmpty() && handshake.token != expectedToken) {
             logger.warn("Agent {} authentication failed from {}", agentId, session.remoteAddress)
             registry.markError(agentId, "authentication failed")

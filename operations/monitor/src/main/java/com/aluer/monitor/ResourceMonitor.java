@@ -24,6 +24,12 @@ public class ResourceMonitor {
     
     private final ServerGuardConfig config;
     private final RconClient rconClient;
+    /**
+     * 最近一次采集是否定位到 Minecraft 服务器进程。
+     * 未定位到进程时返回的 MetricsData 只是占位空值（tps/cpu/memory 均为 0），
+     * 不能据此触发 TPS_LOW / CPU_HIGH 等阈值告警。
+     */
+    private volatile boolean processAvailable = true;
     private static final Pattern CPU_PATTERN = Pattern.compile("(\\d+\\.?\\d*)%");
     private static final Pattern MEM_PATTERN = Pattern.compile("(\\d+)kB");
     private static final Pattern TPS_PATTERN = Pattern.compile("(?i)TPS[^:]*:\\s*([0-9]+(?:\\.[0-9]+)?)");
@@ -47,9 +53,11 @@ public class ResourceMonitor {
         try {
             String javaProc = findJavaProcess();
             if (javaProc.isEmpty()) {
-                logger.warn("No Java process found for Minecraft");
+                processAvailable = false;
+                logger.debug("No Java process found for Minecraft");
                 return data;
             }
+            processAvailable = true;
 
             data.setCpuUsage(Math.min(100.0, Math.max(0.0, getCpuUsage(javaProc))));
             data.setMemoryUsage(getMemoryUsage(javaProc));
@@ -317,9 +325,17 @@ public class ResourceMonitor {
         return null;
     }
 
+    /** 最近一次采集是否找到了运行中的 Minecraft 进程；未找到时监控不应产生阈值告警。 */
+    public boolean isProcessAvailable() {
+        return processAvailable;
+    }
+
     public List<AlertEvent> checkThresholds(MetricsData data) {
         List<AlertEvent> alerts = new ArrayList<>();
-        
+        if (!processAvailable) {
+            return alerts;
+        }
+
         if (data.getTps() < config.getMonitor().getTpsThreshold()) {
             AlertEvent alert = new AlertEvent(AlertType.TPS_LOW, 
                 String.format("TPS %.1f below threshold %d", data.getTps(), config.getMonitor().getTpsThreshold()));

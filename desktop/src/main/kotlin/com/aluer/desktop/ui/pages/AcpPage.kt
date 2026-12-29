@@ -1,5 +1,6 @@
 package com.aluer.desktop.ui.pages
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -18,6 +20,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.aluer.desktop.data.AcpAgentInfo
+import com.aluer.desktop.data.AcpIntegrationInfo
 import com.aluer.desktop.data.ProfileInfo
 import com.aluer.desktop.data.PromptResult
 import com.aluer.desktop.state.AppState
@@ -63,6 +67,7 @@ fun AcpPage(appState: AppState) {
     val agentsState by appState.acpAgents.collectAsState()
     val promptState by appState.promptResult.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
+    val integrationsState by appState.acpIntegrations.collectAsState()
 
     var selectedAgentId by remember { mutableStateOf<String?>(null) }
     var startProfileId by remember { mutableStateOf("") }
@@ -74,6 +79,7 @@ fun AcpPage(appState: AppState) {
     var promptFormError by remember { mutableStateOf<String?>(null) }
 
     val detail = profileDetailState.data
+    LaunchedEffect(Unit) { appState.refreshAcpIntegrations() }
     LaunchedEffect(selectedProfileId, detail?.id) {
         selectedProfileId?.let { startProfileId = it }
         if (detail != null && detail.id == selectedProfileId && detail.acpAgentIds.isNotEmpty()) {
@@ -94,7 +100,8 @@ fun AcpPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "Profile ${profilesState.data?.size ?: 0} 个 · 已配置 ACP Agent ${agentsState.data?.size ?: 0} 个 · 运行中 ${agentsState.data?.count { it.running } ?: 0} 个",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "Profile 接口返回脱敏数据；启停与 Prompt 通过 /api/acp 调用",
@@ -104,6 +111,12 @@ fun AcpPage(appState: AppState) {
             }
             OutlinedButton(onClick = { appState.refreshCurrent() }) { Text("刷新 ACP 数据") }
         }
+
+        SystemAgentQuickConnectCard(
+            appState = appState,
+            integrationsState = integrationsState,
+            busyActions = busyActions,
+        )
 
         val profiles = profilesState.data.orEmpty()
         if (profilesState.error != null && profiles.isNotEmpty()) {
@@ -216,6 +229,119 @@ fun AcpPage(appState: AppState) {
                         }
                     },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemAgentQuickConnectCard(
+    appState: AppState,
+    integrationsState: DataState<List<AcpIntegrationInfo>>,
+    busyActions: Set<String>,
+) {
+    var permissionMode by remember { mutableStateOf("READ_ONLY") }
+    val permissionLabels = mapOf(
+        "READ_ONLY" to "只读",
+        "WORKSPACE_WRITE" to "可写工作区",
+        "FULL_ACCESS" to "完全访问",
+    )
+    SectionCard(
+        title = "一键连接系统 Agent",
+        subtitle = "自动检测本机 Claude Code / Codex；缺失 ACP 适配器时使用 npx 自动启动（缓存于 Aluer 数据目录）",
+        actions = {
+            TextButton(onClick = { appState.detectAcpIntegrations() }) { Text("重新检测") }
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+        ) {
+            Text("连接权限：", style = MaterialTheme.typography.bodySmall)
+            listOf("READ_ONLY", "WORKSPACE_WRITE", "FULL_ACCESS").forEach { mode ->
+                if (permissionMode == mode) {
+                    Button(onClick = { permissionMode = mode }) { Text(permissionLabels[mode] ?: mode) }
+                } else {
+                    OutlinedButton(onClick = { permissionMode = mode }) { Text(permissionLabels[mode] ?: mode) }
+                }
+            }
+        }
+        Spacer(Modifier.height(AluerSpacing.md))
+        val items = integrationsState.data.orEmpty()
+        when {
+            items.isEmpty() && integrationsState.loading -> LoadingState(text = "正在检测本机 Claude Code / Codex…")
+            items.isEmpty() && integrationsState.error != null -> InlineErrorBanner(
+                message = "检测系统 Agent 失败：${integrationsState.error}",
+                onRetry = { appState.detectAcpIntegrations() },
+            )
+            items.isEmpty() -> EmptyState(title = "未检测到系统 Agent", description = "点击“重新检测”重试")
+            else -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
+                verticalAlignment = Alignment.Top,
+            ) {
+                items.forEach { item ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(AluerSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(item.displayName.ifBlank { item.kind }, style = MaterialTheme.typography.titleSmall)
+                                SeverityBadge(
+                                    text = when (item.launchMode) {
+                                        "DIRECT" -> "直接适配器"
+                                        "NPX" -> "npx 自动启动"
+                                        else -> "不可用"
+                                    },
+                                    severityKey = if (item.ready) "success" else "critical",
+                                )
+                            }
+                            Text(
+                                text = buildString {
+                                    append("CLI: ")
+                                    append(if (item.cliInstalled) "${item.cliName} ${item.cliVersion.orEmpty()}".trim() else "未检测到 ${item.cliName}")
+                                    appendLine()
+                                    append("适配器: ")
+                                    append(if (item.adapterInstalled) item.adapterPath.orEmpty().substringAfterLast('/') else "未检测到 ${item.packageName}")
+                                    if (!item.adapterInstalled && item.npxInstalled) append("（npx 可用）")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = item.hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (item.ready) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                            )
+                            val busy = "acp-quick-${item.kind}" in busyActions
+                            Button(
+                                onClick = { appState.quickConnectAcp(item.kind, permissionMode) },
+                                enabled = item.ready && !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    when {
+                                        busy -> "正在连接并启动…"
+                                        item.ready -> "一键连接 ${item.displayName}"
+                                        else -> "不可用"
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -55,3 +55,7 @@ local.properties
 
 # 发布产物输出目录（./gradlew dist / IDE 生成产物配置）
 /dist/
+
+# Aluer 运行期数据（<Aluer目录>/data 与 server/，IDE/开发模式位于仓库根）
+/data/
+/server/

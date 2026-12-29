@@ -46,7 +46,7 @@ class SetupControllerTest {
     ) {
         override fun localJavaRuntimes(): List<JavaRuntimeDto> = runtimes
 
-        override fun getCatalog(): PaperCatalog = PaperCatalog(
+        override fun getCatalog(includePrereleases: Boolean): PaperCatalog = PaperCatalog(
             versions = listOf(
                 PaperVersionDto(
                     version = "1.21.1",
@@ -77,7 +77,7 @@ class SetupControllerTest {
         override fun getVersionInfo(version: String): PaperVersionInfo =
             PaperVersionInfo(version = version, javaMinimum = 21, supportStatus = "UNSUPPORTED", buildIds = listOf(133))
 
-        override fun listBuilds(version: String): List<PaperBuildDto> = listOf(
+        override fun listBuilds(version: String, includePrereleases: Boolean): List<PaperBuildDto> = listOf(
             PaperBuildDto(
                 id = 133,
                 channel = "STABLE",
@@ -101,6 +101,7 @@ class SetupControllerTest {
             jarName: String,
             timeoutSeconds: Long,
             jobId: String?,
+            jvmFlags: List<String>,
         ): ServerStartResult {
             running = true
             return ServerStartResult(true, false, 1L, "ok")
@@ -253,7 +254,7 @@ class SetupControllerTest {
                 .andExpect(jsonPath("$.versions[0].javaMinimum").value(21))
                 .andExpect(jsonPath("$.versions[0].recommended").value(true))
                 .andExpect(jsonPath("$.versions[0].compatibleWithSelectedJava").value(true))
-                .andExpect(jsonPath("$.versions[1].compatibleWithSelectedJava").value(false))
+                .andExpect(jsonPath("$.versions[1].compatibleWithSelectedJava").value(true)) // 自动托管 Java 默认开启，允许选择更高 Java 版本
                 .andExpect(jsonPath("$.javaRuntimes[0].path").value("/jdk21/bin/java"))
                 .andExpect(jsonPath("$.selectedJava.path").value("/jdk21/bin/java"))
 

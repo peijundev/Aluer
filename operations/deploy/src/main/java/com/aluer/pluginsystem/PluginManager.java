@@ -1,6 +1,5 @@
 package com.aluer.pluginsystem;
 
-import com.aluer.core.platform.ServiceRegistry;
 import com.aluer.model.AlertEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +19,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -61,6 +61,9 @@ public class PluginManager {
     /** 告警发布器（由 Spring 集成层注入，可选） */
     private volatile Consumer<AlertEvent> alertPublisher;
 
+    /** Spring Bean 查找器（由 Spring 集成层注入；无容器测试场景默认返回 null）。 */
+    private volatile Function<Class<?>, Object> serviceLookup = type -> null;
+
     public PluginManager() {
         this(DEFAULT_PLUGINS_DIR);
     }
@@ -71,6 +74,15 @@ public class PluginManager {
 
     public Path getPluginsDirectory() {
         return pluginsDirectory;
+    }
+
+    /**
+     * 由 Spring 集成层注入按类型查找 Bean 的函数。
+     *
+     * <p>TODO(aluer-spring): 评估把 PluginManager 自身改为 Spring Bean（保留无容器单元测试构造路径）。</p>
+     */
+    public void setServiceLookup(Function<Class<?>, Object> lookup) {
+        this.serviceLookup = lookup != null ? lookup : type -> null;
     }
 
     // ─── 目录发现 ──────────────────────────────────────
@@ -505,8 +517,11 @@ public class PluginManager {
         @SuppressWarnings("unchecked")
         public <T> T getService(Class<T> type) {
             try {
-                // 通过 core 模块的 ServiceRegistry 按类型查找服务，避免插件系统反向依赖启动模块
-                return ServiceRegistry.getBean(type);
+                Function<Class<?>, Object> lookup = manager.serviceLookup;
+                Object bean = lookup == null ? null : type.cast(lookup.apply(type));
+                if (bean != null) {
+                    return type.cast(bean);
+                }
             } catch (Throwable ignored) {
                 // 容器未启动或无该 Bean
             }

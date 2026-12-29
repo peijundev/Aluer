@@ -2,10 +2,13 @@ package com.aluer.desktop.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,20 +18,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,21 +40,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aluer.desktop.data.StreamState
 import com.aluer.desktop.embedded.EmbeddedState
 import com.aluer.desktop.state.AppPage
 import com.aluer.desktop.state.AppState
 import com.aluer.desktop.state.ConnectionKind
+import com.aluer.desktop.state.ConnectionStatus
 import com.aluer.desktop.ui.pages.AcpPage
 import com.aluer.desktop.ui.pages.AgentsPage
 import com.aluer.desktop.ui.pages.AuditPage
@@ -63,28 +68,166 @@ import com.aluer.desktop.ui.pages.LogsPage
 import com.aluer.desktop.ui.pages.ModulesPage
 import com.aluer.desktop.ui.pages.NetworkPage
 import com.aluer.desktop.ui.pages.OverviewPage
+import com.aluer.desktop.ui.pages.ServerPage
 import com.aluer.desktop.ui.pages.SettingsPage
+import com.aluer.desktop.ui.settings.SettingsGlyph
+import com.aluer.desktop.ui.settings.SettingsGlyphIcon
+import com.aluer.desktop.ui.settings.SettingsIconButton
+import com.aluer.desktop.ui.settings.SettingsSearchBar
+import com.aluer.desktop.ui.settings.SettingsPageTopBar
 import com.aluer.desktop.ui.setup.SetupWizard
 
-/** 导航栏短标签；顶栏仍显示完整页面名与说明。 */
-private fun navLabel(page: AppPage): String = when (page) {
-    AppPage.OVERVIEW -> "总览"
-    AppPage.AGENTS -> "Agents"
-    AppPage.ACP -> "ACP"
-    AppPage.HOOKS -> "Hooks"
-    AppPage.ENVIRONMENT -> "环境"
-    AppPage.MODULES -> "模块"
-    AppPage.NETWORK -> "网络"
-    AppPage.AUDIT -> "审计"
-    AppPage.LOGS -> "日志"
-    AppPage.SETTINGS -> "设置"
+/** Android 设置首页导航分组；顺序与平板/折叠屏设置首页一致。 */
+data class SettingsNavSection(val title: String, val pages: List<AppPage>)
+
+/** 单个设置入口：标题、摘要与搜索别名（供 Android 设置式搜索过滤）。 */
+data class SettingsNavEntry(
+    val page: AppPage,
+    val label: String,
+    val summary: String,
+    val keywords: List<String>,
+)
+
+/** 左侧设置列表分组（纯函数，供 UI 与单元测试共用）。 */
+fun settingsNavSections(): List<SettingsNavSection> = listOf(
+    SettingsNavSection(
+        title = "设备与运行",
+        pages = listOf(AppPage.OVERVIEW, AppPage.SERVER, AppPage.AGENTS, AppPage.ACP, AppPage.HOOKS),
+    ),
+    SettingsNavSection(
+        title = "安全与网络",
+        pages = listOf(AppPage.ENVIRONMENT, AppPage.MODULES, AppPage.NETWORK, AppPage.AUDIT),
+    ),
+    SettingsNavSection(
+        title = "系统",
+        pages = listOf(AppPage.LOGS, AppPage.SETTINGS),
+    ),
+)
+
+/** 全部设置入口元数据（页签标题与摘要用于搜索和列表项展示）。 */
+fun settingsNavEntries(): List<SettingsNavEntry> = listOf(
+    SettingsNavEntry(
+        page = AppPage.OVERVIEW,
+        label = "总览",
+        summary = "设备状态、护盾与健康概览",
+        keywords = listOf("overview", "首页", "状态", "健康", "护盾", "dashboard"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.SERVER,
+        label = "服务器",
+        summary = "Paper 实例、控制台与玩家管理",
+        keywords = listOf("server", "paper", "minecraft", "控制台", "广播", "实例", "motd", "图标", "玩家"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.AGENTS,
+        label = "Agents",
+        summary = "Minecraft 与 ACP Agent 列表",
+        keywords = listOf("agent", "插件", "minecraft", "命令"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.ACP,
+        label = "ACP 工作台",
+        summary = "Claude Code / Codex 连接与 Prompt",
+        keywords = listOf("acp", "claude", "codex", "prompt", "profile", "agent", "一键连接"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.HOOKS,
+        label = "Hooks",
+        summary = "生命周期钩子与运行历史",
+        keywords = listOf("hook", "钩子", "触发器", "告警", "健康报告"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.ENVIRONMENT,
+        label = "环境",
+        summary = "Environment Profile 与变量",
+        keywords = listOf("environment", "env", "profile", "环境", "变量", "工作区", "dotenv"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.MODULES,
+        label = "模块",
+        summary = "Mirage Shield 与扩展模块",
+        keywords = listOf("module", "模块", "mirage", "kernel", "内核"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.NETWORK,
+        label = "网络",
+        summary = "风险 IP、事件与隔离",
+        keywords = listOf("network", "ip", "网络", "隔离", "风险", "防火墙"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.AUDIT,
+        label = "审计",
+        summary = "审计事件与安全告警",
+        keywords = listOf("audit", "审计", "日志", "告警", "事件"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.LOGS,
+        label = "日志",
+        summary = "全量日志与 Debug/Verbose",
+        keywords = listOf("log", "日志", "debug", "verbose", "minecraft", "安装器"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.SETTINGS,
+        label = "设置",
+        summary = "引擎连接、主题与全量配置",
+        keywords = listOf("settings", "config", "配置", "主题", "令牌", "刷新", "连接", "环境变量"),
+    ),
+)
+
+/** Android 设置式左侧搜索：按标题、摘要与别名过滤全部导航入口。 */
+fun filterSettingsNav(query: String, entries: List<SettingsNavEntry> = settingsNavEntries()): List<SettingsNavEntry> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return entries
+    return entries.filter { entry ->
+        entry.label.lowercase().contains(needle) ||
+            entry.summary.lowercase().contains(needle) ||
+            entry.page.title.lowercase().contains(needle) ||
+            entry.page.subtitle.lowercase().contains(needle) ||
+            entry.keywords.any { it.lowercase().contains(needle) }
+    }
+}
+
+/** 过滤后按导航分组返回（保持分组顺序；空分组被移除）。 */
+fun groupSettingsNav(
+    entries: List<SettingsNavEntry> = settingsNavEntries(),
+): List<Pair<SettingsNavSection, List<SettingsNavEntry>>> {
+    val byPage = entries.associateBy { it.page }
+    return settingsNavSections().mapNotNull { section ->
+        val items = section.pages.mapNotNull { byPage[it] }
+        if (items.isEmpty()) null else section to items
+    }
+}
+
+/** 每个设置入口的 Android Settings 图标容器强调色。 */
+private fun pageAccent(page: AppPage): Color = when (page) {
+    AppPage.OVERVIEW -> Color(0xFF1A73E8)
+    AppPage.SERVER -> Color(0xFF188038)
+    AppPage.AGENTS -> Color(0xFF9334E6)
+    AppPage.ACP -> Color(0xFF3949AB)
+    AppPage.HOOKS -> Color(0xFFD01884)
+    AppPage.ENVIRONMENT -> Color(0xFF00897B)
+    AppPage.MODULES -> Color(0xFFB06000)
+    AppPage.NETWORK -> Color(0xFF00838F)
+    AppPage.AUDIT -> Color(0xFF5F6368)
+    AppPage.LOGS -> Color(0xFF6D4C41)
+    AppPage.SETTINGS -> Color(0xFF546E7A)
+}
+
+/** 顶栏/侧栏共享的连接状态摘要（实时流 > 轮询 > 重连 > 连接中/异常 > 未连接）。 */
+fun connectionSummary(connection: ConnectionStatus, streamState: StreamState): Pair<String, String> = when {
+    streamState is StreamState.Connected -> "实时流" to "success"
+    streamState is StreamState.Reconnecting -> "SSE 重连中" to "warning"
+    connection.kind == ConnectionKind.CONNECTED -> "轮询" to "success"
+    connection.kind == ConnectionKind.CONNECTING || streamState is StreamState.Connecting -> "连接中" to "warning"
+    connection.kind == ConnectionKind.DEGRADED -> "连接异常" to "warning"
+    else -> "未连接" to "critical"
 }
 
 /**
- * 桌面客户端根界面：Material 3 主题 + 左侧 NavigationRail + 顶栏 + 当前页面 + Snackbar。
+ * 桌面客户端根界面：参考 Android 系统设置的 Material 3 双栏布局。
  *
- * WHY：把应用壳集中在此，页面只要实现自己的内容区即可；连接状态、自动刷新与主题切换
- * 始终固定在顶栏可见，符合运维控制台“全局态势随时可读”的交互要求。
+ * 左侧为设置首页风格导航（状态卡 + 圆角搜索框 + 分组列表 + 选中 pill），
+ * 右侧为 Android 大标题详情区（页面大标题 + 紧凑操作/溢出菜单 + 页面内容）。
  */
 @Composable
 fun AluerDesktopApp(appState: AppState) {
@@ -95,6 +238,7 @@ fun AluerDesktopApp(appState: AppState) {
     val embeddedState by appState.embeddedState.collectAsState()
     val onboarding by appState.onboarding.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    var searchQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(appState) {
         appState.messages.collect { message ->
@@ -107,7 +251,7 @@ fun AluerDesktopApp(appState: AppState) {
 
     AluerTheme(darkTheme = settings.darkTheme) {
         if (!onboarding.completed) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
                 SetupWizard(appState)
                 SnackbarHost(
                     hostState = snackbarHostState,
@@ -117,18 +261,31 @@ fun AluerDesktopApp(appState: AppState) {
             return@AluerTheme
         }
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         ) { innerPadding ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
             ) {
-                AluerNavigationRail(page = page, onSelect = appState::selectPage)
+                SettingsSidePane(
+                    appState = appState,
+                    selectedPage = page,
+                    connection = connection,
+                    streamState = streamState,
+                    embeddedState = embeddedState,
+                    searchQuery = searchQuery,
+                    onSearchChange = { searchQuery = it },
+                    onSelect = { target ->
+                        appState.selectPage(target)
+                        searchQuery = ""
+                    },
+                )
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    AluerTopBar(
+                    SettingsTopBarArea(
                         appState = appState,
                         page = page,
                         connection = connection,
@@ -142,19 +299,29 @@ fun AluerDesktopApp(appState: AppState) {
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = AluerSpacing.xl, vertical = AluerSpacing.lg),
+                            .padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
-                        when (page) {
-                            AppPage.OVERVIEW -> OverviewPage(appState)
-                            AppPage.AGENTS -> AgentsPage(appState)
-                            AppPage.ACP -> AcpPage(appState)
-                            AppPage.HOOKS -> HooksPage(appState)
-                            AppPage.ENVIRONMENT -> EnvironmentPage(appState)
-                            AppPage.MODULES -> ModulesPage(appState)
-                            AppPage.NETWORK -> NetworkPage(appState)
-                            AppPage.AUDIT -> AuditPage(appState)
-                            AppPage.LOGS -> LogsPage(appState)
-                            AppPage.SETTINGS -> SettingsPage(appState)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth()
+                                .widthIn(max = AluerDensity.settingsContentMaxWidth)
+                                .padding(bottom = 16.dp),
+                        ) {
+                            when (page) {
+                                AppPage.OVERVIEW -> OverviewPage(appState)
+                                AppPage.SERVER -> ServerPage(appState)
+                                AppPage.AGENTS -> AgentsPage(appState)
+                                AppPage.ACP -> AcpPage(appState)
+                                AppPage.HOOKS -> HooksPage(appState)
+                                AppPage.ENVIRONMENT -> EnvironmentPage(appState)
+                                AppPage.MODULES -> ModulesPage(appState)
+                                AppPage.NETWORK -> NetworkPage(appState)
+                                AppPage.AUDIT -> AuditPage(appState)
+                                AppPage.LOGS -> LogsPage(appState)
+                                AppPage.SETTINGS -> SettingsPage(appState)
+                            }
                         }
                     }
                 }
@@ -163,113 +330,256 @@ fun AluerDesktopApp(appState: AppState) {
     }
 }
 
-/** 左侧 Material 3 NavigationRail，使用手绘 Canvas 图标避免额外图标库依赖。 */
 @Composable
-private fun AluerNavigationRail(page: AppPage, onSelect: (AppPage) -> Unit) {
-    NavigationRail(
-        modifier = Modifier
-            .width(AluerDensity.navigationRailWidth)
-            .fillMaxHeight(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        header = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 12.dp),
+private fun androidx.compose.foundation.layout.RowScope.VerticalDivider(color: Color) {
+    Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(color))
+}
+
+/** 左侧 Android 设置首页：应用/状态卡 + 搜索框 + 分组导航列表。 */
+@Composable
+private fun SettingsSidePane(
+    appState: AppState,
+    selectedPage: AppPage,
+    connection: ConnectionStatus,
+    streamState: StreamState,
+    embeddedState: EmbeddedState,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onSelect: (AppPage) -> Unit,
+) {
+    val topState = connectionSummary(connection, streamState)
+    val entries = remember(searchQuery) { filterSettingsNav(searchQuery) }
+    val grouped = remember(entries) { groupSettingsNav(entries) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.width(AluerDensity.settingsPaneWidth).fillMaxHeight(),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(
+                Image(
+                    painter = painterResource("logo.png"),
+                    contentDescription = "Aluer",
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(40.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(14.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                )
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "A",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Aluer ServerGuard",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = "Aluer",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = LocalAluerSemanticColors.current.colorFor(topState.second).copy(alpha = 0.14f),
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                        StatusDot(topState.second, size = 8.dp)
+                    }
+                }
             }
-        },
-    ) {
-        AppPage.entries.forEach { item ->
-            val selected = item == page
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onSelect(item) },
-                icon = { NavGlyph(item, MaterialTheme.colorScheme.onSurface) },
-                label = {
-                    Text(
-                        text = navLabel(item),
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                },
-                alwaysShowLabel = true,
-                colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+
+            // Android 设置的设备/状态摘要卡
+            Surface(
+                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    StatusDot(topState.second, size = 8.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "引擎${topState.first}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = connection.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (embeddedState !is EmbeddedState.Stopped) {
+                        val label = when (embeddedState) {
+                            is EmbeddedState.Running -> "内嵌 :${embeddedState.port}"
+                            is EmbeddedState.Starting -> "启动中"
+                            is EmbeddedState.Stopping -> "停止中"
+                            is EmbeddedState.Failed -> "失败"
+                            is EmbeddedState.Exited -> "已退出"
+                            EmbeddedState.Stopped -> ""
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            SettingsSearchBar(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                placeholder = "搜索设置",
             )
+            Spacer(Modifier.height(8.dp))
+
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
+            ) {
+                if (grouped.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SettingsGlyphIcon(
+                                SettingsGlyph.SEARCH,
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                Modifier.size(28.dp),
+                            )
+                            Text("未找到设置项", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "试试“服务器”“日志”“ACP”或“配置”",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    grouped.forEach { (section, sectionEntries) ->
+                        item(key = "section-${section.title}") {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 28.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
+                            )
+                        }
+                        items(sectionEntries.size, key = { index -> sectionEntries[index].page.name }) { index ->
+                            val entry = sectionEntries[index]
+                            SettingsNavItem(
+                                entry = entry,
+                                selected = entry.page == selectedPage,
+                                accent = pageAccent(entry.page),
+                                onClick = { onSelect(entry.page) },
+                            )
+                        }
+                    }
+                }
+                item(key = "about") {
+                    Text(
+                        text = "Aluer ServerGuard · 版本 5.2.0",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 28.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * 顶栏：页面标题、连接状态、自动刷新开关、刷新间隔、主题切换与手动刷新。
- */
 @Composable
-private fun AluerTopBar(
+private fun SettingsNavItem(
+    entry: SettingsNavEntry,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .clickable { onClick() },
+        shape = RoundedCornerShape(28.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(AluerDensity.settingsIconSize)
+                    .clip(CircleShape)
+                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                NavGlyph(
+                    page = entry.page,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else accent,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = entry.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 右侧 Android 大标题顶栏：页面标题/说明 + 连接状态 + 刷新 + 溢出菜单。 */
+@Composable
+private fun SettingsTopBarArea(
     appState: AppState,
     page: AppPage,
-    connection: com.aluer.desktop.state.ConnectionStatus,
+    connection: ConnectionStatus,
     streamState: StreamState,
     embeddedState: EmbeddedState,
     darkTheme: Boolean,
     autoRefresh: Boolean,
     intervalSeconds: Int,
 ) {
-    val topState: Pair<String, String> = when {
-        streamState is StreamState.Connected -> "实时流" to "success"
-        connection.kind == ConnectionKind.CONNECTED -> "轮询" to "success"
-        streamState is StreamState.Reconnecting -> "SSE 重连中" to "warning"
-        connection.kind == ConnectionKind.CONNECTING || streamState is StreamState.Connecting -> "连接中" to "warning"
-        connection.kind == ConnectionKind.DEGRADED -> "连接异常" to "warning"
-        else -> "未连接" to "critical"
-    }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().height(AluerDensity.topBarHeight),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = AluerSpacing.xl),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = page.title, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                Text(
-                    text = page.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            // 内嵌引擎状态仅在相关时出现，避免远程连接场景占位。
+    val topState = connectionSummary(connection, streamState)
+    var overflowOpen by remember { mutableStateOf(false) }
+    SettingsPageTopBar(
+        title = page.title,
+        subtitle = page.subtitle,
+        actions = {
             if (embeddedState !is EmbeddedState.Stopped) {
                 val (label, severity) = when (embeddedState) {
                     is EmbeddedState.Running -> "内嵌 :${embeddedState.port}" to "success"
@@ -281,7 +591,6 @@ private fun AluerTopBar(
                 }
                 SeverityBadge(text = label, severityKey = severity)
             }
-            // 连接状态胶囊：优先展示 SSE，其次 HTTP 轮询/异常。
             Surface(
                 shape = RoundedCornerShape(50),
                 color = LocalAluerSemanticColors.current.colorFor(topState.second).copy(alpha = 0.14f),
@@ -291,60 +600,79 @@ private fun AluerTopBar(
                 ),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     StatusDot(topState.second, size = 7.dp)
                     Text(
                         text = topState.first,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = LocalAluerSemanticColors.current.colorFor(topState.second),
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("自动刷新", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Switch(
-                    checked = autoRefresh,
-                    onCheckedChange = appState::setAutoRefresh,
-                    modifier = Modifier.scale(0.8f),
+            SettingsIconButton(
+                glyph = SettingsGlyph.REFRESH,
+                contentDescription = "刷新",
+                onClick = { appState.refreshCurrent() },
+            )
+            Box {
+                SettingsIconButton(
+                    glyph = SettingsGlyph.MORE,
+                    contentDescription = "更多操作",
+                    onClick = { overflowOpen = true },
+                )
+                DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (darkTheme) "切换为浅色主题" else "切换为深色主题") },
+                        leadingIcon = {
+                            SettingsGlyphIcon(
+                                glyph = if (darkTheme) SettingsGlyph.SUN else SettingsGlyph.MOON,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            overflowOpen = false
+                            appState.toggleTheme()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (autoRefresh) "关闭自动刷新" else "开启自动刷新") },
+                        leadingIcon = {
+                            SettingsGlyphIcon(
+                                glyph = if (autoRefresh) SettingsGlyph.CHECK else SettingsGlyph.REFRESH,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            overflowOpen = false
+                            appState.setAutoRefresh(!autoRefresh)
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    (listOf(3, 5, 10, 30, 60) + intervalSeconds).distinct().sorted().forEach { seconds ->
+                        DropdownMenuItem(
+                            text = { Text(if (seconds == intervalSeconds) "✓ 刷新间隔 ${seconds} 秒" else "刷新间隔 ${seconds} 秒") },
+                            onClick = {
+                                overflowOpen = false
+                                appState.setRefreshInterval(seconds)
+                            },
+                        )
+                    }
+                }
+            }
+            if (autoRefresh) {
+                Text(
+                    text = "${intervalSeconds}s",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IntervalMenu(current = intervalSeconds, onSelect = appState::setRefreshInterval)
-            OutlinedButton(onClick = { appState.toggleTheme() }) {
-                Text(if (darkTheme) "浅色主题" else "深色主题")
-            }
-            Button(onClick = { appState.refreshCurrent() }) {
-                Text("刷新")
-            }
-        }
-    }
-}
-
-/** 刷新间隔下拉菜单（3 / 5 / 10 / 30 / 60 秒，并保留当前自定义值）。 */
-@Composable
-private fun IntervalMenu(current: Int, onSelect: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val options = remember(current) {
-        (listOf(3, 5, 10, 30, 60) + current).distinct().sorted()
-    }
-    Box {
-        OutlinedButton(onClick = { expanded = true }) {
-            Text("间隔 ${current}s")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { seconds ->
-                DropdownMenuItem(
-                    text = { Text(if (seconds == current) "✓ ${seconds} 秒" else "$seconds 秒") },
-                    onClick = {
-                        expanded = false
-                        onSelect(seconds)
-                    },
-                )
-            }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -370,6 +698,23 @@ private fun NavGlyph(page: AppPage, color: Color) {
                         size = Size(cell, cell),
                         cornerRadius = CornerRadius(2.dp.toPx()),
                         style = stroke,
+                    )
+                }
+            }
+            AppPage.SERVER -> {
+                for (i in 0..1) {
+                    val top = h * (0.16f + i * 0.42f)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(w * 0.12f, top),
+                        size = Size(w * 0.76f, h * 0.28f),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                        style = stroke,
+                    )
+                    drawCircle(
+                        color = color,
+                        radius = w * 0.04f,
+                        center = Offset(w * 0.24f, top + h * 0.14f),
                     )
                 }
             }

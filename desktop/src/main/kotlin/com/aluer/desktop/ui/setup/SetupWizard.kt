@@ -1,6 +1,7 @@
 package com.aluer.desktop.ui.setup
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -61,6 +64,7 @@ import com.aluer.desktop.ui.LoadingState
 import com.aluer.desktop.ui.SectionCard
 import com.aluer.desktop.ui.SeverityBadge
 import com.aluer.desktop.ui.log.LogPalette
+import com.aluer.paths.AluerPaths
 import com.aluer.protocol.log.LogEntry
 import com.aluer.protocol.log.LogSources
 import kotlinx.coroutines.launch
@@ -120,14 +124,14 @@ fun SetupWizard(appState: AppState) {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.surface,
+                            MaterialTheme.colorScheme.surfaceContainerLowest,
                             MaterialTheme.colorScheme.surfaceContainerLow,
                         )
                     )
@@ -220,15 +224,15 @@ private fun WizardHeader(step: WizardStep) {
     val labels = listOf("入口", "选择版本", "下载", "同意 EULA", "初始化接管", "完成")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
+            Image(
+                painter = painterResource("logo.png"),
+                contentDescription = "Aluer",
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("A", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+            )
             Column {
                 Text("Aluer ServerGuard 配置向导", style = MaterialTheme.typography.titleLarge)
                 Text(
@@ -462,10 +466,11 @@ private fun VersionStep(
     val status = setupState.data
     val catalog = versionsState.data
     val defaultDir = status?.defaults?.serverDir?.takeIf { it.isNotBlank() }
-        ?: "${System.getProperty("user.home") ?: "."}/aluer-server"
+        ?: AluerPaths.instanceDir(AluerPaths.DEFAULT_INSTANCE_ID).toString()
     val versions = remember(catalog) {
         catalog?.versions.orEmpty().sortedWith(
-            compareByDescending<PaperVersionSummary> { it.recommended }.thenByDescending { it.version.compareTo("1.21.1") },
+            compareByDescending<PaperVersionSummary> { it.recommended }
+                .thenByDescending { versionSortKey(it.version) },
         )
     }
     var selectedVersion by remember(versions) {
@@ -490,7 +495,7 @@ private fun VersionStep(
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("选择 Paper 服务端版本", style = MaterialTheme.typography.titleMedium)
         Text(
-            "版本目录来自 PaperMC Fill v3 实时元数据；不满足 Java 最低要求的版本已禁用。推荐 1.21.1（当前 Agent 插件编译基线）。",
+            "版本目录来自 PaperMC Fill v3 实时元数据（支持 Paper 1.17+ 全部稳定版；可在服务器管理页选择预发布版与任意 build）。缺少兼容 Java 时将自动下载 Temurin 到 Aluer data/java。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -649,6 +654,11 @@ private fun VersionStep(
             }
         }
     }
+}
+
+private fun versionSortKey(version: String): String {
+    val parts = Regex("\\d+").findAll(version).map { it.value.padStart(4, '0') }.toList()
+    return parts.joinToString(".")
 }
 
 private fun installerLogs(entries: List<LogEntry>, includeMinecraft: Boolean = true): List<LogEntry> {

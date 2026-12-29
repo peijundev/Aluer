@@ -1,6 +1,9 @@
 package com.aluer.desktop.ui.pages
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +40,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aluer.desktop.config.DesktopSettings
+import com.aluer.desktop.data.ConfigFieldInfo
+import com.aluer.desktop.data.ConfigModels
+import com.aluer.desktop.data.ConfigSnapshot
 import com.aluer.desktop.config.SettingsStore
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.embedded.EmbeddedState
@@ -46,13 +54,18 @@ import com.aluer.desktop.ui.LoadingState
 import com.aluer.desktop.ui.SectionCard
 import com.aluer.desktop.ui.SeverityBadge
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 
 private data class ProbeUiState(val success: Boolean, val message: String)
 
 /**
  * 设置页：引擎连接、令牌、刷新、主题、连接测试，以及内嵌引擎子进程配置与启停。
  *
- * WHY：连接参数与内嵌引擎配置都需要落盘到 `~/.aluer/desktop-settings.json`；
+ * WHY：连接参数与内嵌引擎配置都需要落盘到 `<Aluer目录>/data/desktop-settings.json`；
  * 令牌输入使用密码遮罩且不回显、不写日志；内嵌模式启动后自动把引擎地址切换到子进程端口。
  */
 @Composable
@@ -64,7 +77,10 @@ fun SettingsPage(appState: AppState) {
     val onboarding by appState.onboarding.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { appState.refreshSetupStatus() }
+    LaunchedEffect(Unit) {
+        appState.refreshSetupStatus()
+        appState.loadEngineConfig()
+    }
 
     var engineUrl by remember { mutableStateOf(settings.engineUrl) }
     var token by remember { mutableStateOf(settings.token) }
@@ -102,16 +118,14 @@ fun SettingsPage(appState: AppState) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(text = "客户端设置", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "持久化位置：${SettingsStore.defaultSettingsPath()}（令牌仅写入 0600 权限文件，不写日志）",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "持久化位置：${SettingsStore.defaultSettingsPath()}（令牌仅写入 0600 权限文件，不写日志）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
             SeverityBadge(
                 text = if (settings.darkTheme) "深色主题" else "浅色主题",
                 severityKey = "info",
@@ -425,6 +439,8 @@ fun SettingsPage(appState: AppState) {
             )
         }
 
+        EngineConfigSection(appState)
+
         SectionCard(
             title = "关于连接状态",
             subtitle = "顶栏状态胶囊与 SSE 重连策略说明",
@@ -471,5 +487,337 @@ private fun EmbeddedStatusPanel(state: EmbeddedState) {
         )
         is EmbeddedState.Failed -> InlineErrorBanner(message = "启动失败：${state.message}")
         is EmbeddedState.Exited -> InlineErrorBanner(message = state.message)
+    }
+}
+
+@Composable
+private fun EngineConfigSection(appState: AppState) {
+    val snapshotState by appState.configSnapshot.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var selectedGroup by remember { mutableStateOf("engine") }
+    var drafts by remember { mutableStateOf<Map<String, JsonElement>>(emptyMap()) }
+    var textDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var secretDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var invalidFields by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var saveBusy by remember { mutableStateOf(false) }
+    var restartInfo by remember { mutableStateOf<List<String>>(emptyList()) }
+    var formMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val snapshot = snapshotState.data
+
+    LaunchedEffect(snapshot?.groups?.map { it.key }) {
+        val keys = snapshot?.groups?.map { it.key }.orEmpty()
+        if (selectedGroup !in keys && keys.isNotEmpty()) selectedGroup = keys.first()
+    }
+
+    SectionCard(
+        title = "引擎全量配置",
+        subtitle = "覆盖全部 serverguard.* / aluer.* 与引擎运行配置；保存到 ${snapshot?.configFile ?: "<Aluer目录>/data/config/aluer.yml"}，不再需要手工猜环境变量",
+        actions = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+                SeverityBadge(
+                    text = when {
+                        drafts.isEmpty() && secretDrafts.values.none { it.isNotBlank() } -> "无未保存修改"
+                        else -> "有未保存修改"
+                    },
+                    severityKey = if (drafts.isEmpty() && secretDrafts.values.none { it.isNotBlank() }) "unknown" else "warning",
+                )
+                OutlinedButton(onClick = {
+                    drafts = emptyMap(); textDrafts = emptyMap(); secretDrafts = emptyMap()
+                    invalidFields = emptySet(); restartInfo = emptyList(); formMessage = null
+                    appState.loadEngineConfig()
+                }) { Text("刷新") }
+            }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+            if (snapshotState.error != null && snapshot == null) {
+                InlineErrorBanner(message = "加载引擎配置失败：${snapshotState.error}", onRetry = { appState.loadEngineConfig() })
+            }
+            if (snapshot == null && snapshotState.loading) {
+                LoadingState(text = "正在加载引擎配置…")
+            } else if (snapshot != null) {
+                Text(
+                    text = "数据目录：${snapshot.dataDir} · 配置文件：${snapshot.configFile}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (restartInfo.isNotEmpty()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "以下配置已持久化，将在下次启动 Aluer 后生效：${restartInfo.joinToString(", ")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(AluerSpacing.sm),
+                        )
+                    }
+                }
+                if (formMessage != null) {
+                    Text(formMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("搜索配置项（路径 / 标签 / 说明）") },
+                        singleLine = true,
+                    )
+                    Button(
+                        enabled = !saveBusy && invalidFields.isEmpty() &&
+                            (drafts.isNotEmpty() || secretDrafts.values.any { it.isNotBlank() }),
+                        onClick = {
+                            if (invalidFields.isNotEmpty()) {
+                                formMessage = "存在 JSON 格式错误的配置项：${invalidFields.joinToString(", ")}"
+                                return@Button
+                            }
+                            val changes = LinkedHashMap<String, JsonElement>()
+                            changes.putAll(drafts)
+                            secretDrafts.forEach { (path, value) -> if (value.isNotBlank()) changes[path] = JsonPrimitive(value) }
+                            if (changes.isEmpty()) {
+                                formMessage = "没有需要保存的修改"
+                                return@Button
+                            }
+                            saveBusy = true
+                            formMessage = null
+                            scope.launch {
+                                val result = appState.saveEngineConfig(changes)
+                                if (result.isSuccess) {
+                                    drafts = emptyMap(); textDrafts = emptyMap(); secretDrafts = emptyMap()
+                                    invalidFields = emptySet()
+                                    restartInfo = result.getOrNull()?.restartRequired.orEmpty()
+                                } else {
+                                    formMessage = "保存失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
+                                }
+                                saveBusy = false
+                            }
+                        },
+                    ) { Text(if (saveBusy) "保存中…" else "保存引擎配置") }
+                    OutlinedButton(
+                        enabled = drafts.isNotEmpty() || secretDrafts.isNotEmpty(),
+                        onClick = {
+                            drafts = emptyMap(); textDrafts = emptyMap(); secretDrafts = emptyMap()
+                            invalidFields = emptySet(); formMessage = null
+                        },
+                    ) { Text("放弃更改") }
+                }
+
+                val allGroups = snapshot.groups
+                val search = query.trim()
+                val visibleGroups = if (search.isEmpty()) {
+                    allGroups.filter { it.key == selectedGroup }.ifEmpty { allGroups.take(1) }
+                } else {
+                    allGroups.map { group ->
+                        group.copy(
+                            fields = group.fields.filter { field ->
+                                field.path.contains(search, ignoreCase = true) ||
+                                    field.label.contains(search, ignoreCase = true) ||
+                                    field.description.contains(search, ignoreCase = true) ||
+                                    field.subgroup.contains(search, ignoreCase = true)
+                            },
+                        )
+                    }.filter { it.fields.isNotEmpty() }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.width(220.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        allGroups.forEach { group ->
+                            val selected = search.isEmpty() && group.key == selectedGroup
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    selectedGroup = group.key
+                                    query = ""
+                                    formMessage = null
+                                },
+                                shape = MaterialTheme.shapes.small,
+                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.secondary) else null,
+                            ) {
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                    Text(group.title, style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        "${group.fields.size} 项",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                    ) {
+                        val total = visibleGroups.sumOf { it.fields.size }
+                        Text(
+                            text = if (search.isEmpty()) "共 ${visibleGroups.firstOrNull()?.fields?.size ?: 0} 项配置" else "搜索到 $total 项配置",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        visibleGroups.forEach { group ->
+                            if (search.isNotEmpty()) {
+                                Text(group.title, style = MaterialTheme.typography.titleSmall)
+                            }
+                            if (group.description.isNotBlank() && search.isEmpty()) {
+                                Text(group.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            group.fields.forEach { field ->
+                                ConfigFieldEditor(
+                                    field = field,
+                                    draft = drafts[field.path],
+                                    textDraft = textDrafts[field.path],
+                                    secretDraft = secretDrafts[field.path],
+                                    invalid = field.path in invalidFields,
+                                    onDraftChange = { value ->
+                                        drafts = drafts + (field.path to value)
+                                        invalidFields = invalidFields - field.path
+                                        formMessage = null
+                                    },
+                                    onTextChange = { text ->
+                                        textDrafts = textDrafts + (field.path to text)
+                                        formMessage = null
+                                    },
+                                    onSecretChange = { text ->
+                                        secretDrafts = secretDrafts + (field.path to text)
+                                        formMessage = null
+                                    },
+                                    onInvalidChange = { isInvalid ->
+                                        invalidFields = if (isInvalid) invalidFields + field.path else invalidFields - field.path
+                                    },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfigFieldEditor(
+    field: ConfigFieldInfo,
+    draft: JsonElement?,
+    textDraft: String?,
+    secretDraft: String?,
+    invalid: Boolean,
+    onDraftChange: (JsonElement) -> Unit,
+    onTextChange: (String) -> Unit,
+    onSecretChange: (String) -> Unit,
+    onInvalidChange: (Boolean) -> Unit,
+) {
+    val effective = draft ?: field.value
+    val effectiveText = (effective as? JsonPrimitive)?.contentOrNull ?: ""
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(field.label, style = MaterialTheme.typography.bodyMedium)
+            if (field.restartRequired) SeverityBadge("需重启", "warning")
+            if (field.secret) SeverityBadge("密钥", "info")
+            if (field.subgroup.isNotBlank()) {
+                Text(
+                    field.subgroup,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (field.envAliases.isNotEmpty()) {
+                Text(
+                    "ENV: ${field.envAliases.joinToString(" / ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = field.path + if (field.description.isNotBlank()) " · ${field.description}" else "",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when {
+            field.secret -> OutlinedTextField(
+                value = secretDraft.orEmpty(),
+                onValueChange = onSecretChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (field.configured) "已配置（留空保持不变）" else "未配置") },
+                placeholder = { Text("输入新值以覆盖；留空不修改") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            field.type == "boolean" -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+            ) {
+                val current = (draft as? JsonPrimitive)?.booleanOrNull
+                    ?: (field.value as? JsonPrimitive)?.booleanOrNull
+                    ?: field.configured
+                Switch(checked = current, onCheckedChange = { onDraftChange(JsonPrimitive(it)) })
+                Text(if (current) "true" else "false", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+            }
+            field.options.isNotEmpty() -> {
+                val current = textDraft ?: effectiveText.ifBlank { field.options.first() }
+                OutlinedButton(onClick = {
+                    val index = field.options.indexOfFirst { it.equals(current, ignoreCase = true) }
+                    val next = field.options[(index + 1).mod(field.options.size)]
+                    onTextChange(next)
+                    onDraftChange(JsonPrimitive(next))
+                }) { Text("$current（点击切换）") }
+            }
+            field.type == "list" || field.type == "json" -> {
+                val shown = textDraft ?: effective?.toString().orEmpty()
+                OutlinedTextField(
+                    value = shown,
+                    onValueChange = { text ->
+                        onTextChange(text)
+                        try {
+                            onDraftChange(Json.parseToJsonElement(text))
+                            onInvalidChange(false)
+                        } catch (_: Exception) {
+                            onInvalidChange(true)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (field.type == "list") "列表（JSON 数组）" else "JSON 对象") },
+                    isError = invalid,
+                    supportingText = if (invalid) { { Text("JSON 格式无效") } } else null,
+                    minLines = 2,
+                    maxLines = 6,
+                )
+            }
+            else -> {
+                val shown = textDraft ?: effectiveText
+                OutlinedTextField(
+                    value = shown,
+                    onValueChange = { text ->
+                        onTextChange(text)
+                        onDraftChange(JsonPrimitive(text))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = field.type != "string" || shown.length < 80,
+                    label = { Text(field.type) },
+                )
+            }
+        }
     }
 }

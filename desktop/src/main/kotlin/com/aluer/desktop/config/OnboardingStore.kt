@@ -1,5 +1,6 @@
 package com.aluer.desktop.config
 
+import com.aluer.paths.AluerPaths
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.nio.charset.StandardCharsets
@@ -24,7 +25,7 @@ data class OnboardingState(
 }
 
 /**
- * 首次启动向导状态存储（~/.aluer/onboarding.json）。
+ * 首次启动向导状态存储（<Aluer目录>/data/onboarding.json）。
  *
  * 文件缺失/损坏视为尚未完成；完成标记在向导成功结束或选择连接已有引擎后写入。
  * 与桌面设置文件分离，避免“重置设置”误触发向导或相反。
@@ -97,8 +98,7 @@ class OnboardingStore(
         fun defaultPath(): Path {
             val override = System.getProperty("aluer.onboarding.path")?.trim()
             if (!override.isNullOrEmpty()) return Paths.get(override)
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: "."
-            return Paths.get(home, ".aluer", "onboarding.json")
+            return AluerPaths.onboardingFile()
         }
     }
 }

@@ -1,0 +1,8 @@
+# Aluer dev Profile：开发/IDE 调试修饰配置，与 desktop / cli / server 组合使用
+logging:
+  level:
+    com.aluer: DEBUG
+
+serverguard:
+  logging:
+    verbose: true

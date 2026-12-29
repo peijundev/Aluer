@@ -62,12 +62,12 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `save and load user profile under home aluer envs`(@TempDir home: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
         val profile = profile("dev-local")
 
         store.saveUserProfile(profile)
 
-        val expectedPath = home.resolve(".aluer/envs/dev-local.yaml")
+        val expectedPath = home.resolve("envs/dev-local.yaml")
         assertEquals(expectedPath, store.userProfilePath("dev-local"))
         assertTrue(Files.isRegularFile(expectedPath))
         assertEquals(profile, store.loadUserProfile("dev-local"))
@@ -77,7 +77,7 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `save and load project profile under aluer env yaml`(@TempDir home: Path, @TempDir project: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
         val profile = profile("project-profile")
 
         store.saveProjectProfile(profile, project)
@@ -92,7 +92,7 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `load prefers user profile then matching project profile`(@TempDir home: Path, @TempDir project: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
         val projectProfile = profile("shared-id").copy(name = "项目版本")
         store.saveProjectProfile(projectProfile, project)
 
@@ -109,7 +109,7 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `invalid profile ids are rejected to prevent path traversal`(@TempDir home: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
 
         listOf("../evil", "a/b", "/abs", "", "  ", "..", ".hidden", "a\\b").forEach { badId ->
             assertThrows(IllegalArgumentException::class.java, { store.userProfilePath(badId) }, "应拒绝 id：$badId")
@@ -124,7 +124,7 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `exportRedacted masks secrets and preserves references`(@TempDir home: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
         val profile = profile("export-test", secret = "tok-export-123")
 
         val yaml = store.exportRedacted(profile, secretValues = listOf("tok-export-123"))
@@ -149,7 +149,7 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `exportRedactedToFile writes redacted yaml without plaintext`(@TempDir home: Path, @TempDir out: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
         val profile = profile("export-file", secret = "tok-file-secret")
         val target = out.resolve("nested/redacted.yaml")
 
@@ -166,7 +166,7 @@ class EnvironmentProfileStoreTest {
 
     @Test
     fun `corrupted profile file surfaces explicit error`(@TempDir home: Path) {
-        val store = EnvironmentProfileStore(homeDir = home)
+        val store = EnvironmentProfileStore(dataDir = home)
         val file = store.userProfilePath("broken")
         Files.createDirectories(file.parent)
         Files.writeString(file, "- not\n- a\n- map\n")

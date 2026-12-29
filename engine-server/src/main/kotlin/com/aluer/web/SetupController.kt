@@ -124,13 +124,17 @@ class SetupController(
     // ─── Paper 版本与构建目录 ─────────────────────────────
 
     @GetMapping("/api/setup/paper/versions")
-    fun paperVersions(@RequestParam(required = false) javaPath: String?): PaperVersionsResponse {
+    fun paperVersions(
+        @RequestParam(required = false) javaPath: String?,
+        @RequestParam(defaultValue = "false") includePrereleases: Boolean,
+    ): PaperVersionsResponse {
         val runtimes = paperApiClient.localJavaRuntimes()
-        val catalog = paperApiClient.getCatalog()
+        val catalog = paperApiClient.getCatalog(includePrereleases)
         val selected = selectJava(runtimes, javaPath, catalog)
         val versions = catalog.versions.map { version ->
             val minJava = version.javaMinimum
-            val compatibleWithSelected = selected == null ||
+            val compatibleWithSelected = config.selfhost.isAutoProvisionJava ||
+                selected == null ||
                 minJava == null ||
                 selected.majorVersion >= minJava
             version.copy(compatibleWithSelectedJava = compatibleWithSelected)
@@ -141,18 +145,25 @@ class SetupController(
             selectedJava = selected,
             preferredVersion = paperApiClient.preferredVersion(),
             recommendedVersion = catalog.recommendedVersion,
+            includePrereleases = includePrereleases,
         )
     }
 
     @GetMapping("/api/setup/paper/versions/{version}/builds")
-    fun paperBuilds(@PathVariable version: String): PaperBuildsResponse {
+    fun paperBuilds(
+        @PathVariable version: String,
+        @RequestParam(defaultValue = "false") includePrereleases: Boolean,
+    ): PaperBuildsResponse {
         val info = paperApiClient.getVersionInfo(version)
-        val builds = paperApiClient.listBuilds(version)
+        val builds = paperApiClient.listBuilds(version, includePrereleases)
         return PaperBuildsResponse(
             version = version,
             javaMinimum = info.javaMinimum,
             supportStatus = info.supportStatus,
-            recommendedBuildId = builds.firstOrNull()?.id,
+            recommendedBuildId = builds.firstOrNull { !PaperApiClient.isPrereleaseChannel(it.channel) }?.id
+                ?: builds.firstOrNull()?.id,
+            recommendedJvmFlags = info.recommendedJvmFlags,
+            includePrereleases = includePrereleases,
             builds = builds,
         )
     }

@@ -38,7 +38,7 @@ data class StartOperationResult(
  */
 open class SelfHostedSetupService(
     private val config: ServerGuardConfig,
-    private val stateStore: SelfHostedStateStore,
+    private val stateStore: SelfHostedStateRepository,
     private val paperApiClient: PaperApiClient,
     private val downloadService: PaperDownloadService,
     private val eulaService: EulaService,
@@ -52,6 +52,10 @@ open class SelfHostedSetupService(
     private val secretRegistrar: (String) -> Unit = {},
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val agentWaitTimeoutSeconds: Long = 15L,
+    /** 默认安装目录提供器；由 Spring 装配注入，缺省按 Aluer 所在目录解析。 */
+    private val defaultServerDirProvider: () -> String = { DefaultAluerPaths.defaultServerDir() },
+    /** 自托管 Java 运行时管理器；为空时使用本地 Java 探测。 */
+    private val managedJavaManager: ManagedJavaRuntimeManager? = null,
 ) {
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<(SetupStatusDto) -> Unit>()
@@ -126,6 +130,29 @@ open class SelfHostedSetupService(
         )
     }
 
+    /** 更新实例可编辑参数（内存/端口/自动启动/JVM 参数），同步内存状态与持久化。 */
+    open fun updateInstanceParameters(
+        memoryMb: Int? = null,
+        serverPort: Int? = null,
+        rconPort: Int? = null,
+        autoStart: Boolean? = null,
+        jvmFlags: List<String>? = null,
+    ) {
+        synchronized(lock) {
+            val next = state.copy(
+                memoryMb = memoryMb ?: state.memoryMb,
+                serverPort = serverPort ?: state.serverPort,
+                rconPort = rconPort ?: state.rconPort,
+                autoStart = autoStart ?: state.autoStart,
+                jvmFlags = jvmFlags?.let { MinecraftServerProcessManager.validateJvmFlags(it) } ?: state.jvmFlags,
+                updatedAt = clock(),
+            )
+            state = next
+            stateStore.save(next)
+        }
+        emit()
+    }
+
     /** 当前内部状态（含密钥，仅供服务端内部/测试使用，不得直接返回给 API）。 */
     internal fun currentState(): SelfHostedState = state
 
@@ -158,8 +185,8 @@ open class SelfHostedSetupService(
     private fun defaultServerDir(): String {
         val configured = config.selfhost.serverDirDefault.trim()
         if (configured.isNotEmpty()) return configured
-        val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: "."
-        return Path.of(home, "aluer-server").toString()
+        // TODO(aluer-selfhost): 评估将自托管状态文件/下载缓存也迁移到 Aluer 数据目录（当前保持 ~/.aluer）。
+        return defaultServerDirProvider()
     }
 
     // ─── 下载阶段 ─────────────────────────────
@@ -171,7 +198,13 @@ open class SelfHostedSetupService(
      * @throws SetupValidationException 请求参数不合法
      * @throws SetupConflictException 已有任务运行或服务端正在运行
      */
-    open fun startDownload(request: DownloadRequestDto): StartOperationResult {
+    open fun startDownload(
+        request: DownloadRequestDto,
+        /** 版本切换等场景：保留已同意的 EULA 与 server.properties/世界目录，不重新要求 EULA。 */
+        preserveEula: Boolean = false,
+        /** 失败/取消时回滚到该状态（版本切换事务性回滚）；为 null 时保持原有失败行为。 */
+        rollbackOnFailure: SelfHostedState? = null,
+    ): StartOperationResult {
         requireEnabled()
         val version = request.version.trim()
         if (version.isEmpty()) {
@@ -249,8 +282,8 @@ open class SelfHostedSetupService(
                 rconPassword = rconPassword,
                 agentId = agentId,
                 agentToken = agentToken,
-                eulaAcceptedAt = null,
-                autoStart = true,
+                eulaAcceptedAt = if (preserveEula) current.eulaAcceptedAt else null,
+                autoStart = current.autoStart,
                 lastError = null,
                 createdAt = if (current.createdAt > 0) current.createdAt else now,
                 updatedAt = now,
@@ -269,7 +302,7 @@ open class SelfHostedSetupService(
                 rconPort = rconPort,
                 javaPath = requestedJava,
             )
-            activeFuture = executor.submit { runDownloadTask(jobId, taskRequest, cancel) }
+            activeFuture = executor.submit { runDownloadTask(jobId, taskRequest, cancel, rollbackOnFailure) }
             job
         }
         publishInstallerLog(logSink, LogLevels.INFO, "开始下载 Paper $version（任务 ${createdJob.id.take(8)}）", createdJob.id)
@@ -301,15 +334,20 @@ open class SelfHostedSetupService(
         return true
     }
 
-    private fun runDownloadTask(jobId: String, request: DownloadRequestDto, cancel: AtomicBoolean) {
+    private fun runDownloadTask(
+        jobId: String,
+        request: DownloadRequestDto,
+        cancel: AtomicBoolean,
+        rollbackOnFailure: SelfHostedState? = null,
+    ) {
         try {
             checkCancelled(cancel)
             val version = request.version
             val info = paperApiClient.getVersionInfo(version)
             val minJava = info.javaMinimum
-            val javaPath = resolveJavaPath(request.javaPath, minJava)
+            val javaPath = resolveJavaPath(request.javaPath, minJava, version, jobId, cancel)
             checkCancelled(cancel)
-            updateState { it.copy(javaPath = javaPath, updatedAt = clock()) }
+            updateState { it.copy(javaPath = javaPath, jvmFlags = info.recommendedJvmFlags, updatedAt = clock()) }
 
             val builds = paperApiClient.listBuilds(version)
             val build = if (request.buildId != null) {
@@ -418,9 +456,21 @@ open class SelfHostedSetupService(
                 runCatching { downloadService.cleanupPart(Path.of(snapshot.serverDir), snapshot.jarName) }
             }
             val message = readableMessage(e)
-            finishJob(jobId, SetupJobStatus.FAILED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
-            updateState { it.copy(phase = SetupPhases.FAILED, lastError = message, updatedAt = clock()) }
-            publishInstallerLog(logSink, LogLevels.ERROR, "下载失败: $message", jobId)
+            if (rollbackOnFailure != null) {
+                finishJob(
+                    jobId,
+                    SetupJobStatus.FAILED,
+                    message = "版本切换失败，已回滚到原版本: $message",
+                    error = message,
+                    phaseOverride = rollbackOnFailure.phase,
+                )
+                updateState { rollbackOnFailure.copy(lastError = message, updatedAt = clock()) }
+                publishInstallerLog(logSink, LogLevels.ERROR, "版本切换失败，已回滚到原版本: $message", jobId)
+            } else {
+                finishJob(jobId, SetupJobStatus.FAILED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
+                updateState { it.copy(phase = SetupPhases.FAILED, lastError = message, updatedAt = clock()) }
+                publishInstallerLog(logSink, LogLevels.ERROR, "下载失败: $message", jobId)
+            }
         } finally {
             synchronized(lock) {
                 taskRunning = false
@@ -623,7 +673,7 @@ open class SelfHostedSetupService(
             val javaPath = if (snapshot.javaPath.isNotBlank()) {
                 snapshot.javaPath
             } else {
-                val selected = resolveJavaPath(null, null, versionLabel = snapshot.paperVersion)
+                val selected = resolveJavaPath(null, null, versionLabel = snapshot.paperVersion, jobId = jobId, cancel = cancel)
                 updateState { it.copy(javaPath = selected, updatedAt = clock()) }
                 selected
             }
@@ -635,6 +685,7 @@ open class SelfHostedSetupService(
                 jarName = snapshot.jarName,
                 timeoutSeconds = startupTimeout,
                 jobId = jobId,
+                jvmFlags = snapshot.jvmFlags,
             )
             if (!startResult.started) {
                 throw SetupException(startResult.message, 500)
@@ -880,7 +931,13 @@ open class SelfHostedSetupService(
         emit()
     }
 
-    private fun resolveJavaPath(requested: String?, minJava: Int?, versionLabel: String = ""): String {
+    private fun resolveJavaPath(
+        requested: String?,
+        minJava: Int?,
+        versionLabel: String = "",
+        jobId: String? = null,
+        cancel: AtomicBoolean = AtomicBoolean(false),
+    ): String {
         if (!requested.isNullOrBlank()) {
             val trimmed = requested.trim()
             val path = runCatching { Path.of(trimmed) }.getOrNull()
@@ -899,12 +956,41 @@ open class SelfHostedSetupService(
             }
             return path.toAbsolutePath().normalize().toString()
         }
-        val runtimes = paperApiClient.localJavaRuntimes()
+        val localRuntimes = paperApiClient.localJavaRuntimes()
+        if (minJava == null) {
+            val firstManaged = managedJavaManager?.detectManagedRuntimes()?.firstOrNull()
+            if (firstManaged != null) return firstManaged.path
+            return localRuntimes.firstOrNull()?.path
+                ?: throw SetupException("未检测到本地 Java 运行时，请安装 Java 或通过 javaPath 指定", 400)
+        }
+        if (managedJavaManager != null && config.selfhost.isAutoProvisionJava) {
+            val progress: (Long, Long) -> Unit = { downloaded, total ->
+                if (jobId != null) {
+                    val percent = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+                    updateJob(jobId) {
+                        it.copy(
+                            message = "准备 Java 运行时（Temurin）$percent%",
+                            downloadedBytes = downloaded,
+                            bytesDownloaded = downloaded,
+                            totalBytes = if (total > 0) total else -1L,
+                            progressPercent = percent,
+                            progress = percent / 100.0,
+                        )
+                    }
+                }
+            }
+            val runtime = managedJavaManager.ensureRuntime(
+                requiredMajor = minJava,
+                localRuntimes = localRuntimes,
+                progress = progress,
+                log = { message -> publishInstallerLog(logSink, LogLevels.INFO, message, jobId) },
+                cancel = cancel,
+            )
+            return runtime.path
+        }
+        val runtimes = localRuntimes + (managedJavaManager?.detectManagedRuntimes() ?: emptyList())
         if (runtimes.isEmpty()) {
             throw SetupException("未检测到本地 Java 运行时，请安装 Java 或通过 javaPath 指定", 400)
-        }
-        if (minJava == null) {
-            return runtimes.first().path
         }
         val compatible = runtimes
             .filter { it.majorVersion >= minJava }

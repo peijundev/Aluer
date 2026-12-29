@@ -97,7 +97,8 @@ class SelfHostedStateStoreTest {
             System.setProperty(SelfHostedStateStore.STATE_PROPERTY, "/tmp/custom-selfhost-state.json")
             assertEquals(Path.of("/tmp/custom-selfhost-state.json"), SelfHostedStateStore.defaultPath())
             System.clearProperty(SelfHostedStateStore.STATE_PROPERTY)
-            assertTrue(SelfHostedStateStore.defaultPath().endsWith(Path.of(".aluer", "selfhost.json")))
+            assertTrue(SelfHostedStateStore.defaultPath().endsWith(Path.of("selfhost.json")))
+            assertTrue(SelfHostedStateStore.defaultPath().startsWith(com.aluer.paths.AluerPaths.dataDirPath()))
         } finally {
             if (previous == null) System.clearProperty(SelfHostedStateStore.STATE_PROPERTY)
             else System.setProperty(SelfHostedStateStore.STATE_PROPERTY, previous)

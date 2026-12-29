@@ -148,9 +148,11 @@ cd ..
 #   engine-server/build/libs/serverguard.jar
 #   agent-plugin/build/libs/serverguard-agent.jar
 
-# 启动 Aluer 本体（当前终端 Spring Boot/Shell CLI + GUI；无显示环境自动仅 CLI）
+# 启动 Aluer 本体（标准 Spring Boot 入口，按 Spring Profile 决定形态）
 java -jar dist/serverguard.jar
-# 或 ./aluer（自动构建并启动）；强制 CLI：java -jar dist/serverguard.jar --headless
+# 或 ./aluer（自动构建并启动）；显式 Profile：--spring.profiles.active=desktop|cli|server
+java -jar dist/serverguard.jar --spring.profiles.active=desktop
+java -jar dist/serverguard.jar --spring.profiles.active=server
 ```
 
 > 根目录旧 Maven 构建（`pom.xml`、`apache-maven-3.9.6/` 与 `mvn` 命令）已移除；Gradle Wrapper 与依赖仓库默认优先使用阿里云镜像（见 `gradle/wrapper/gradle-wrapper.properties` 与 `settings.gradle.kts`）。`frontend/` 旧前端目录已被 `web-console/` 取代，不再参与构建。
@@ -531,7 +533,7 @@ serverguard:
 
 `env-manager` 模块提供统一的环境载入能力，并由引擎与 Web/桌面客户端共享同一份 Profile 模型：
 
-- **Profile 存储**：用户级 `~/.aluer/envs/<id>.yaml`、项目级 `<projectDir>/.aluer/env.yaml`；支持 JSON/YAML 编辑，原子写与 0600 权限，导出自动脱敏。
+- **Profile 存储**：用户级 `<Aluer所在目录>/data/envs/<id>.yaml`（启动时自动从旧 `~/.aluer/envs` 迁移）、项目级 `<projectDir>/.aluer/env.yaml`；支持 JSON/YAML 编辑，原子写与 0600 权限，导出自动脱敏。
 - **环境变量**：`DotenvParser` 解析 `.env`（注释、引号、转义、`${VAR}` 展开），优先级为「进程环境 < Profile 指定 dotenv 文件（按顺序）< Profile 内联 vars」。
 - **密钥脱敏**：`SecretRedactor` 覆盖 camelCase/snake_case/kebab-case 敏感键与文本/JSON/YAML 中的令牌，Profile 与接口返回不回显明文密钥。
 - **工作区与 Minecraft 快照**：校验工作区目录与规则文件（`CLAUDE.md`、`AGENTS.md`），只读扫描 Minecraft 目录生成服务端 JAR、plugins、世界、日志、Agent JAR SHA-256 与 RCON 配置快照。
@@ -544,7 +546,7 @@ serverguard:
 ## Material 3 控制台与桌面客户端
 
 - **Web 控制台**（`web-console/`）：Vite 6 + React 19 + Material 3 设计语言，构建产物输出到 `engine-server/src/main/resources/static`，随引擎同源托管。开发模式使用 `npm run dev`，监听 `0.0.0.0:4173` 并将 `/api` 代理到 `http://localhost:8080`。页面包括总览（SSE 实时流）、Agents、ACP、Hooks、环境、模块、网络、审计、设置；支持配置引擎地址与 API 令牌、深色/浅色主题与刷新间隔。
-- **GUI（已合并入 Aluer 本体 JAR）**：Compose Multiplatform 1.13.0 + Material 3，页面包括总览、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置。运行 `java -jar dist/serverguard.jar` 或 `./aluer` 时，同一进程同时启动 Spring Boot 引擎、终端 Spring Shell（CLI）与 GUI 窗口；无显示环境（服务器/容器）自动仅启动 CLI，`--headless` 可强制 CLI。首次启动显示配置向导，可走 **自托管** 流程：选择 Paper 版本（Fill v3 实时目录）→ 下载并校验 SHA-256（黑色安装终端）→ 展示并确认 EULA → 自动初始化服务端、注入 Agent 插件、启动 Paper 并连接 RCON 接管。日志页展示引擎/Minecraft/安装器/ACP/桌面全量日志，支持筛选、搜索高亮、Verbose（DEBUG/TRACE）与 SSE 实时流。最终只发布两个产物：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）。详见 `docs/DESKTOP_CLIENT.md`、`docs/SELF_HOSTED_SETUP.md`、`docs/LOGGING.md`。
+- **GUI（已合并入 Aluer 本体 JAR）**：Compose Multiplatform 1.13.0 + Material 3，侧边栏与向导使用 `logo.png` 徽标；页面包括总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置。入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`，由 `AluerStartupProfiles` 映射 `desktop`/`cli`/`server`/`dev` Profile（旧 `--headless`/`--gui`/`--cli` 参数继续兼容）。所有本地数据收归 `<Aluer所在目录>/data`（配置/状态/日志/缓存/环境 Profile/托管 Java/npm 缓存/报告/插件）与 `<Aluer所在目录>/server/<实例ID>`（Paper 实例），启动时自动迁移旧 `~/.aluer` 与旧默认服务端目录。**服务器管理页**支持多实例 Paper 1.17+（Fill v3 全版本/预发布开关/任意 build，自动下载托管 Temurin Java 到 `data/java`）、启动/重启/停止、实时控制台、服务器身份广播与玩家原生控制（kick/ban/pardon/op/deop/whitelist/list 等）。**全量设置中心**可配置全部 `serverguard.*`/`aluer.*` 配置并持久化到 `data/config/aluer.yml`（密钥脱敏、需重启项提示）。**ACP 一键连接**检测本机 Claude Code / Codex，缺失适配器时用 `npx -y @zed-industries/claude-code-acp` / `@zed-industries/codex-acp` 自动启动（缓存于 `data/npm-cache`）。旧单实例 `/api/setup/*` 接口保持兼容。详见 `docs/DESKTOP_CLIENT.md`、`docs/SELF_HOSTED_SETUP.md`、`docs/SERVER_MANAGEMENT.md`、`docs/CONFIGURATION.md`、`docs/LOGGING.md`。
 - **旧前端与静态资源**：`frontend/` 与旧 Nebula Console 静态资源已被 `web-console/` 取代，不参与当前构建；Vite 构建会清空 `engine-server/src/main/resources/static` 避免旧产物残留。
 
 ---
@@ -883,9 +885,10 @@ cd web-console && npm ci && npm run build && cd ..
 # 产物：engine-server/build/libs/serverguard.jar
 #       agent-plugin/build/libs/serverguard-agent.jar
 
-# 启动 Aluer 本体（GUI + CLI 合一）；无显示环境自动 CLI
+# 启动 Aluer 本体（GUI + CLI 合一）；无 X11/Wayland 显示环境自动 CLI 并负责首次初始化
 java -jar dist/serverguard.jar
 java -jar dist/serverguard.jar --headless
+GUI=0 java -jar dist/serverguard.jar   # 强制禁用 GUI，由 CLI 初始化向导负责首次安装
 
 # 清理全部构建产物
 ./gradlew clean --console=plain
@@ -1195,7 +1198,7 @@ External 模式适合不想安装插件的临时评测或已有其他反作弊�
 1. 在 Web 控制台“环境”页或 `POST /api/acp/profiles` 创建 Environment Profile，在 `acpAgents` 中配置 `claude-code-acp`、`codex-acp` 或自定义命令及权限模式（`READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS`）；
 2. 在“ACP”页或 `POST /api/acp/profiles/{profileId}/agents/{agentId}/start` 启动 Agent，必要时用 `POST /api/acp/agents/{agentId}/prompt` 验证；
 3. 在“Hooks”页或 `POST /api/hooks` 创建 Hook（选择触发点、绑定 Agent、配置提示模板与策略），用 `POST /api/hooks/{id}/test` 测试，`GET /api/hooks/history` 查看运行记录；
-4. GUI 与 CLI 合并在 `serverguard.jar` 中：`java -jar dist/serverguard.jar`（或 `./aluer`）同时启动 Spring 终端与 GUI；无显示环境自动 CLI，`--headless` 强制 CLI。设置保存于 `~/.aluer/desktop-settings.json`。
+4. GUI 与 CLI 合并在 `serverguard.jar` 中：`java -jar dist/serverguard.jar`（或 `./aluer`）由 Spring Profile 决定形态（`desktop`/`cli`/`server`，可用 `--spring.profiles.active=...` 指定）；`desktop` 同时启动 Spring Shell 终端与 GUI。数据与配置位于 `<Aluer所在目录>/data` 与 `server/`，客户端设置保存于 `data/desktop-settings.json`。
 </details>
 
 <details>

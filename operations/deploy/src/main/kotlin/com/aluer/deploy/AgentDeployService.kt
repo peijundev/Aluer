@@ -83,7 +83,8 @@ class AgentDeployService(
             if (result.isSuccess) {
                 logger.info("Agent 插件已补注入到服务端: {}（重启服务端后生效）", result.targetPath)
             } else {
-                logger.warn("Agent 插件补注入失败: {}", result.message)
+                // 启动阶段 autoDeploy 已提示；周期重试失败降为 DEBUG，避免服务端未就绪时刷屏
+                logger.debug("Agent 插件补注入未执行: {}", result.message)
             }
         } catch (e: Exception) {
             // 周期任务不能因单次异常而终止整个调度

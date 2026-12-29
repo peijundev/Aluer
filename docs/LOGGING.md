@@ -81,7 +81,7 @@
 ### GET / PUT /api/logs/settings
 
 - `GET` 返回 `{verbose, level, rootLevel, comAulerLevel}`；
-- `PUT` 请求体 `{"verbose": true|false}`，运行时切换 Verbose 并持久化到 `~/.aluer/logging.json`；`verbose=true` 时 root 与 `com.aluer` 提升为 `DEBUG`，`com.aluer.selfhost` 提升为 `TRACE`；关闭时恢复 `INFO`。
+- `PUT` 请求体 `{"verbose": true|false}`，运行时切换 Verbose 并持久化到 `<Aluer目录>/data/logging.json`（也可在设置中心“引擎全量配置”中切换）；`verbose=true` 时 root 与 `com.aluer` 提升为 `DEBUG`，`com.aluer.selfhost` 提升为 `TRACE`；关闭时恢复 `INFO`。
 
 ## 5. Verbose / Debug 输出
 

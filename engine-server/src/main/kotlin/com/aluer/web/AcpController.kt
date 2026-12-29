@@ -3,6 +3,7 @@ package com.aluer.web
 import com.aluer.env.SecretRedactor
 import com.aluer.protocol.env.EnvironmentProfile
 import com.aluer.server.acp.AcpEngineService
+import com.aluer.server.acp.AcpIntegrationService
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -23,7 +24,8 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @RequestMapping("/api/acp")
 class AcpController(
-    private val acpEngineService: AcpEngineService
+    private val acpEngineService: AcpEngineService,
+    private val acpIntegrationService: AcpIntegrationService = AcpIntegrationService(acpEngineService),
 ) {
     private val redactor = SecretRedactor()
 
@@ -32,6 +34,43 @@ class AcpController(
         val prompt: String = "",
         val timeoutSeconds: Long = 45
     )
+
+    /** 一键连接请求体。 */
+    data class QuickConnectRequest(
+        val kind: String = "",
+        val permissionMode: String? = null,
+        val workspaceDir: String? = null,
+        val profileId: String? = null,
+        val agentId: String? = null,
+    )
+
+    @GetMapping("/integrations")
+    fun integrations(): Map<String, Any?> = linkedMapOf(
+        "items" to acpIntegrationService.listIntegrations(),
+    )
+
+    @PostMapping("/quick-connect")
+    fun quickConnect(@RequestBody request: QuickConnectRequest): ResponseEntity<Map<String, Any?>> {
+        if (request.kind.isBlank()) {
+            return failure(HttpStatus.BAD_REQUEST, "kind 不能为空（支持 CLAUDE_CODE / CODEX）")
+        }
+        return try {
+            val result = acpIntegrationService.quickConnect(
+                kind = request.kind,
+                permissionMode = request.permissionMode,
+                workspaceDir = request.workspaceDir,
+                profileId = request.profileId,
+                agentId = request.agentId,
+            )
+            ResponseEntity.ok(result)
+        } catch (e: IllegalArgumentException) {
+            failure(HttpStatus.BAD_REQUEST, e.message ?: "一键连接参数不合法")
+        } catch (e: IllegalStateException) {
+            failure(HttpStatus.BAD_GATEWAY, e.message ?: "ACP Agent 启动失败")
+        } catch (e: Exception) {
+            failure(HttpStatus.BAD_GATEWAY, "一键连接失败: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
 
     @GetMapping("/profiles")
     fun listProfiles(): Map<String, Any?> {

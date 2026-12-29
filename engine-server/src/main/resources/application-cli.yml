@@ -1,0 +1,9 @@
+# Aluer cli Profile：纯终端 CLI（标准 Spring Shell 交互提示符，不启动 GUI）
+aluer:
+  desktop:
+    enabled: false
+
+spring:
+  shell:
+    interactive:
+      enabled: true

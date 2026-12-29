@@ -198,15 +198,17 @@ java -jar engine-server/build/libs/serverguard.jar
 Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产物仅两个：`dist/serverguard.jar`（Aluer 本体）与 `dist/serverguard-agent.jar`（Agent 插件）。
 
 - 在终端运行 `./aluer`，或先执行 `./gradlew dist` 后运行 `java -jar dist/serverguard.jar`：
-  - 同一进程在后台启动 Spring Boot 引擎并输出日志与 **Spring Shell 交互提示符**，主线程打开 Compose GUI 并连接同进程引擎（自动传递实际端口与 API 令牌）；
-  - 有图形显示环境时终端 CLI 与 GUI 同时存在；无显示环境（SSH/systemd/容器）自动只启动 CLI；`--headless` / `--no-gui` / `--cli` 强制仅 CLI，`--gui` 强制尝试 GUI；
+  - 入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`，按 Spring Profile 决定形态：`desktop`（Compose GUI + Spring Shell 终端）、`cli`（仅交互式 Spring Shell）、`server`（无头 Web 服务，默认关闭交互式 Shell）；可用 `--spring.profiles.active=...` 显式指定，`dev` 可与三者组合；
+  - `desktop` Profile 下，容器内高优先级 `ApplicationRunner` 在独立线程打开 Compose GUI 并自动连接同进程引擎（实际端口与 API 令牌），主线程进入标准 Spring Shell 提示符；监控与自托管恢复在 Shell 之前完成；
+  - 有图形显示环境时默认 `desktop`；无 X11/Wayland 显示环境（`DISPLAY` 与 `WAYLAND_DISPLAY` 均为空）或设置环境变量 `GUI=0`（也支持 `GUI=false` / `ALUER_GUI=0`）时禁用 GUI，由 CLI 负责首次初始化：无显示且有 TTY 时选 `cli`，无 TTY 时选 `server`；`GUI=0` 明确强制 `cli`；旧的 `--headless` / `--no-gui` / `--cli` / `--gui` 参数仍兼容并映射到对应 Profile（显式 `--spring.profiles.active` 仍最高优先）；
+  - `cli` Profile 首次启动（onboarding 未完成且实例未初始化）时，在 Spring Shell 之前自动运行终端初始化向导（与 GUI 向导等价：启用自托管 → 选择 Paper 1.17+ 版本/build → 下载进度 → 展示 EULA 并要求输入 `agree`/`decline` → 自动初始化/注入 Agent/启动/RCON 接管 → 写入 `data/onboarding.json`）。非交互终端会跳过并提示改用 `wizard` 或 `selfhost install --version <版本> --accept-eula`；`ALUER_CLI_WIZARD=always|never` 可覆盖自动策略；
   - 关闭 GUI 窗口后关闭 Spring 上下文（含受管 Paper 服务端）并退出；
-- **首次启动配置向导**：欢迎页提供“自托管”和“连接已有引擎”入口。自托管流程：
-  1. 选择 Paper 服务端版本（Fill v3 实时目录，推荐 1.21.1，按 Java 最低版本自动禁用不兼容版本）；
+- **首次启动配置向导**：欢迎页提供“自托管”和“连接已有引擎”入口。所有 Aluer 数据位于 `<Aluer所在目录>/data`（配置/状态/日志/缓存/环境 Profile/托管 Java/npm 缓存/报告），Paper 实例位于 `<Aluer所在目录>/server/<实例ID>`（默认实例 `default`）；旧 `~/.aluer` 会自动迁移。自托管流程：
+  1. 选择 Paper 1.17+ 服务端版本（Fill v3 实时目录，支持预发布开关与任意 build；缺少兼容 Java 时自动下载 Temurin 到 `data/java`；推荐由配置或最新兼容稳定版决定）；
   2. 下载 Paper 并校验 SHA-256（GUI 内黑色安装终端小窗实时显示全量日志与进度）；
   3. 展示官方 EULA 正文，用户勾选同意后写入 `eula.txt`；选择“退出”不写 `eula.txt`、不初始化并关闭应用；
   4. 自动初始化服务端：写入 `server.properties`（开启 RCON、端口与随机强密码）→ 注入 `serverguard-agent.jar` 与插件配置 → 启动 Paper → 等待 `Done` → RCON 认证并执行 `list` 接管 → 等待 Agent 上线；
-  5. 完成后标记写入 `~/.aluer/onboarding.json`，后续启动自动恢复并拉起受管服务端（`autoStart`）。
+  5. 完成后标记写入 `<Aluer目录>/data/onboarding.json`，后续启动自动恢复并拉起全部 `autoStart` 实例；在“服务器”页可管理多个实例、启动/重启/停止、实时控制台、广播与玩家原生控制，并切换 Paper 版本。
 - **日志页**：导航栏“日志”实时展示引擎、Minecraft 服务端、安装器、ACP 与桌面日志；支持级别/来源筛选、搜索高亮、暂停/恢复、复制、Verbose（DEBUG/TRACE）开关；详见 `docs/LOGGING.md`。
 
 ```bash
@@ -216,13 +218,19 @@ Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产
 # 仅构建两个发布产物
 ./gradlew dist
 
-# 直接启动 Aluer 本体
+# 直接启动 Aluer 本体（自动选择 Profile）
 java -jar dist/serverguard.jar
-# 服务器 / 容器 / systemd 无显示环境（显式仅 CLI）
+# 显式指定 Spring Profile
+java -jar dist/serverguard.jar --spring.profiles.active=desktop
+java -jar dist/serverguard.jar --spring.profiles.active=cli
+java -jar dist/serverguard.jar --spring.profiles.active=server
+# 兼容旧开关
 java -jar dist/serverguard.jar --headless
+# 强制禁用 GUI（即使存在桌面环境），由 CLI 负责初始化
+GUI=0 java -jar dist/serverguard.jar
 ```
 
-设置持久化到 `~/.aluer/desktop-settings.json`，首次向导标记保存到 `~/.aluer/onboarding.json`，自托管状态保存到 `~/.aluer/selfhost.json`（均为 0600 权限并原子写入；令牌/密码不写日志）。自托管详细说明见 `docs/SELF_HOSTED_SETUP.md`，GUI 详见 `docs/DESKTOP_CLIENT.md`。
+设置持久化到 `<Aluer目录>/data/desktop-settings.json`，向导标记 `data/onboarding.json`，多实例状态 `data/state/instances.json`，全量配置 `data/config/aluer.yml`（均为 0600 权限并原子写入；令牌/密码不写日志）。设置页提供全量引擎配置编辑（不再需要猜环境变量）；ACP 页提供 Claude Code/Codex 一键连接（缺失适配器时通过 npx 启动并缓存于 `data/npm-cache`）。详见 `docs/SELF_HOSTED_SETUP.md`、`docs/SERVER_MANAGEMENT.md`、`docs/CONFIGURATION.md`、`docs/DESKTOP_CLIENT.md`。
 
 ---
 
@@ -232,10 +240,10 @@ java -jar dist/serverguard.jar --headless
 
 - **ServerGuard 引擎配置**：`engine-server/src/main/resources/application.yml`（打包进 JAR 的 classpath；可在 JAR 同目录放置 `application.yml` 覆盖，或通过环境变量/启动参数覆盖）
 - **Agent 插件配置**：`plugins/AluerServerGuard/config.yml`（首次加载由插件内默认配置复制）
-- **Environment Profile**：用户级 `~/.aluer/envs/<id>.yaml` 与项目级 `<projectDir>/.aluer/env.yaml`（详见 `docs/ENV.md`）
-- **桌面端设置**：`~/.aluer/desktop-settings.json`
-- **首次向导标记**：`~/.aluer/onboarding.json`
-- **自托管服务端状态**：`~/.aluer/selfhost.json`（0600，含 RCON 密码与 Agent 令牌，不对外回显）
+- **Environment Profile**：用户级 `<Aluer目录>/data/envs/<id>.yaml` 与项目级 `<projectDir>/.aluer/env.yaml`（详见 `docs/ENV.md`）
+- **桌面端设置**：`<Aluer目录>/data/desktop-settings.json`
+- **首次向导标记**：`<Aluer目录>/data/onboarding.json`
+- **多实例/自托管状态**：`<Aluer目录>/data/state/instances.json`（0600，含 RCON 密码与 Agent 令牌，不对外回显）
 - **环境变量**：通过 `${ENV_VAR:default}` 语法覆盖或 Spring Boot relaxed binding 覆盖
 
 ### 配置节导航
@@ -407,6 +415,44 @@ ServerGuard 引擎启动后提供交互式命令行（Spring Shell，默认启�
 | `backup` | 备份管理 |
 | `help` | 显示全部可用命令 |
 
+#### 无 GUI / CLI 初始化与服务器管理（与桌面端向导、服务器页等价）
+
+| 命令 | 说明 |
+|------|------|
+| `wizard` | 运行终端初始化向导（Paper 版本/build 选择、下载进度、EULA 展示与交互同意、初始化、启动、RCON 接管；成功后写入 `onboarding.json`） |
+| `selfhost versions [--prerelease]` | 列出 Paper 1.17+ 可用版本（推荐/预发布/Java 最低版本） |
+| `selfhost builds <version> [--prerelease]` | 列出指定版本构建与 Fill v3 推荐 JVM 参数 |
+| `selfhost install --version <v> [--build-id <id>] [--memory-mb <MB>] [--server-port <port>] [--rcon-port <port>] [--server-dir <dir>] [--java-path <path>] [--accept-eula]` | 非交互安装默认实例；`--accept-eula` 表示明确同意 EULA 并继续初始化，否则停在 `EULA_PENDING` |
+| `selfhost eula` / `selfhost agree` / `selfhost decline` / `selfhost init` / `selfhost cancel` | 查看 EULA 全文、同意/拒绝、重试初始化、取消下载 |
+| `selfhost java-list` / `selfhost java-ensure <major>` / `selfhost java-delete <path>` | 查看本地与 Aluer 托管 Java、下载 Temurin 到 `data/java`、删除托管运行时 |
+| `server list` / `server create <id> [--name ...] [--memory-mb ...] [--server-port ...] [--rcon-port ...] [--paper-version ...]` | 列出 / 创建实例 |
+| `server edit <id> [--name ...] [--memory-mb ...] [--server-port ...] [--rcon-port ...] [--auto-start true/false] [--jvm-flags ...]` / `server delete <id> [--delete-files]` / `server default <id>` | 修改 / 删除实例 / 设为默认实例 |
+| `server start\|stop\|restart <id>` | 启动 / 停止 / 重启实例并重新接管 RCON |
+| `server download <id> --version <v> [--build-id ...]` / `server version <id> --version <v>` / `server cancel <id>` | 首次下载 / 切换版本（保留世界与配置，失败回滚）/ 取消下载 |
+| `server eula <id> agree\|decline` / `server init <id>` | 同意或拒绝实例 EULA / 初始化实例 |
+| `server console <id> <command>` / `server history <id> [--limit N]` | 执行服务端控制台命令 / 查看实例控制台日志历史 |
+| `server broadcast <id> <message>` | 以服务器身份向全体玩家广播（`say`） |
+| `server players <id>` | 解析 `list` 显示在线玩家 |
+| `server action <id> <player> <action> [reason] [value]` | 原生玩家操作：`kick` / `ban` / `ban-ip` / `pardon` / `pardon-ip` / `op` / `deop` / `whitelist-add` / `whitelist-remove` / `kill` / `gamemode` / `teleport` |
+| `server config <id>` / `server config-set <id> <key> <value> [--restart]` | 查看/修改 `server.properties`（MOTD 简介、`online-mode` 正版验证、难度、白名单、最大玩家数、视距、资源包等；`--restart` 保存后自动重启生效） |
+| `server icon <id> <pngPath> [--restart]` / `server icon-delete <id> [--restart]` | 上传/删除服务器图标 `server-icon.png`（必须为 64×64 PNG，≤ 512 KB） |
+| `server whitelist <id> on\|off\|list` | 白名单开关与查看 |
+| `server ban\|kick <id> <player> [reason]` | 常用玩家操作的快捷命令 |
+
+#### ACP、配置中心、日志、Agents 与 Hooks（与管理页面等价）
+
+| 命令 | 说明 |
+|------|------|
+| `acp integrations` | 检测本机 Claude Code / Codex CLI 与 ACP 适配器、npx 可用性与一键连接方式 |
+| `acp connect <CLAUDE_CODE\|CODEX> [--permission-mode ...] [--workspace-dir ...] [--profile-id ...] [--agent-id ...]` | 一键连接并启动系统 ACP Agent（缺失适配器时经 npx 自动拉取，缓存位于 `data/npm-cache`） |
+| `acp profiles` / `acp profile <id>` / `acp profile-save <json>` / `acp profile-delete <id>` | 查看（密钥脱敏）/保存/删除 Environment Profile |
+| `acp agents` / `acp agent-start <profileId> <agentId>` / `acp agent-stop <agentId>` / `acp prompt <agentId> <text> [--timeout-seconds N]` | 查看、启停 ACP Agent 并发送 Prompt |
+| `config list [--group <key>] [--search <关键字>]` / `config get <path>` / `config set <path> <value>` / `config apply <json>` | 全量配置中心：列出/查看/修改配置并持久化到 `data/config/aluer.yml`，返回实时生效与需重启项（密钥不回显） |
+| `log history [--limit N] [--level DEBUG|INFO|WARN|ERROR] [--source ...] [--instance <id>] [--query ...]` / `log verbose [on|off]` | 查询历史日志（可按实例/级别/来源/关键字过滤）与切换 Debug/Verbose 全量日志（实时日志直接输出在终端） |
+| `agent list` / `agent show <id>` / `agent events <id> [--limit N]` / `agent command <id> <COMMAND> [--target ...] [--reason ...] [--params-json ...]` | 查看 Minecraft 插件 Agent 与下发受控命令 |
+| `hook list` / `hook history [--limit N]` / `hook test <id>` / `hook delete <id>` | 查看 ACP Hook 定义与运行历史、测试触发、删除 |
+| `api <GET\|POST\|PUT\|DELETE\|PATCH> </api/路径> [JSON]` | 通用本地 API 调用（自动附带本机端口与 API 令牌），用于调用总览/护盾/快速动作/网络隔离/模块/审计等全部管理界面接口 |
+
 #### 系统自检
 
 | 命令 | 说明 |
@@ -461,7 +507,7 @@ npm run dev   # 0.0.0.0:4173，/api 代理到 http://localhost:8080
 2. **Agents** — 查看 Minecraft Agent 与 ACP Agent 统一列表、连接状态、详情与事件轨迹；向 Minecraft Agent 下发白名单命令（`POST /api/agents/{id}/command`）
 3. **ACP** — 查看脱敏后的 Environment Profile、运行中的 ACP Agent 状态，启停 Agent 并发送一次性 prompt（`POST /api/acp/agents/{agentId}/prompt`）
 4. **Hooks** — Hook 定义增删改查、绑定 ACP Agent、测试触发（`POST /api/hooks/{id}/test`）与运行历史（`GET /api/hooks/history`）
-5. **环境** — 查看与编辑 Environment Profile（JSON），保存至 `~/.aluer/envs`
+5. **环境** — 查看与编辑 Environment Profile（JSON），保存至 `<Aluer目录>/data/envs`
 6. **模块** — 查看引擎已注册的安全与运维模块及其实时信号（`GET /api/console/modules`）
 7. **网络** — IP 风险查询、攻击者与事件列表、隔离/解除隔离（`/api/security/network/*`）
 8. **审计** — 聚合安全审计事件、网络事件、护盾切换与活动告警（`GET /api/console/audit`）
@@ -469,11 +515,13 @@ npm run dev   # 0.0.0.0:4173，/api 代理到 http://localhost:8080
 
 ### Aluer GUI（合并于 `serverguard.jar`）
 
-GUI 使用 Compose Multiplatform + Material 3，页面包括：总览、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
+GUI 使用 Compose Multiplatform + Material 3，界面参考 **Android 系统设置** 重新设计为平板双栏布局：左侧为设置首页式导航（`logo.png` 与“设置 / Aluer ServerGuard”标题、引擎连接状态卡、圆角搜索框、按“设备与运行 / 安全与网络 / 系统”分组的图标列表与选中 pill），右侧为大标题详情区（页面标题与说明、连接状态胶囊、刷新与溢出菜单：深浅主题 / 自动刷新 / 刷新间隔），内容采用 24dp 圆角分组卡片与设置行；页面包括：总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
 
-- `java -jar dist/serverguard.jar` / `./aluer`：有显示环境同时启动终端 CLI 与 GUI；无显示环境或 `--headless` 仅 CLI；
+- `java -jar dist/serverguard.jar` / `./aluer`：标准 Spring Boot 入口按 Profile 运行——有显示环境默认 `desktop`（终端 Spring Shell + GUI）；无显示环境有 TTY 默认 `cli`、否则 `server`。也可用 `--spring.profiles.active=desktop|cli|server` 显式指定（`dev` 可组合，如 `dev,desktop`）；旧 `--headless`/`--gui`/`--cli` 开关继续兼容；
+- 所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`；支持多实例 Paper 1.17+、自动托管 Java、服务器启停/重启/控制台/广播/玩家原生控制、全量设置中心与 ACP 一键连接；
 - 首次启动配置向导（自托管 / 连接已有引擎）与全量日志页（来源/级别筛选、高亮、Verbose）；详见 `docs/SELF_HOSTED_SETUP.md` 与 `docs/LOGGING.md`；
-- 设置保存于 `~/.aluer/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、自托管状态查看与“重新运行配置向导”；
+- 左侧“搜索设置”框可按页面名、摘要与关键词（如 `motd`、`claude`、`verbose`、`令牌`）过滤导航项；右上角溢出菜单可切换深浅主题、自动刷新与刷新间隔；
+- 设置保存于 `<Aluer目录>/data/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、自托管状态查看、全量引擎配置与“重新运行配置向导”；
 - 最终产物只有两个：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）。
 
 ### SSH 网关
@@ -764,7 +812,7 @@ serverguard:
 ### Q7: 日志文件在哪里？
 
 **A**:
-- ServerGuard 引擎日志：`${SERVERGUARD_LOG_DIR:-~/.aluer/logs}/serverguard.log`（滚动保留 30 天；日志页实时查看全部来源并支持 Verbose）
+- ServerGuard 引擎日志：`${SERVERGUARD_LOG_DIR:-<Aluer目录>/data/logs}/serverguard.log`（滚动保留 30 天；日志页实时查看全部来源并支持 Verbose）
 - Minecraft 服务器日志：`/opt/minecraft/logs/latest.log`
 - Agent 启动日志：Minecraft 服务端控制台与日志（`plugins/AluerServerGuard/` 配置目录）
 - 告警报告：`./reports/`（可在 `serverguard.report.dir` 配置）

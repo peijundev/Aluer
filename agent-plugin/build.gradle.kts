@@ -19,12 +19,19 @@ java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(21))
     }
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    // agent 侧模块需兼容 Paper 1.17+ 的 Java 17 运行时
+    options.release.set(17)
 }
 
 kotlin {
     jvmToolchain(21)
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_21)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -38,7 +45,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     // 以下依赖由 Minecraft 服务端运行时提供，仅编译期需要
-    compileOnly(libs.paper.api)
+    compileOnly(libs.paper.api.legacy)
     compileOnly(libs.jetbrains.annotations)
     compileOnly(libs.slf4j.api)
 

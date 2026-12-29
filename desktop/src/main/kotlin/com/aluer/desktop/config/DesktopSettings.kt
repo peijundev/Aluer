@@ -1,6 +1,7 @@
 package com.aluer.desktop.config
 
 import com.aluer.desktop.cli.LaunchArgs
+import com.aluer.paths.AluerPaths
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.net.URI
@@ -16,7 +17,7 @@ import java.nio.file.attribute.PosixFilePermission
  * 桌面客户端持久化设置。
  *
  * WHY：用户每次打开窗口都不应重新输入引擎地址、令牌和内嵌 JAR 路径；
- * 设置统一写入 `~/.aluer/desktop-settings.json`，与引擎的 Environment Profile 分离，
+ * 设置统一写入 `<Aluer目录>/data/desktop-settings.json`，与引擎的 Environment Profile 分离，
  * 因为桌面端连接信息属于“这台机器上的客户端”，而不是可分享的服务器环境档案。
  *
  * 安全约定：token 只持久化到用户目录文件并设置 0600 权限，且 [toString] 主动脱敏，
@@ -142,7 +143,7 @@ data class DesktopSettings(
 }
 
 /**
- * `~/.aluer/desktop-settings.json` 读写器。
+ * `<Aluer目录>/data/desktop-settings.json` 读写器。
  *
  * WHY：集中处理目录创建、原子替换与权限收紧，避免设置写到一半进程退出后留下损坏 JSON；
  * 读取失败时回退默认设置而不是阻止客户端启动，保证用户仍能进入设置页修复连接。
@@ -226,13 +227,12 @@ class SettingsStore(
          * 默认设置路径。
          *
          * 允许通过系统属性 `aluer.desktop.settings` 覆盖路径（自动化测试/便携部署使用），
-         * 否则落到 `~/.aluer/desktop-settings.json`。
+         * 否则落到 Aluer 数据目录 `<Aluer目录>/data/desktop-settings.json`。
          */
         fun defaultSettingsPath(): Path {
             val override = System.getProperty("aluer.desktop.settings")?.trim()
             if (!override.isNullOrEmpty()) return Paths.get(override)
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: "."
-            return Paths.get(home, ".aluer", "desktop-settings.json")
+            return AluerPaths.desktopSettingsFile()
         }
     }
 }

@@ -47,6 +47,8 @@ data class JavaRuntimeDto(
     val version: String = "",
     val majorVersion: Int = 0,
     val vendor: String = "",
+    /** 是否由 Aluer 下载并托管在数据目录 java/ 下。 */
+    val managed: Boolean = false,
 )
 
 /** Paper 版本目录条目。 */
@@ -62,6 +64,10 @@ data class PaperVersionDto(
     val compatible: Boolean = true,
     val compatibleWithSelectedJava: Boolean = true,
     val recommended: Boolean = false,
+    /** 是否为预发布版本（rc/pre/snapshot 等）。 */
+    val prerelease: Boolean = false,
+    /** 最新稳定 build（若该版本无稳定 build 则为 null）。 */
+    val latestStableBuild: Int? = null,
 )
 
 /** Paper 构建下载条目。 */
@@ -85,6 +91,7 @@ data class PaperVersionsResponse(
     val selectedJava: JavaRuntimeDto? = null,
     val preferredVersion: String = "",
     val recommendedVersion: String? = null,
+    val includePrereleases: Boolean = false,
 )
 
 /** GET /api/setup/paper/versions/{version}/builds 响应。 */
@@ -94,6 +101,8 @@ data class PaperBuildsResponse(
     val javaMinimum: Int? = null,
     val supportStatus: String? = null,
     val recommendedBuildId: Int? = null,
+    val recommendedJvmFlags: List<String> = emptyList(),
+    val includePrereleases: Boolean = false,
     val builds: List<PaperBuildDto> = emptyList(),
 )
 

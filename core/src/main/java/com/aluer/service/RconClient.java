@@ -45,6 +45,12 @@ public class RconClient {
     private OutputStream output;
     private boolean authenticated = false;
 
+    /** 多实例场景下的独立 RCON 端点覆盖；未设置时使用 ServerGuardConfig。 */
+    private String overrideHost;
+    private int overridePort;
+    private String overridePassword;
+    private boolean hasOverride;
+
     /** 上次成功建立连接时的配置快照，用于检测运行期配置变更。 */
     private String snapshotHost;
     private int snapshotPort;
@@ -58,6 +64,27 @@ public class RconClient {
     }
 
     /**
+     * 为多实例场景设置独立 RCON 端点（不影响全局 ServerGuardConfig）。
+     * 配置变更时下次连接自动使用新端点。
+     */
+    public synchronized void setEndpoint(String host, int port, String password) {
+        this.overrideHost = host == null ? "127.0.0.1" : host.trim();
+        this.overridePort = port;
+        this.overridePassword = password == null ? "" : password;
+        this.hasOverride = true;
+        closeInternalLocked();
+    }
+
+    /** 移除端点覆盖，恢复使用全局 ServerGuardConfig。 */
+    public synchronized void clearEndpoint() {
+        this.hasOverride = false;
+        this.overrideHost = null;
+        this.overridePort = 0;
+        this.overridePassword = null;
+        closeInternalLocked();
+    }
+
+    /**
      * 建立（或复用）RCON 连接并完成认证；配置变化时自动重连。
      */
     public boolean connect() {
@@ -68,22 +95,32 @@ public class RconClient {
 
     private boolean connectLocked() {
         ServerGuardConfig.RconConfig rcon = config.getMinecraft().getRcon();
-        if (!rcon.isEnabled()) {
+        boolean enabled = hasOverride || rcon.isEnabled();
+        if (!enabled) {
             logger.debug("RCON is disabled");
             closeInternalLocked();
             return false;
         }
 
-        String host = rcon.getHost() == null || rcon.getHost().trim().isEmpty()
-                ? "localhost" : rcon.getHost().trim();
-        int port = rcon.getPort();
-        String password = rcon.getPassword() == null ? "" : rcon.getPassword();
+        String host;
+        int port;
+        String password;
+        if (hasOverride) {
+            host = overrideHost == null || overrideHost.trim().isEmpty() ? "127.0.0.1" : overrideHost.trim();
+            port = overridePort;
+            password = overridePassword == null ? "" : overridePassword;
+        } else {
+            host = rcon.getHost() == null || rcon.getHost().trim().isEmpty()
+                    ? "localhost" : rcon.getHost().trim();
+            port = rcon.getPort();
+            password = rcon.getPassword() == null ? "" : rcon.getPassword();
+        }
 
         // 配置快照不一致：运行期配置被更新，关闭旧连接并按新配置重连
         if (snapshotHost != null && (!host.equals(snapshotHost)
                 || port != snapshotPort
                 || !password.equals(snapshotPassword)
-                || snapshotEnabled != rcon.isEnabled())) {
+                || snapshotEnabled != enabled)) {
             logger.info("RCON configuration changed, reconnecting to {}:{}", host, port);
             closeInternalLocked();
         }
@@ -96,7 +133,8 @@ public class RconClient {
         closeInternalLocked();
 
         if (password.isEmpty()) {
-            logger.warn("RCON password not configured");
+            // 自托管服务端未启动/未配置时后台任务会周期尝试连接，保持 DEBUG 避免刷屏
+            logger.debug("RCON password not configured");
             return false;
         }
 
@@ -172,11 +210,13 @@ public class RconClient {
         try {
             ProcessBuilder pb;
             if (command.startsWith("ban-ip") || command.startsWith("pardon-ip")) {
-                pb = new ProcessBuilder("sudo", "rcon-cli", command);
+                // -n：sudo 需要密码时立即失败，禁止后台进程占用交互终端输入
+                pb = new ProcessBuilder("sudo", "-n", "rcon-cli", command);
             } else {
                 pb = new ProcessBuilder("rcon-cli", command);
             }
             pb.redirectErrorStream(true);
+            pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
             Process p = pb.start();
             String result = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             p.waitFor(5, TimeUnit.SECONDS);
@@ -238,8 +278,9 @@ public class RconClient {
     public boolean restartServer() {
         logger.warn("Triggering server restart via systemctl");
         try {
-            ProcessBuilder pb = new ProcessBuilder("sudo", "systemctl", "restart", config.getMinecraft().getServiceName());
+            ProcessBuilder pb = new ProcessBuilder("sudo", "-n", "systemctl", "restart", config.getMinecraft().getServiceName());
             pb.redirectErrorStream(true);
+            pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
             Process p = pb.start();
             p.waitFor(30, TimeUnit.SECONDS);
             return p.exitValue() == 0;

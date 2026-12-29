@@ -98,7 +98,8 @@ fun HooksPage(appState: AppState) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "Hook 定义 ${items.size} 个 · 启用 ${items.count { it.enabled }} 个 · 历史 ${historyState.data?.size ?: 0} 条",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "策略模式：SUGGEST_ONLY 只生成建议，AUTO_APPLY 达到置信度/严重级别门槛时允许自动执行",

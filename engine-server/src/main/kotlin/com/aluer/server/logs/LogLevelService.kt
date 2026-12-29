@@ -2,6 +2,7 @@ package com.aluer.server.logs
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
+import com.aluer.paths.AluerPaths
 import jakarta.annotation.PostConstruct
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -19,7 +20,7 @@ import java.nio.file.attribute.PosixFilePermission
  * 运行时日志级别（Verbose/Debug）管理。
  *
  * 默认 INFO；开启 Verbose 后将 root 与 com.aluer 提升到 DEBUG，com.aluer.selfhost 提升到 TRACE，
- * 从而在 GUI 日志页与终端看到全量 Debug/Verbose 输出。状态持久化到 ~/.aluer/logging.json。
+ * 从而在 GUI 日志页与终端看到全量 Debug/Verbose 输出。状态持久化到 <Aluer目录>/data/logging.json。
  */
 @Service
 class LogLevelService(
@@ -137,8 +138,7 @@ class LogLevelService(
         fun defaultStatePath(): Path {
             val override = System.getProperty("aluer.logging.state")?.trim()
             if (!override.isNullOrEmpty()) return Paths.get(override)
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: "."
-            return Paths.get(home, ".aluer", "logging.json")
+            return AluerPaths.loggingStateFile()
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.aluer.selfhost
 
+import com.aluer.paths.AluerPaths
 import com.aluer.protocol.setup.SetupPhases
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -29,22 +30,30 @@ data class SelfHostedState(
     val agentToken: String = "",
     val eulaAcceptedAt: Long? = null,
     val autoStart: Boolean = true,
+    /** 版本/实例的额外 JVM 参数（例如 Fill v3 推荐 flags），不含 -Xms/-Xmx。 */
+    val jvmFlags: List<String> = emptyList(),
     val lastError: String? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )
 
+/** 单个实例自托管状态持久化接口；多实例存储为每个实例提供独立适配器。 */
+interface SelfHostedStateRepository {
+    fun load(): SelfHostedState?
+    fun save(state: SelfHostedState)
+}
+
 /**
  * 自托管状态持久化存储。
  *
- * - 默认路径 `~/.aluer/selfhost.json`，可通过系统属性 `aluer.selfhost.state` 覆盖；
+ * - 默认路径 `<AluerDir>/data/selfhost.json`，可通过系统属性 `aluer.selfhost.state` 覆盖；
  * - 写入采用临时文件 + 原子移动，POSIX 权限 0600（目录 0700）；
  * - 加载到损坏 JSON 时将原文件备份为 `<file>.corrupt-<timestamp>` 并返回 null。
  */
 class SelfHostedStateStore(
     val path: Path = defaultPath(),
     private val clock: () -> Long = { System.currentTimeMillis() },
-) {
+) : SelfHostedStateRepository {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -52,7 +61,7 @@ class SelfHostedStateStore(
     }
 
     /** 加载状态；文件不存在或损坏（已备份）时返回 null。 */
-    fun load(): SelfHostedState? {
+    override fun load(): SelfHostedState? {
         if (!Files.isRegularFile(path)) return null
         return try {
             val content = Files.readString(path)
@@ -77,7 +86,7 @@ class SelfHostedStateStore(
     }
 
     /** 原子保存状态，并限制为 0600 权限。 */
-    fun save(state: SelfHostedState) {
+    override fun save(state: SelfHostedState) {
         val absolute = path.toAbsolutePath()
         val parent = absolute.parent
         if (parent != null) {
@@ -140,8 +149,7 @@ class SelfHostedStateStore(
             if (override.isNotEmpty()) {
                 return Path.of(override)
             }
-            val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() } ?: "."
-            return Path.of(home, ".aluer", "selfhost.json")
+            return AluerPaths.dataDirPath().resolve("selfhost.json")
         }
 
         fun parsePermissions(mode: String): Set<PosixFilePermission>? {

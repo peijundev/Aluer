@@ -84,7 +84,7 @@ dependencies {
 }
 
 springBoot {
-    mainClass.set("com.aluer.launcher.AluerLauncher")
+    mainClass.set("com.aluer.ServerGuardApplication")
 }
 
 // Compose Multiplatform 1.13 同时引入 org.jetbrains.compose.runtime 的兼容空壳 JAR 与
@@ -97,6 +97,12 @@ configurations.configureEach {
 
 tasks.bootJar {
     archiveFileName.set("serverguard.jar")
+}
+
+// IDE / 本地 bootRun：保证 Spring Shell 可从 Gradle 运行控制台读取交互输入
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    standardInput = System.`in`
+    jvmArgs("-Dfile.encoding=UTF-8")
 }
 
 tasks.test {

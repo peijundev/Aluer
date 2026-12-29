@@ -5,15 +5,20 @@ import com.aluer.desktop.config.OnboardingState
 import com.aluer.desktop.config.OnboardingStore
 import com.aluer.desktop.config.SettingsStore
 import com.aluer.desktop.data.AcpAgentInfo
+import com.aluer.desktop.data.AcpIntegrationInfo
 import com.aluer.desktop.data.AgentDetail
 import com.aluer.desktop.data.AgentInfo
 import com.aluer.desktop.data.AuditFeed
+import com.aluer.desktop.data.ConfigModels
+import com.aluer.desktop.data.ConfigSnapshot
+import com.aluer.desktop.data.ConfigUpdateResult
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.data.EngineApiClient
 import com.aluer.desktop.data.EngineApiException
 import com.aluer.desktop.data.HealthReport
 import com.aluer.desktop.data.HookBootstrap
 import com.aluer.desktop.data.HookHistoryItem
+import com.aluer.desktop.data.JavaRuntime
 import com.aluer.desktop.data.LogHistoryPage
 import com.aluer.desktop.data.LogModels
 import com.aluer.desktop.data.LogStreamClient
@@ -24,9 +29,17 @@ import com.aluer.desktop.data.NetworkOffender
 import com.aluer.desktop.data.OverviewData
 import com.aluer.desktop.data.OverviewStreamClient
 import com.aluer.desktop.data.EulaDocument
+import com.aluer.desktop.data.PaperBuildSummary
 import com.aluer.desktop.data.PaperVersionCatalog
 import com.aluer.desktop.data.ProfileInfo
 import com.aluer.desktop.data.PromptResult
+import com.aluer.desktop.data.ServerCommandResult
+import com.aluer.desktop.data.ServerConfigInfo
+import com.aluer.desktop.data.ServerConfigSaveResult
+import com.aluer.desktop.data.ServerInstanceInfo
+import com.aluer.desktop.data.ServerInstancesPayload
+import com.aluer.desktop.data.ServerModels
+import com.aluer.desktop.data.ServerPlayersInfo
 import com.aluer.desktop.data.SetupModels
 import com.aluer.desktop.data.SetupStatus
 import com.aluer.desktop.data.StreamState
@@ -66,6 +79,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,8 +99,9 @@ enum class AppPage(val title: String, val subtitle: String) {
     MODULES("模块", "Mirage Shield、内核与协同模块目录"),
     NETWORK("网络", "风险 IP、网络事件、查询与隔离释放"),
     AUDIT("审计", "审计事件、网络事件、护盾切换与告警过滤"),
+    SERVER("服务器", "多实例 Paper 管理、控制台、广播与玩家原生控制"),
     LOGS("日志", "全量引擎、Minecraft、安装器、ACP 与桌面日志（Debug/Verbose）"),
-    SETTINGS("设置", "连接、主题、刷新与内嵌引擎"),
+    SETTINGS("设置", "连接、主题、刷新与全量配置"),
 }
 
 private const val MAX_LOG_ENTRIES = 5_000
@@ -152,7 +167,8 @@ class AppState(
     private val settingsStore: SettingsStore,
     private val embeddedManager: EmbeddedEngineManager = EmbeddedEngineManager(),
     private val apiClientFactory: (String, () -> String?) -> EngineApiClient = { url, token ->
-        EngineApiClient(baseUrl = url, tokenProvider = token)
+        // 服务器优雅停止/重启最长可能等待 30 秒，客户端默认超时放宽到 60 秒
+        EngineApiClient(baseUrl = url, tokenProvider = token, timeout = java.time.Duration.ofSeconds(60))
     },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val onboardingStore: OnboardingStore = OnboardingStore(),
@@ -205,6 +221,12 @@ class AppState(
     private val _promptResult = MutableStateFlow(DataState<PromptResult>())
     val promptResult: StateFlow<DataState<PromptResult>> = _promptResult.asStateFlow()
 
+    private val _acpIntegrations = MutableStateFlow(DataState<List<AcpIntegrationInfo>>())
+    val acpIntegrations: StateFlow<DataState<List<AcpIntegrationInfo>>> = _acpIntegrations.asStateFlow()
+
+    private val _configSnapshot = MutableStateFlow(DataState<ConfigSnapshot>())
+    val configSnapshot: StateFlow<DataState<ConfigSnapshot>> = _configSnapshot.asStateFlow()
+
     private val _hooks = MutableStateFlow(DataState<HookBootstrap>())
     val hooks: StateFlow<DataState<HookBootstrap>> = _hooks.asStateFlow()
 
@@ -240,6 +262,30 @@ class AppState(
 
     private val _eula = MutableStateFlow(DataState<EulaDocument>())
     val eula: StateFlow<DataState<EulaDocument>> = _eula.asStateFlow()
+
+    private val _paperBuilds = MutableStateFlow(DataState<List<PaperBuildSummary>>())
+    val paperBuilds: StateFlow<DataState<List<PaperBuildSummary>>> = _paperBuilds.asStateFlow()
+
+    private val _serverInstances = MutableStateFlow(DataState<ServerInstancesPayload>())
+    val serverInstances: StateFlow<DataState<ServerInstancesPayload>> = _serverInstances.asStateFlow()
+
+    private val _selectedServerId = MutableStateFlow<String?>(null)
+    val selectedServerId: StateFlow<String?> = _selectedServerId.asStateFlow()
+
+    private val _serverPlayers = MutableStateFlow(DataState<ServerPlayersInfo>())
+    val serverPlayers: StateFlow<DataState<ServerPlayersInfo>> = _serverPlayers.asStateFlow()
+
+    private val _serverJavaRuntimes = MutableStateFlow(DataState<List<JavaRuntime>>())
+    val serverJavaRuntimes: StateFlow<DataState<List<JavaRuntime>>> = _serverJavaRuntimes.asStateFlow()
+
+    private val _lastServerCommand = MutableStateFlow<ServerCommandResult?>(null)
+    val lastServerCommand: StateFlow<ServerCommandResult?> = _lastServerCommand.asStateFlow()
+
+    private val _serverConfig = MutableStateFlow(DataState<ServerConfigInfo>())
+    val serverConfig: StateFlow<DataState<ServerConfigInfo>> = _serverConfig.asStateFlow()
+
+    private val _serverConfigSaveResult = MutableStateFlow<ServerConfigSaveResult?>(null)
+    val serverConfigSaveResult: StateFlow<ServerConfigSaveResult?> = _serverConfigSaveResult.asStateFlow()
 
     private val _busyActions = MutableStateFlow<Set<String>>(emptySet())
     val busyActions: StateFlow<Set<String>> = _busyActions.asStateFlow()
@@ -458,6 +504,12 @@ class AppState(
         lastOverviewTimestamp.set(0L)
         _overview.value = DataState(loading = true)
         _health.value = DataState()
+        _serverInstances.value = DataState()
+        _serverPlayers.value = DataState()
+        _serverConfig.value = DataState()
+        _serverConfigSaveResult.value = null
+        _selectedServerId.value = null
+        _configSnapshot.value = DataState()
     }
 
     private fun appendMemory(parsed: OverviewData) {
@@ -558,6 +610,7 @@ class AppState(
     }
 
     private fun dataMissing(page: AppPage): Boolean = when (page) {
+        AppPage.SERVER -> _serverInstances.value.data == null
         AppPage.AGENTS -> _agents.value.data == null
         AppPage.ACP -> _profiles.value.data == null && _acpAgents.value.data == null
         AppPage.HOOKS -> _hooks.value.data == null
@@ -575,10 +628,15 @@ class AppState(
                 refreshOverviewInternal(showLoading, notifyError)
                 refreshHealthInternal()
             }
+            AppPage.SERVER -> {
+                refreshServerInstancesInternal(showLoading, notifyError)
+                refreshServerPlayersInternal(notifyError)
+            }
             AppPage.AGENTS -> refreshAgentsInternal(showLoading, notifyError)
             AppPage.ACP -> {
                 refreshProfilesInternal(showLoading, notifyError)
                 refreshAcpAgentsInternal(showLoading, notifyError)
+                refreshAcpIntegrationsInternal(notifyError)
             }
             AppPage.HOOKS -> refreshHooksInternal(showLoading, notifyError)
             AppPage.ENVIRONMENT -> refreshProfilesInternal(showLoading, notifyError)
@@ -1015,6 +1073,593 @@ class AppState(
     /** 环境页刷新 Profile 列表。 */
     fun refreshProfiles() {
         scope.launch { refreshProfilesInternal(true, true) }
+    }
+
+    /** 刷新可一键连接的系统 ACP Agent 检测状态。 */
+    fun refreshAcpIntegrations() {
+        scope.launch { refreshAcpIntegrationsInternal(notifyError = true) }
+    }
+
+    private suspend fun refreshAcpIntegrationsInternal(notifyError: Boolean) {
+        _acpIntegrations.beginLoading(showLoading = _acpIntegrations.value.data == null)
+        try {
+            val element = api().get("/api/acp/integrations")
+            val items = ModelsJson.parseItems(element).map { ModelsJson.parseAcpIntegration(it) }
+            _acpIntegrations.value = DataState(data = items, loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _acpIntegrations.failWith(e.readable())
+            if (notifyError) notify("检测系统 ACP Agent 失败：${e.readable()}", "critical")
+        }
+    }
+
+    /** 一键连接并启动系统 Claude Code / Codex ACP Agent。 */
+    fun quickConnectAcp(kind: String, permissionMode: String) {
+        val key = "acp-quick-$kind"
+        runAction(
+            key = key,
+            block = { client ->
+                client.post(
+                    "/api/acp/quick-connect",
+                    buildJsonObject {
+                        put("kind", kind)
+                        put("permissionMode", permissionMode)
+                    },
+                )
+            },
+            onSuccess = { result ->
+                val obj = result.asObj()
+                val profileId = obj.str("profileId")
+                if (profileId.isNotBlank()) {
+                    _selectedProfileId.value = profileId
+                    scope.launch {
+                        refreshProfilesInternal(false, false)
+                        loadProfileDetailInternal(profileId, false)
+                    }
+                } else {
+                    scope.launch { refreshProfilesInternal(false, false) }
+                }
+                scope.launch { refreshAcpAgentsInternal(false, false) }
+                val name = obj.strOr("displayName", kind)
+                val mode = obj.strOr("launchMode", "")
+                "已一键连接 $name${if (mode.isBlank()) "" else "（$mode）"}"
+            },
+            after = { refreshAcpIntegrationsInternal(false) },
+        )
+    }
+
+    /** 通过 API 重新检测系统 ACP Agent 并刷新集成列表。 */
+    fun detectAcpIntegrations() {
+        scope.launch { refreshAcpIntegrationsInternal(notifyError = true) }
+    }
+
+    // ─── 服务器管理（多实例 / 控制台 / 玩家） ─────────────
+
+    /** 刷新全部 Paper 实例。 */
+    fun refreshServerInstances() {
+        scope.launch { refreshServerInstancesInternal(showLoading = _serverInstances.value.data == null, notifyError = true) }
+    }
+
+    private suspend fun refreshServerInstancesInternal(showLoading: Boolean, notifyError: Boolean) {
+        _serverInstances.beginLoading(showLoading)
+        try {
+            val element = api().get("/api/server/instances")
+            val payload = ServerModels.parseInstances(element)
+            _serverInstances.value = DataState(data = payload, loading = false, error = null)
+            val current = _selectedServerId.value
+            val selected = when {
+                current != null && payload.items.any { it.id == current } -> current
+                payload.defaultInstanceId.isNotBlank() && payload.items.any { it.id == payload.defaultInstanceId } -> payload.defaultInstanceId
+                else -> payload.items.firstOrNull()?.id
+            }
+            if (current != selected) {
+                _serverConfig.value = DataState()
+                _serverConfigSaveResult.value = null
+            }
+            _selectedServerId.value = selected
+            _serverJavaRuntimes.value = DataState(data = payload.javaRuntimes, loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _serverInstances.failWith(e.readable())
+            if (notifyError) notify("加载服务器实例失败：${e.readable()}", "critical")
+        }
+    }
+
+    fun selectServerInstance(id: String) {
+        if (_selectedServerId.value == id) return
+        _selectedServerId.value = id
+        _serverPlayers.value = DataState()
+        _lastServerCommand.value = null
+        _serverConfig.value = DataState()
+        _serverConfigSaveResult.value = null
+        scope.launch { refreshServerPlayersInternal(notifyError = false) }
+    }
+
+    // ─── 服务器配置（server.properties / 图标） ─────────
+
+    private fun configPath(id: String): String =
+        "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/config"
+
+    private fun iconPath(id: String): String =
+        "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/icon"
+
+    /** 加载实例 server.properties 配置与服务器图标。 */
+    fun loadServerConfig(id: String) {
+        scope.launch { loadServerConfigInternal(id, notifyError = true) }
+    }
+
+    private suspend fun loadServerConfigInternal(id: String, notifyError: Boolean) {
+        val existing = _serverConfig.value.data
+        _serverConfig.beginLoading(existing == null || existing.instanceId != id)
+        try {
+            val element = api().get(configPath(id))
+            _serverConfig.value = DataState(data = ServerModels.parseServerConfig(element), loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _serverConfig.failWith(e.readable())
+            if (notifyError) notify("加载服务器配置失败：${e.readable()}", "warning")
+        }
+    }
+
+    private fun applyServerConfigSaveResult(element: JsonElement) {
+        val parsed = ServerModels.parseConfigUpdate(element)
+        _serverConfig.value = DataState(data = parsed.config, loading = false, error = null)
+        _serverConfigSaveResult.value = parsed
+        val message = when {
+            parsed.changedKeys.isEmpty() -> "服务器配置未变化"
+            parsed.restarting -> "已保存服务器配置，正在重启实例使配置生效"
+            parsed.restartRequired -> "已保存服务器配置；实例正在运行，重启服务器后生效"
+            else -> "服务器配置已保存，将在下次启动时生效"
+        }
+        notify(message, "success")
+        if (parsed.restarting) {
+            scope.launch { refreshServerInstancesInternal(false, false) }
+        }
+    }
+
+    /** 保存 server.properties 修改（只提交变更键；可选保存后自动重启）。 */
+    fun saveServerConfig(id: String, properties: Map<String, String>, restart: Boolean = false) {
+        val key = "server-config-save-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    put("properties", JsonObject(properties.mapValues { JsonPrimitive(it.value) }))
+                    put("restart", restart)
+                }
+                val result = api().put(configPath(id), body)
+                applyServerConfigSaveResult(result)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("保存服务器配置失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 上传本地 64x64 PNG 作为服务器图标。 */
+    fun uploadServerIcon(id: String, filePath: String, restart: Boolean = false) {
+        val path = filePath.trim()
+        if (path.isEmpty()) {
+            notify("请输入 PNG 文件路径", "warning")
+            return
+        }
+        val key = "server-icon-upload-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { java.nio.file.Files.readAllBytes(java.nio.file.Path.of(path)) }
+                if (bytes.isEmpty()) throw IllegalArgumentException("图标文件为空")
+                if (bytes.size > 512 * 1024) throw IllegalArgumentException("图标文件过大（最多 512 KB）")
+                val body = buildJsonObject {
+                    put("pngBase64", java.util.Base64.getEncoder().encodeToString(bytes))
+                    put("restart", restart)
+                }
+                val result = api().put(iconPath(id), body)
+                applyServerConfigSaveResult(result)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("上传服务器图标失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 删除服务器图标。 */
+    fun deleteServerIcon(id: String, restart: Boolean = false) {
+        val key = "server-icon-delete-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().delete(iconPath(id), mapOf("restart" to restart.toString()))
+                applyServerConfigSaveResult(result)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("删除服务器图标失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 刷新当前选中实例的在线玩家列表。 */
+    fun refreshServerPlayers() {
+        scope.launch { refreshServerPlayersInternal(notifyError = true) }
+    }
+
+    private suspend fun refreshServerPlayersInternal(notifyError: Boolean = false) {
+        val id = _selectedServerId.value ?: return
+        val selected = _serverInstances.value.data?.items?.firstOrNull { it.id == id }
+        if (selected != null && !selected.serverRunning) {
+            _serverPlayers.value = DataState(data = ServerPlayersInfo(available = false), loading = false, error = null)
+            return
+        }
+        _serverPlayers.beginLoading(_serverPlayers.value.data == null)
+        try {
+            val element = api().get("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/players")
+            _serverPlayers.value = DataState(data = ServerModels.parsePlayers(element), loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _serverPlayers.failWith(e.readable())
+            if (notifyError) notify("刷新在线玩家失败：${e.readable()}", "warning")
+        }
+    }
+
+    private fun refreshServerAfterAction(extra: suspend () -> Unit = {}) {
+        scope.launch {
+            refreshServerInstancesInternal(false, false)
+            refreshServerPlayersInternal(false)
+            runCatching { extra() }
+        }
+    }
+
+    private fun postServerOperation(
+        key: String,
+        path: String,
+        body: JsonElement? = null,
+        fallbackMessage: String = "操作成功",
+        after: suspend () -> Unit = {},
+    ) {
+        runAction(
+            key = key,
+            block = { client ->
+                if (body == null) client.post(path) else client.post(path, body)
+            },
+            onSuccess = { result ->
+                val op = ServerModels.parseOperation(result)
+                scope.launch {
+                    refreshServerInstancesInternal(false, false)
+                    refreshServerPlayersInternal(false)
+                    after()
+                }
+                op.message.ifBlank { fallbackMessage }
+            },
+        )
+    }
+
+    fun createServerInstance(
+        name: String,
+        memoryMb: Int,
+        serverPort: Int?,
+        rconPort: Int?,
+        autoStart: Boolean = true,
+        paperVersion: String = "",
+    ) {
+        val key = "server-create"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    put("name", name.trim())
+                    put("memoryMb", memoryMb)
+                    if (serverPort != null) put("serverPort", serverPort)
+                    if (rconPort != null) put("rconPort", rconPort)
+                    put("autoStart", autoStart)
+                    if (paperVersion.isNotBlank()) put("paperVersion", paperVersion)
+                }
+                val result = api().post("/api/server/instances", body)
+                val obj = result as? JsonObject
+                val created = obj?.let { ServerModels.parseInstance(it) }
+                if (created != null) {
+                    _selectedServerId.value = created.id
+                    notify("实例 ${created.name}（${created.id}）已创建", "success")
+                } else {
+                    notify("实例已创建", "success")
+                }
+                refreshServerInstancesInternal(false, false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("创建实例失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun updateServerInstance(
+        id: String,
+        name: String? = null,
+        memoryMb: Int? = null,
+        serverPort: Int? = null,
+        rconPort: Int? = null,
+        autoStart: Boolean? = null,
+        jvmFlags: List<String>? = null,
+    ) {
+        val key = "server-update-$id"
+        runAction(
+            key = key,
+            block = { client ->
+                client.put(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}",
+                    buildJsonObject {
+                        name?.let { put("name", it) }
+                        memoryMb?.let { put("memoryMb", it) }
+                        serverPort?.let { put("serverPort", it) }
+                        rconPort?.let { put("rconPort", it) }
+                        autoStart?.let { put("autoStart", it) }
+                        jvmFlags?.let { flags ->
+                            put("jvmFlags", JsonArray(flags.map { JsonPrimitive(it) }))
+                        }
+                    },
+                )
+            },
+            onSuccess = { "实例配置已更新" },
+            after = { refreshServerInstancesInternal(false, false) },
+        )
+    }
+
+    fun deleteServerInstance(id: String, deleteFiles: Boolean) {
+        val key = "server-delete-$id"
+        runAction(
+            key = key,
+            block = { client ->
+                client.delete(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}",
+                    mapOf("deleteFiles" to deleteFiles.toString()),
+                )
+            },
+            onSuccess = { "实例已删除" },
+            after = {
+                if (_selectedServerId.value == id) _selectedServerId.value = null
+                refreshServerInstancesInternal(false, false)
+            },
+        )
+    }
+
+    fun setDefaultServerInstance(id: String) {
+        postServerOperation("server-default-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/default", fallbackMessage = "已设为默认实例")
+    }
+
+    fun startServerInstance(id: String) {
+        postServerOperation("server-start-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/start", fallbackMessage = "已提交启动任务")
+    }
+
+    fun stopServerInstance(id: String) {
+        postServerOperation("server-stop-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/stop", fallbackMessage = "服务端已停止")
+    }
+
+    fun restartServerInstance(id: String) {
+        postServerOperation("server-restart-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/restart", fallbackMessage = "已提交重启任务")
+    }
+
+    fun downloadToServerInstance(
+        id: String,
+        version: String,
+        buildId: Int?,
+        memoryMb: Int?,
+        serverPort: Int?,
+        rconPort: Int?,
+        javaPath: String?,
+    ) {
+        val body = buildJsonObject {
+            put("version", version)
+            buildId?.let { put("buildId", it) }
+            memoryMb?.let { put("memoryMb", it) }
+            serverPort?.let { put("serverPort", it) }
+            rconPort?.let { put("rconPort", it) }
+            javaPath?.takeIf { it.isNotBlank() }?.let { put("javaPath", it) }
+        }
+        postServerOperation(
+            "server-download-$id",
+            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/download",
+            body,
+            "已开始下载 Paper $version",
+        )
+    }
+
+    fun switchServerVersion(
+        id: String,
+        version: String,
+        buildId: Int?,
+        memoryMb: Int?,
+        serverPort: Int?,
+        rconPort: Int?,
+        javaPath: String?,
+    ) {
+        val body = buildJsonObject {
+            put("version", version)
+            buildId?.let { put("buildId", it) }
+            memoryMb?.let { put("memoryMb", it) }
+            serverPort?.let { put("serverPort", it) }
+            rconPort?.let { put("rconPort", it) }
+            javaPath?.takeIf { it.isNotBlank() }?.let { put("javaPath", it) }
+        }
+        postServerOperation(
+            "server-version-$id",
+            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/version",
+            body,
+            "已开始切换到 Paper $version",
+        )
+    }
+
+    fun agreeServerEula(id: String) {
+        postServerOperation("server-eula-agree-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/eula/agree", fallbackMessage = "已同意 EULA，开始初始化")
+    }
+
+    fun declineServerEula(id: String) {
+        postServerOperation("server-eula-decline-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/eula/decline", fallbackMessage = "已暂不接受 EULA")
+    }
+
+    fun initializeServerInstance(id: String) {
+        postServerOperation("server-init-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/initialize", fallbackMessage = "已开始初始化")
+    }
+
+    fun cancelServerDownload(id: String) {
+        postServerOperation("server-cancel-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/download/cancel", fallbackMessage = "已请求取消下载")
+    }
+
+    fun loadEulaForServer(id: String) {
+        loadEula()
+    }
+
+    /** 向选中实例的控制台发送命令；响应摘要写入 [lastServerCommand]，完整日志走 /api/logs/stream。 */
+    fun sendServerCommand(id: String, command: String) {
+        val cleaned = command.trim()
+        if (cleaned.isEmpty()) {
+            notify("命令不能为空", "warning")
+            return
+        }
+        val key = "server-command-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().post(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/console/command",
+                    buildJsonObject { put("command", cleaned) },
+                )
+                _lastServerCommand.value = ServerModels.parseCommandResult(result)
+                refreshServerInstancesInternal(false, false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("执行控制台命令失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun broadcastServer(id: String, message: String) {
+        val text = message.trim()
+        if (text.isEmpty()) {
+            notify("广播内容不能为空", "warning")
+            return
+        }
+        val key = "server-broadcast-$id"
+        runAction(
+            key = key,
+            block = { client ->
+                client.post(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/broadcast",
+                    buildJsonObject { put("message", text) },
+                )
+            },
+            onSuccess = { result ->
+                val parsed = ServerModels.parseCommandResult(result)
+                _lastServerCommand.value = parsed
+                "已以服务器身份广播：$text"
+            },
+            after = { refreshServerInstancesInternal(false, false) },
+        )
+    }
+
+    fun runServerPlayerAction(
+        id: String,
+        player: String,
+        action: String,
+        reason: String = "",
+        value: String = "",
+    ) {
+        val key = "server-player-$action-$player"
+        runAction(
+            key = key,
+            block = { client ->
+                client.post(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/players/" +
+                        "${EngineApiClient.encodePathSegment(player)}/action",
+                    buildJsonObject {
+                        put("action", action)
+                        put("reason", reason)
+                        put("value", value)
+                    },
+                )
+            },
+            onSuccess = { result ->
+                val obj = result as? JsonObject
+                val output = obj?.str("output").orEmpty()
+                "已对 $player 执行 $action" + if (output.isNotBlank()) "：${output.take(120)}" else ""
+            },
+            after = {
+                refreshServerInstancesInternal(false, false)
+                refreshServerPlayersInternal(false)
+            },
+        )
+    }
+
+    fun whitelistServer(id: String, action: String) {
+        val key = "server-whitelist-$action"
+        runAction(
+            key = key,
+            block = { client ->
+                client.post(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/whitelist",
+                    buildJsonObject { put("action", action) },
+                )
+            },
+            onSuccess = { result ->
+                val parsed = ServerModels.parseCommandResult(result)
+                _lastServerCommand.value = parsed
+                "白名单操作 $action 已执行" + if (parsed.output.isNotBlank()) "：${parsed.output.take(160)}" else ""
+            },
+        )
+    }
+
+    fun ensureServerJava(majorVersion: Int) {
+        val key = "server-java-$majorVersion"
+        runAction(
+            key = key,
+            block = { client ->
+                client.post(
+                    "/api/server/java/ensure",
+                    buildJsonObject { put("majorVersion", majorVersion) },
+                )
+            },
+            onSuccess = { "已开始准备托管 Java $majorVersion（下载到 Aluer data/java）" },
+            after = {
+                delay(1200L)
+                refreshServerJavaRuntimesInternal()
+            },
+        )
+    }
+
+    fun refreshServerJavaRuntimes() {
+        scope.launch { refreshServerJavaRuntimesInternal() }
+    }
+
+    private suspend fun refreshServerJavaRuntimesInternal() {
+        try {
+            val element = api().get("/api/server/java/runtimes")
+            val runtimes = ServerModels.parseJavaRuntimes(element)
+            _serverJavaRuntimes.value = DataState(data = runtimes, loading = false, error = null)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            // 仅刷新列表失败时不打扰用户
+        }
     }
 
     // ─── Hooks ──────────────────────────────────────────
@@ -1570,11 +2215,14 @@ class AppState(
         completeOnboarding("selfhosted", silent = true)
     }
 
-    fun loadPaperVersions() {
+    fun loadPaperVersions(includePrereleases: Boolean = false) {
         _paperVersions.value = DataState(loading = true, data = _paperVersions.value.data)
         scope.launch {
             try {
-                val element = api().get("/api/setup/paper/versions")
+                val element = api().get(
+                    "/api/setup/paper/versions",
+                    mapOf("includePrereleases" to includePrereleases.toString()),
+                )
                 val catalog = SetupModels.parsePaperCatalog(element)
                 _paperVersions.value = DataState(data = catalog, loading = false, error = null)
             } catch (c: CancellationException) {
@@ -1583,6 +2231,26 @@ class AppState(
                 val msg = e.readable()
                 _paperVersions.update { it.copy(loading = false, error = msg) }
                 notify("加载 Paper 版本目录失败：$msg", "critical")
+            }
+        }
+    }
+
+    /** 加载指定 Paper 版本的构建列表（可选包含实验/预发布 build）。 */
+    fun loadPaperBuilds(version: String, includePrereleases: Boolean = false) {
+        val normalized = version.trim()
+        if (normalized.isEmpty()) return
+        _paperBuilds.value = DataState(loading = true)
+        scope.launch {
+            try {
+                val element = api().get(
+                    "/api/setup/paper/versions/${EngineApiClient.encodePathSegment(normalized)}/builds",
+                    mapOf("includePrereleases" to includePrereleases.toString()),
+                )
+                _paperBuilds.value = DataState(data = SetupModels.parseBuilds(element), loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _paperBuilds.update { it.copy(loading = false, error = e.readable()) }
             }
         }
     }
@@ -1821,6 +2489,53 @@ class AppState(
         }
     }
 
+    // ─── 全量配置中心 ────────────────────────────────────
+
+    /** 加载引擎全量配置快照（GET /api/config）。 */
+    fun loadEngineConfig() {
+        scope.launch { loadEngineConfigInternal(notifyError = true) }
+    }
+
+    private suspend fun loadEngineConfigInternal(notifyError: Boolean) {
+        _configSnapshot.beginLoading(_configSnapshot.value.data == null)
+        try {
+            val element = api().get("/api/config")
+            _configSnapshot.value = DataState(data = ConfigModels.parseSnapshot(element), loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _configSnapshot.failWith(e.readable())
+            if (notifyError) notify("加载引擎配置失败：${e.readable()}", "critical")
+        }
+    }
+
+    /** 保存引擎配置修改（PUT /api/config）；返回结果供设置页更新状态。 */
+    suspend fun saveEngineConfig(changes: Map<String, JsonElement>): Result<ConfigUpdateResult> {
+        if (changes.isEmpty()) return Result.failure(IllegalArgumentException("没有需要保存的配置变更"))
+        return try {
+            val body = buildJsonObject {
+                put("changes", JsonObject(changes))
+            }
+            val element = api().put("/api/config", body)
+            val result = ConfigModels.parseUpdateResult(element)
+            if (result.snapshot.groups.isNotEmpty()) {
+                _configSnapshot.value = DataState(data = result.snapshot, loading = false, error = null)
+            } else {
+                loadEngineConfigInternal(notifyError = false)
+            }
+            val restartText = if (result.restartRequired.isNotEmpty()) {
+                "；需重启生效：${result.restartRequired.joinToString(", ")}"
+            } else ""
+            notify("配置已保存${if (result.applied.isNotEmpty()) "（已实时应用 ${result.applied.size} 项）" else ""}$restartText", "success")
+            Result.success(result)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            notify("保存配置失败：${e.readable()}", "critical")
+            Result.failure(e)
+        }
+    }
+
     // ─── 设置、主题与连接测试 ───────────────────────────
 
     /** 切换深浅主题并立即持久化；默认深色主题在 [DesktopSettings] 中定义。 */
@@ -1862,7 +2577,7 @@ class AppState(
     /**
      * 保存完整设置（设置页「保存并应用」）。
      *
-     * 校验引擎地址/间隔/端口，写入 `~/.aluer/desktop-settings.json`；
+     * 校验引擎地址/间隔/端口，写入 `<Aluer目录>/data/desktop-settings.json`；
      * 当地址或令牌变化时重建 API 客户端与 SSE 连接并立即刷新数据。
      */
     fun saveConnectionSettings(updated: DesktopSettings): Boolean {

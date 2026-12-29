@@ -47,6 +47,51 @@ export default function AcpPage() {
   const [promptError, setPromptError] = useState("");
   const [promptResult, setPromptResult] = useState(null);
 
+  const [integrations, setIntegrations] = useState(null);
+  const [integrationsLoading, setIntegrationsLoading] = useState(true);
+  const [integrationsError, setIntegrationsError] = useState("");
+  const [integrationBusy, setIntegrationBusy] = useState("");
+  const [quickPermissionMode, setQuickPermissionMode] = useState("READ_ONLY");
+
+  const loadIntegrations = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setIntegrationsLoading(true);
+    try {
+      const result = asRecord(await apiFetch("/api/acp/integrations"));
+      setIntegrations(asArray(result.items).map((item) => asRecord(item)));
+      setIntegrationsError("");
+    } catch (requestError) {
+      setIntegrationsError(requestError.message || "系统 Agent 检测失败");
+      if (!silent) setIntegrations(null);
+    } finally {
+      setIntegrationsLoading(false);
+    }
+  }, []);
+
+  async function quickConnect(integration) {
+    const kind = asText(integration.kind);
+    if (!kind) return;
+    setIntegrationBusy(kind);
+    try {
+      const result = asRecord(
+        await apiFetch("/api/acp/quick-connect", {
+          method: "POST",
+          body: { kind, permissionMode: quickPermissionMode },
+          timeout: 60000
+        })
+      );
+      showSnackbar(
+        `已一键连接 ${asText(result.displayName, asText(integration.displayName, kind))}`,
+        "success",
+        asText(result.launchMode, "")
+      );
+      await Promise.all([loadProfiles({ silent: true }), loadAgents({ silent: true }), loadIntegrations({ silent: true })]);
+    } catch (requestError) {
+      showSnackbar(requestError.message || "一键连接失败", "error");
+    } finally {
+      setIntegrationBusy("");
+    }
+  }
+
   const loadProfiles = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setProfilesLoading(true);
     try {
@@ -101,13 +146,15 @@ export default function AcpPage() {
   useEffect(() => {
     loadProfiles();
     loadAgents();
-  }, [loadProfiles, loadAgents]);
+    loadIntegrations();
+  }, [loadProfiles, loadAgents, loadIntegrations]);
 
   useEffect(() => {
     if (refreshKey === 0) return;
     loadProfiles({ silent: true });
     loadAgents({ silent: true });
-  }, [refreshKey, loadProfiles, loadAgents]);
+    loadIntegrations({ silent: true });
+  }, [refreshKey, loadProfiles, loadAgents, loadIntegrations]);
 
   useEffect(() => {
     if (selectedProfileId) loadProfileDetail(selectedProfileId);
@@ -297,8 +344,78 @@ export default function AcpPage() {
     }
   ];
 
+  const integrationItems = useMemo(() => asArray(integrations).map((item) => asRecord(item)), [integrations]);
+
   return (
     <div className="page acp-page">
+      <Card>
+        <CardHeader
+          icon="auto_awesome"
+          title="一键连接系统 Agent"
+          subtitle="自动检测本机 Claude Code / Codex；缺失 ACP 适配器时通过 npx 自动启动（缓存于 Aluer 数据目录）"
+          actions={
+            <div className="chip-row">
+              {["READ_ONLY", "WORKSPACE_WRITE", "FULL_ACCESS"].map((mode) => (
+                <Chip
+                  key={mode}
+                  tone={quickPermissionMode === mode ? "secondary" : "neutral"}
+                  selected={quickPermissionMode === mode}
+                  onClick={() => setQuickPermissionMode(mode)}
+                >
+                  {mode === "READ_ONLY" ? "只读" : mode === "WORKSPACE_WRITE" ? "可写工作区" : "完全访问"}
+                </Chip>
+              ))}
+              <Button variant="text" size="sm" icon="refresh" loading={integrationsLoading} onClick={() => loadIntegrations()}>
+                重新检测
+              </Button>
+            </div>
+          }
+        />
+        {integrationsLoading && !integrations ? (
+          <LoadingState label="正在检测本机 Claude Code / Codex…" />
+        ) : integrationsError && !integrations ? (
+          <ErrorState title="检测失败" message={integrationsError} onRetry={() => loadIntegrations()} />
+        ) : integrationItems.length === 0 ? (
+          <EmptyState icon="auto_awesome" title="未检测到系统 Agent" description="点击“重新检测”重试" />
+        ) : (
+          <div className="integration-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+            {integrationItems.map((item) => {
+              const kind = asText(item.kind);
+              const ready = item.ready === true;
+              const launchMode = asText(item.launchMode, "UNAVAILABLE");
+              return (
+                <Card key={kind}>
+                  <CardHeader
+                    title={asText(item.displayName, kind)}
+                    subtitle={asText(item.hint, "")}
+                    actions={
+                      <SeverityBadge level={ready ? "success" : "critical"}>
+                        {launchMode === "DIRECT" ? "直接适配器" : launchMode === "NPX" ? "npx 自动启动" : "不可用"}
+                      </SeverityBadge>
+                    }
+                  />
+                  <div className="muted mono" style={{ fontSize: "12px", lineHeight: 1.7, marginBottom: "12px" }}>
+                    CLI：{item.cliInstalled ? `${asText(item.cliName)} ${asText(item.cliVersion, "")}` : `未检测到 ${asText(item.cliName)}`}
+                    <br />
+                    适配器：{item.adapterInstalled ? asText(item.adapterPath, "") : `未检测到 ${asText(item.packageName)}`}
+                    {!item.adapterInstalled ? (item.npxInstalled ? "（npx 可用）" : "（npx 不可用）") : ""}
+                  </div>
+                  <Button
+                    variant="filled"
+                    icon="link"
+                    loading={integrationBusy === kind}
+                    disabled={!ready || (Boolean(integrationBusy) && integrationBusy !== kind)}
+                    onClick={() => quickConnect(item)}
+                    style={{ width: "100%" }}
+                  >
+                    {ready ? `一键连接 ${asText(item.displayName, kind)}` : "不可用"}
+                  </Button>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </Card>
       <div className="two-column-grid">
         {/* Environment Profiles 列表 + 脱敏详情 */}
         <Card>

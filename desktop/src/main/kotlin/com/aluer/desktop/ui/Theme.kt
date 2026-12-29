@@ -157,18 +157,30 @@ object AluerSpacing {
 
 /** 密度令牌（行高、导航栏宽度、顶栏高度）。 */
 object AluerDensity {
-    val comfortableRowHeight: Dp = 52.dp
+    val comfortableRowHeight: Dp = 56.dp
     val compactRowHeight: Dp = 40.dp
     val navigationRailWidth: Dp = 88.dp
     val topBarHeight: Dp = 64.dp
+
+    /** Android 设置平板双栏：左侧设置主列表宽度 / 右侧内容最大宽度 / 设置列表行最小高度。 */
+    val settingsPaneWidth: Dp = 320.dp
+    val settingsPaneMinWidth: Dp = 280.dp
+    val settingsContentMaxWidth: Dp = 1120.dp
+    val settingsRowHeight: Dp = 64.dp
+    val settingsIconSize: Dp = 40.dp
 }
 
-/** 形状令牌。 */
+/**
+ * 形状令牌。
+ *
+ * WHY：参考 Android 系统设置的圆角风格（分组卡片 24dp、大容器 28dp），
+ * 统一放大圆角令牌，页面与组件直接使用 MaterialTheme.shapes。
+ */
 val AluerShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 

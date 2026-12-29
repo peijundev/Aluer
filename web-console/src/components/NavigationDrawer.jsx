@@ -9,6 +9,7 @@ import Icon from "./Icon.jsx";
  */
 export const NAV_ITEMS = [
   { id: "overview", label: "总览", icon: "dashboard" },
+  { id: "server", label: "服务器", icon: "dns" },
   { id: "agents", label: "Agents", icon: "smart_toy" },
   { id: "acp", label: "ACP", icon: "auto_awesome" },
   { id: "hooks", label: "Hooks", icon: "extension" },

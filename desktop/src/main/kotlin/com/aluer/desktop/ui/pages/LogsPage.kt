@@ -51,6 +51,7 @@ import com.aluer.desktop.ui.LoadingState
 import com.aluer.desktop.ui.log.LogPalette
 import com.aluer.desktop.ui.log.LogRow
 import com.aluer.desktop.ui.log.formatLogTime
+import com.aluer.desktop.ui.settings.SettingsSearchBar
 import com.aluer.protocol.log.LogEntry
 import com.aluer.protocol.log.LogLevels
 import com.aluer.protocol.log.LogSources
@@ -139,14 +140,12 @@ fun LogsPage(appState: AppState) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "全量日志", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "共 ${logs.entries.size} 条 · 显示 ${filtered.size} 条 · 来源/级别筛选与关键字高亮；开启 Verbose 查看 DEBUG/TRACE 输出",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "共 ${logs.entries.size} 条 · 显示 ${filtered.size} 条 · 开启 Verbose 查看 DEBUG/TRACE 输出",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -207,17 +206,11 @@ fun LogsPage(appState: AppState) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
         ) {
-            OutlinedTextField(
+            SettingsSearchBar(
                 value = search,
                 onValueChange = { search = it },
                 modifier = Modifier.weight(1f),
-                singleLine = true,
-                label = { Text("搜索日志（消息、logger、异常栈；匹配文字高亮）") },
-                trailingIcon = {
-                    if (search.isNotEmpty()) {
-                        TextButton(onClick = { search = "" }) { Text("清除") }
-                    }
-                },
+                placeholder = "搜索日志（消息、logger、异常栈）",
             )
             OutlinedButton(onClick = {
                 val text = filtered.joinToString("\n") { entry ->

@@ -1,9 +1,9 @@
 // desktop：Compose Multiplatform Desktop GUI 库（Material 3 设计语言）
 //
-// 已合并入 Aluer 本体 JAR（engine-server / serverguard.jar），由 AluerLauncher 在同一 JVM，
-// 进程中与 Spring Boot CLI 一同启动；不再产出独立的桌面安装包或可执行发行版。
-// 本模块保留为 GUI 代码库与单元测试模块，并作为 engine-server 的运行时依赖。
-// 仍支持通过 HTTP/SSE 连接远程引擎（独立模式由 AluerLauncher 传参控制）。
+// 已合并入 Aluer 本体 JAR（engine-server / serverguard.jar），由 desktop Profile 下的
+// DesktopGuiLauncher 作为 Spring Bean 在同一 JVM 进程中与 Spring Boot/Spring Shell 一同启动；
+// 不再产出独立的桌面安装包或可执行发行版。本模块保留为 GUI 代码库与单元测试模块，
+// 并作为 engine-server 的运行时依赖。
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 

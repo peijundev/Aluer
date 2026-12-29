@@ -30,6 +30,7 @@ import com.aluer.protocol.env.EnvironmentProfile
 import com.aluer.protocol.env.McpTransport
 import com.aluer.server.AgentRegistry
 import com.aluer.server.logs.EngineLogHub
+import com.aluer.server.logs.LogHub
 import jakarta.annotation.PreDestroy
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -64,9 +65,10 @@ data class AcpPromptOutcome(
  * execute 类工具；文件与终端回调统一受工作区 [PathSandbox] 限制，越界请求由 agent-acp 返回错误。</p>
  */
 @Service
-class AcpEngineService(
+open class AcpEngineService(
     private val config: ServerGuardConfig,
-    private val registry: AgentRegistry
+    private val registry: AgentRegistry,
+    private val logHub: LogHub = EngineLogHub.hub,
 ) {
     private val logger = LoggerFactory.getLogger(AcpEngineService::class.java)
     private val profileStore = EnvironmentProfileStore()
@@ -129,7 +131,7 @@ class AcpEngineService(
             .toAbsolutePath().normalize()
 
     /** 列出全部可用 Environment Profile（用户级目录 + 当前项目 Profile，按 id 去重）。 */
-    fun listProfiles(): List<EnvironmentProfile> {
+    open fun listProfiles(): List<EnvironmentProfile> {
         val result = LinkedHashMap<String, EnvironmentProfile>()
         for (id in profileStore.listUserProfileIds()) {
             runCatching { profileStore.loadUserProfile(id) }.getOrNull()?.let { result[it.id] = it }
@@ -139,12 +141,12 @@ class AcpEngineService(
     }
 
     /** 读取指定 id 的 Profile；不存在返回 null。 */
-    fun loadProfile(profileId: String): EnvironmentProfile? {
+    open fun loadProfile(profileId: String): EnvironmentProfile? {
         return runCatching { profileStore.load(profileId, projectDir()) }.getOrNull()
     }
 
     /** 保存用户级 Profile。 */
-    fun saveProfile(profile: EnvironmentProfile): EnvironmentProfile {
+    open fun saveProfile(profile: EnvironmentProfile): EnvironmentProfile {
         profileStore.saveUserProfile(profile)
         return profile
     }
@@ -203,7 +205,7 @@ class AcpEngineService(
      * @throws IllegalArgumentException Profile 或 Agent 不存在、必要命令缺失
      * @throws IllegalStateException 子进程启动或 initialize 握手失败
      */
-    fun startAgent(profileId: String, agentId: String): Map<String, Any?> {
+    open fun startAgent(profileId: String, agentId: String): Map<String, Any?> {
         synchronized(startLock) {
             val profile = loadProfile(profileId)
                 ?: throw IllegalArgumentException("未找到 Environment Profile: $profileId")
@@ -247,7 +249,7 @@ class AcpEngineService(
                         upper.contains("DEBUG") || upper.contains("TRACE") -> LogLevels.DEBUG
                         else -> LogLevels.INFO
                     }
-                    EngineLogHub.hub.publish(
+                    logHub.publish(
                         LogEntry(
                             level = level,
                             source = LogSources.ACP,
@@ -310,7 +312,7 @@ class AcpEngineService(
     }
 
     /** 停止指定 ACP Agent 并释放子进程与回调资源。 */
-    fun stopAgent(agentId: String): Boolean {
+    open fun stopAgent(agentId: String): Boolean {
         val handle = handles.remove(agentId) ?: return false
         handle.close()
         registry.markOffline(agentId, "ACP Agent stopped")

@@ -154,9 +154,10 @@ cd ..
 ./gradlew dist --console=plain
 # Artifacts: dist/serverguard.jar, dist/serverguard-agent.jar (dist/ is git-ignored)
 
-# Start the Aluer main artifact (terminal CLI + GUI in one JAR); headless environments run CLI only
+# Start the Aluer main artifact (standard Spring Boot entry; form selected by Spring Profile)
 java -jar dist/serverguard.jar
-java -jar dist/serverguard.jar --headless
+java -jar dist/serverguard.jar --spring.profiles.active=desktop
+java -jar dist/serverguard.jar --spring.profiles.active=server
 ```
 
 > The legacy Maven build (`pom.xml`, bundled `apache-maven-3.9.6/`, `mvn` commands) has been removed. Gradle Wrapper and dependency resolution use Aliyun mirrors first (see `gradle/wrapper/gradle-wrapper.properties` and `settings.gradle.kts`). The old `frontend/` directory is superseded by `web-console/` and is no longer part of the build.
@@ -298,7 +299,7 @@ See [`docs/ACP.md`](docs/ACP.md) and [`docs/ENV.md`](docs/ENV.md) for details.
 
 `env-manager` (pure Kotlin) shares one Profile model across the engine and Web/Desktop clients:
 
-- **Profiles**: user-level `~/.aluer/envs/<id>.yaml` and project-level `<projectDir>/.aluer/env.yaml`; atomic writes with 0600 permissions; redacted export.
+- **Profiles**: user-level `<AluerDir>/data/envs/<id>.yaml` (migrated from legacy `~/.aluer/envs` on startup) and project-level `<projectDir>/.aluer/env.yaml`; atomic writes with 0600 permissions; redacted export.
 - **Variables**: `DotenvParser` + `EnvironmentVariableResolver` with priority **process env < Profile dotenv files (in order) < Profile inline vars**.
 - **Redaction**: `SecretRedactor` covers camelCase/snake_case/kebab-case keys and Map/JSON/text/Profile output.
 - **Workspace & Minecraft snapshot**: validates workspace paths and rule files (`CLAUDE.md`, `AGENTS.md`), scans the Minecraft server directory for server JAR, plugins, worlds, logs, Agent JAR SHA-256 and RCON settings (no plaintext passwords).
@@ -311,7 +312,7 @@ See [`docs/ENV.md`](docs/ENV.md) for details.
 ## Material 3 Console & Desktop Client
 
 - **Web console** (`web-console/`): Vite 6 + React 19 + Material 3 design language. `npm ci && npm run build` outputs to `engine-server/src/main/resources/static` (served by the engine). Dev server listens on `0.0.0.0:4173` and proxies `/api` to `http://localhost:8080`. Pages: Overview (SSE live stream), Agents, ACP, Hooks, Environment, Modules, Network, Audit, Settings (engine URL, API token, refresh interval, theme, connection test).
-- **GUI (merged into the Aluer main JAR)**: Compose Multiplatform 1.13.0 + Material 3 with Overview, Agents, ACP, Hooks, Environment, Modules, Network, Audit, Logs and Settings pages. Running `java -jar dist/serverguard.jar` (or `./aluer`) launches the Spring Boot engine, the terminal Spring Shell (CLI) and the GUI window in one process; headless environments run CLI only, and `--headless` forces CLI. First launch shows a setup wizard with a **self-hosted** flow: pick a Paper version (live Fill v3 catalog) → download with SHA-256 verification (black installer console) → review and accept EULA → initialize the server, inject the Agent plugin, start Paper and take over via RCON. The Logs page streams engine/Minecraft/installer/ACP/desktop logs with filters, search highlighting, Verbose (DEBUG/TRACE) and SSE. Only two release artifacts are produced: `dist/serverguard.jar` (Aluer main: CLI + GUI) and `dist/serverguard-agent.jar` (Agent plugin). See `docs/DESKTOP_CLIENT.md`, `docs/SELF_HOSTED_SETUP.md`, `docs/LOGGING.md`.
+- **GUI (merged into the Aluer main JAR)**: Compose Multiplatform 1.13.0 + Material 3 with `logo.png` branding in the navigation rail and setup wizard; pages: Overview, Server, Agents, ACP, Hooks, Environment, Modules, Network, Audit, Logs and Settings. Entry point is the standard Spring Boot main class `com.aluer.ServerGuardApplication` with `desktop`/`cli`/`server`/`dev` profiles (legacy flags remain supported). All local data lives under `<AluerDir>/data` (config/state/logs/cache/env profiles/managed Java/npm cache/reports/plugins) and `<AluerDir>/server/<instanceId>` (Paper instances); legacy `~/.aluer` and old default server dirs are migrated automatically on startup. The **Server page** manages multiple Paper 1.17+ instances (Fill v3 stable/prerelease versions and arbitrary builds, auto-provisioned Temurin Java under `data/java`) with start/restart/stop, live console, server-identity broadcast and native player controls (kick/ban/pardon/op/deop/whitelist/list). The **full Settings center** edits all `serverguard.*`/`aluer.*` configuration persisted to `data/config/aluer.yml` (secrets masked, restart-required markers, live apply where safe). **ACP quick-connect** detects local Claude Code / Codex and starts missing adapters via `npx -y @zed-industries/claude-code-acp` / `@zed-industries/codex-acp` (cached in `data/npm-cache`). Only two release artifacts are produced: `dist/serverguard.jar` and `dist/serverguard-agent.jar`. See `docs/DESKTOP_CLIENT.md`, `docs/SELF_HOSTED_SETUP.md`, `docs/SERVER_MANAGEMENT.md`, `docs/CONFIGURATION.md`, `docs/LOGGING.md`.
 - The old `frontend/` directory and legacy static console assets are superseded by `web-console/`; Vite clears the engine static directory during builds to avoid stale assets.
 
 ---

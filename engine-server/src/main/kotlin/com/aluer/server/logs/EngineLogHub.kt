@@ -91,12 +91,14 @@ class LogHub(
         source: String? = null,
         jobId: String? = null,
         query: String? = null,
+        instanceId: String? = null,
     ): LogHistoryPage {
         val safeLimit = limit.coerceIn(1, MAX_HISTORY_LIMIT)
         val needle = query?.trim().orEmpty()
         val min = minLevel?.takeIf { it.isNotBlank() }
         val src = source?.trim()?.takeIf { it.isNotEmpty() }
         val job = jobId?.trim()?.takeIf { it.isNotEmpty() }
+        val inst = instanceId?.trim()?.takeIf { it.isNotEmpty() }
         val matched = ArrayList<LogEntry>()
         synchronized(lock) {
             val iterator = entries.descendingIterator()
@@ -106,6 +108,7 @@ class LogHub(
                 if (min != null && !LogLevels.atLeast(entry.level, min)) continue
                 if (src != null && entry.source != src) continue
                 if (job != null && entry.fields["jobId"] != job) continue
+                if (inst != null && entry.fields["instanceId"] != inst) continue
                 if (needle.isNotEmpty() && !matchesQuery(entry, needle)) continue
                 matched.add(entry)
             }
@@ -126,17 +129,20 @@ class LogHub(
         source: String? = null,
         jobId: String? = null,
         limit: Int = MAX_HISTORY_LIMIT,
+        instanceId: String? = null,
     ): List<LogEntry> {
         val result = ArrayList<LogEntry>()
         val min = minLevel?.takeIf { it.isNotBlank() }
         val src = source?.trim()?.takeIf { it.isNotEmpty() }
         val job = jobId?.trim()?.takeIf { it.isNotEmpty() }
+        val inst = instanceId?.trim()?.takeIf { it.isNotEmpty() }
         synchronized(lock) {
             for (entry in entries) {
                 if (entry.seq <= afterSeq) continue
                 if (min != null && !LogLevels.atLeast(entry.level, min)) continue
                 if (src != null && entry.source != src) continue
                 if (job != null && entry.fields["jobId"] != job) continue
+                if (inst != null && entry.fields["instanceId"] != inst) continue
                 result.add(entry)
                 if (result.size >= limit) break
             }
@@ -150,8 +156,9 @@ class LogHub(
         source: String? = null,
         jobId: String? = null,
         queueCapacity: Int = DEFAULT_SUBSCRIBER_CAPACITY,
+        instanceId: String? = null,
     ): Subscription {
-        val subscription = Subscription(minLevel, source, jobId, queueCapacity)
+        val subscription = Subscription(minLevel, source, jobId, queueCapacity, instanceId)
         subscribers.add(subscription)
         return subscription
     }
@@ -171,10 +178,12 @@ class LogHub(
         source: String?,
         jobId: String?,
         queueCapacity: Int,
+        instanceId: String? = null,
     ) : AutoCloseable {
         private val min = minLevel?.takeIf { it.isNotBlank() }
         private val src = source?.trim()?.takeIf { it.isNotEmpty() }
         private val job = jobId?.trim()?.takeIf { it.isNotEmpty() }
+        private val inst = instanceId?.trim()?.takeIf { it.isNotEmpty() }
         internal val queue = ArrayBlockingQueue<LogEntry>(queueCapacity.coerceAtLeast(16))
         internal val dropped = AtomicLong(0L)
         private val closed = AtomicBoolean(false)
@@ -184,6 +193,7 @@ class LogHub(
             if (min != null && !LogLevels.atLeast(entry.level, min)) return false
             if (src != null && entry.source != src) return false
             if (job != null && entry.fields["jobId"] != job) return false
+            if (inst != null && entry.fields["instanceId"] != inst) return false
             return true
         }
 

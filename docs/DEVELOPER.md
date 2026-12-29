@@ -128,7 +128,7 @@ Aluer/
 │       ├── config/ServerGuardConfig.java
 │       ├── model/                      # AlertEvent/AlertType/MetricsData
 │       ├── platform/                   # MinecraftVersion/PlatformType/PlatformDetector/BukkitCompat
-│       └── ...                         # RconClient、旧 AgentMessage、ServiceRegistry
+│       └── ...                         # RconClient、旧 AgentMessage
 ├── security/
 │   ├── anticheat/                      # com.aluer.anticheat.{combat,movement,world,player}
 │   │   └── src/main/java/ac/grim/...   # Grim 数学库移植（保留原包名）
@@ -281,7 +281,7 @@ if (!config.getSecurity().getSuperEvolution().isAntiKillAura()) {
 ### 6. Kotlin 新模块约定
 
 - `protocol`、`env-manager`、`agent-acp`、`intelligence:hooks`、`agent-plugin`、`desktop` 与 `engine-server` 新代码均为 Kotlin，数据模型优先使用 `data class` + `kotlinx.serialization`。
-- 跨模块依赖通过接口/端口解耦：例如业务模块通过 `intelligence:hooks` 的 `HookAiPort` 访问 Hook 能力，由 `engine-server` 的 `HookService` 实现注入；`core` 的 `ServiceRegistry` 供不依赖 Spring 的 `PluginManager` 按类型获取 Bean。
+- 跨模块依赖通过接口/端口解耦：例如业务模块通过 `intelligence:hooks` 的 `HookAiPort` 访问 Hook 能力，由 `engine-server` 的 `HookService` 实现注入；不依赖 Spring 的 `PluginManager` 通过 `setServiceLookup` 接收由 `PluginSystemService` 注入的 `ApplicationContext::getBean` 查找函数。
 - 安全边界：`ApiTokenFilter` 对 `/api/**` 统一校验令牌；`SecretRedactor` 对 Profile、接口返回与日志脱敏；`PathSandbox` 限制 ACP 文件系统回调在工作区内。
 
 ---
@@ -603,7 +603,7 @@ class XxxEventListener(
 - `protocol` 的 `com.aluer.protocol.acp`：ACP JSON-RPC 2.0 信封与全部协议 DTO。
 - `agent-acp`：`AcpProcessManager`（子进程启动/停止/重启）、`StdioJsonRpcTransport`（NDJSON 行协议）、`AcpClient`（initialize/authenticate/session/new/load/prompt/cancel、流式事件）、`DefaultPermissionHandler`、`FsHandler` + `PathSandbox`（工作区根目录约束）、`TerminalHandler`、`AcpEventMapper`。
 - `engine-server` 的 `com.aluer.server.acp.AcpEngineService`：
-  - 基于 `EnvironmentProfileStore` 管理 Profile（`~/.aluer/envs/<id>.yaml` 与项目 `.aluer/env.yaml`）；
+  - 基于 `EnvironmentProfileStore` 管理 Profile（`<Aluer目录>/data/envs/<id>.yaml` 与项目 `.aluer/env.yaml`）；
   - 按 Profile 的 `acpAgents` 配置启动 Agent：显式 `command` 优先；预设 `CLAUDE_CODE` 回退 `claude-code-acp`，`CODEX` 回退 `codex-acp`，`CUSTOM` 必须显式配置命令；
   - 工作区根：Agent `cwd` → Profile 工作区 `cwd` → 项目目录；环境变量由 `EnvironmentLoadService` 解析（进程环境 < dotenv 文件 < Profile 内联 vars）并合并 Agent `envVars`；
   - 权限模式：`READ_ONLY`（默认，仅自动允许 read/search/think 类工具）、`WORKSPACE_WRITE`（自动允许但拒绝 execute 类工具）、`FULL_ACCESS`（全允许）；
@@ -652,7 +652,7 @@ REST 接口（`HookController`）：
 - `DotenvParser`：解析注释、空行、`export`、引号/转义、`${VAR}` 展开，支持前向引用与循环引用安全降级。
 - `EnvironmentVariableResolver`：优先级 **进程环境 < Profile 指定 dotenv 文件（按顺序）< Profile 内联 vars**；相对路径基于 Profile 工作区 cwd。
 - `SecretRedactor`：按 camelCase/snake_case/kebab-case 识别敏感键，支持 Map/JSON/文本/Profile 脱敏，`*Ref/*Refs` 引用键不误脱敏。
-- `EnvironmentProfileStore`：用户级 `~/.aluer/envs/<id>.yaml` 与项目级 `<projectDir>/.aluer/env.yaml`，原子写与 0600 权限，`exportRedacted` 输出脱敏 YAML。
+- `EnvironmentProfileStore`：用户级 `<Aluer目录>/data/envs/<id>.yaml` 与项目级 `<projectDir>/.aluer/env.yaml`，原子写与 0600 权限，`exportRedacted` 输出脱敏 YAML。
 - `WorkspaceContextLoader`：校验工作区、收集规则文件（`CLAUDE.md`、`AGENTS.md` 等）、过滤禁用的 MCP Server，生成 ACP 会话上下文。
 - `MinecraftEnvironmentLoader`：只读扫描服务器目录，生成服务端 JAR、plugins、世界、日志、Agent JAR SHA-256、`server.properties` 端口/RCON 配置（不保存明文密码）等快照。
 - `EnvironmentLoadService`：编排「结构校验 → 环境变量解析与脱敏 → 工作区上下文 → Minecraft 快照 → 六项就绪检查（engine、minecraft-server、agent、acp-agent、workspace、hook）」；仅 ERROR 阻塞就绪。
@@ -928,7 +928,8 @@ public class AntiKillAuraService {
 
 - `engine-server/build.gradle.kts`：应用 Kotlin JVM 与 Spring Boot 插件；`springBoot.mainClass = "com.aluer.ServerGuardApplication"`；`tasks.bootJar.archiveFileName = "serverguard.jar"`；聚合全部领域模块、`agent-acp`、`env-manager`、`protocol` 等。
 - `agent-plugin/build.gradle.kts`：应用 Kotlin JVM 与 `java-library`；`tasks.jar.archiveFileName = "serverguard-agent.jar"`，将 Kotlin 标准库、kotlinx.serialization、`protocol`/`core` 合并进插件 JAR，并排除 `gson`、`slf4j-api`、`paper-api`、`junit` 等服务端已提供/测试依赖与签名文件；Paper/Bukkit API 仅 `compileOnly`。
-- `desktop/build.gradle.kts`：应用 Kotlin JVM/Compose 插件，作为 GUI 库由 `engine-server` 运行时依赖合并进 `serverguard.jar`；不再配置独立桌面安装包。Aluer 本体入口为 `com.aluer.launcher.AluerLauncher`。
+- `desktop/build.gradle.kts`：应用 Kotlin JVM/Compose 插件，作为 GUI 库由 `engine-server` 运行时依赖合并进 `serverguard.jar`；不再配置独立桌面安装包。Aluer 本体入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`（`AluerStartupProfiles` 将开关/环境映射为 `desktop`/`cli`/`server` Profile）。
+- `engine-server/src/main/resources/application-*.yml`：`application.yml` 为公共默认配置；`desktop`（GUI + Spring Shell，绑定 `127.0.0.1` 且默认开启自托管）、`cli`（仅交互式 Spring Shell）、`server`（无头服务端，默认关闭交互式 Shell）、`dev`（DEBUG 日志/Verbose 修饰）分别提供 Profile 配置。
 - `web-console`：独立 npm 工程，`scripts/generate-tokens.mjs` 在 `predev`/`prebuild` 生成 Material 3 设计令牌；`vite.config.js` 指定开发端口 `0.0.0.0:4173`、`/api` 代理到 `http://localhost:8080`、构建输出 `../engine-server/src/main/resources/static`（`assetsDir: "console-assets"`、`emptyOutDir: true`）。
 
 ### 关键依赖
@@ -994,5 +995,5 @@ engine-server/src/main/resources/static/
 
 - `serverguard.jar` 是 Spring Boot 可执行 JAR（fat jar），包含引擎、全部领域模块与 Web 控制台静态资源，直接通过 `java -jar serverguard.jar` 运行；**不能**作为 Paper 插件加载。
 - `serverguard-agent.jar` 是独立的 Bukkit/Paper 插件 JAR，复制到 Minecraft 服务端 `plugins/` 目录（或由 `AgentDeployService` 自动注入）加载；插件不启动内嵌 Spring。
-- GUI 与 CLI 已合并进单一 `serverguard.jar`（入口 `com.aluer.launcher.AluerLauncher`），有显示环境同时启动终端与 GUI，无显示环境或 `--headless` 仅 CLI；不再产出独立桌面安装包。
-- 配置与 IDE 运行配置：`.idea/runConfigurations/` 提供 Gradle 运行配置（All Tests / Clean Test / Engine Server 8080 / Desktop Run / Package Engine and Agent）；在 IntelliJ IDEA 中执行一次 Gradle 项目同步（Reload Gradle Project）即可识别各子模块。
+- GUI 与 CLI 已合并进单一 `serverguard.jar`（入口 `com.aluer.ServerGuardApplication`），`desktop` Profile 同时启动终端 Spring Shell 与 GUI，`cli`/`server` Profile 仅终端/无头服务；不再产出独立桌面安装包。
+- 配置与 IDE 运行配置：`.idea/runConfigurations/` 提供 Application 调试配置（`dev,desktop` / `dev,cli` / `dev,server`）、Gradle 运行配置（`dist`、`:engine-server:bootRun`、Web 控制台构建）与测试配置（All Tests / Clean Test / Engine Tests / Selfhost Tests / Desktop Tests）；在 IntelliJ IDEA 中执行一次 Gradle 项目同步（Reload Gradle Project）即可识别各子模块。

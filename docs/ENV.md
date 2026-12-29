@@ -30,7 +30,7 @@ Environment Manager 用于在管理界面一键"载入一整个 env"：环境档
 - `DotenvParser`：解析注释、空行、`export` 前缀、单/双引号、双引号转义、无引号内联注释、`${VAR}` 展开；支持前向引用、重复键后定义覆盖与 `${KEY}` 引用前值；循环引用/缺失变量安全降级为空串并记录 warning。
 - `EnvironmentVariableResolver`：优先级 **进程环境 < Profile 指定 dotenv 文件（按顺序）< Profile 内联 vars**；相对路径基于 Profile 工作区 cwd；返回 `ResolvedEnvironment`（明文注入 Map、脱敏 Map、secretKeys、已加载/缺失文件、warnings），其 `toString` 已脱敏。
 - `SecretRedactor`：按 camelCase/snake_case/kebab-case 识别敏感键（TOKEN/SECRET/KEY/PASSWORD/PASSWD/PWD/CREDENTIAL/AUTH/BEARER/PASSPHRASE 等；`*Ref/*Refs` 引用键不误脱敏），支持 Map、JSON、文本（KEY=VALUE/JSON/YAML/Bearer/Basic/已知明文）与 Profile 脱敏。
-- `EnvironmentProfileStore`：用户级 `~/.aluer/envs/<id>.yaml` 与项目级 `<projectDir>/.aluer/env.yaml`；临时文件原子写 + POSIX 600 权限；`exportRedacted` 输出脱敏 YAML；id 严格校验防止路径穿越。
+- `EnvironmentProfileStore`：用户级 `<Aluer目录>/data/envs/<id>.yaml`（启动时自动从旧 `~/.aluer/envs` 迁移）与项目级 `<projectDir>/.aluer/env.yaml`；临时文件原子写 + POSIX 600 权限；`exportRedacted` 输出脱敏 YAML；id 严格校验防止路径穿越。
 - `WorkspaceContextLoader`：校验 `cwd` 必须为绝对路径且存在的目录、校验 `additionalDirectories`、收集规则文件（默认单文件上限 256 KiB，防超大文件）、过滤禁用 MCP Server，生成 `AcpSessionContext`。
 - `MinecraftEnvironmentLoader`：只读扫描服务器目录，生成 `MinecraftServerSnapshot`（服务端 JAR 候选与选定 JAR、plugins 列表与数量、世界目录及 level.dat、最新日志路径与尾部摘要、Agent JAR 存在性与 SHA-256、配置文件、`server.properties` 端口与 RCON 配置——密码只记录是否配置与变量名引用，不保存明文）。
 - `EnvironmentLoadService`：编排「结构校验 → 环境变量解析与脱敏 → 工作区上下文 → Minecraft 快照 → 六项就绪检查（engine、minecraft-server、agent、acp-agent、workspace、hook）」；仅 ERROR 阻塞就绪，WARNING（如未配置 Hook/ACP Agent、规则文件缺失）不阻塞；结果对象 `toString` 脱敏。

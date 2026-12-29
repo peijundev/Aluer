@@ -286,14 +286,11 @@ private fun OverviewHeading(data: OverviewData) {
         horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text = data.title, style = MaterialTheme.typography.headlineSmall)
-            if (data.subtitle.isNotBlank()) {
-                Text(
-                    text = data.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = data.subtitle.ifBlank { "实时态势与健康概览" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Column(horizontalAlignment = Alignment.End) {
             SeverityBadge(

@@ -8,6 +8,7 @@ import { SeverityBadge } from "../components/SeverityBadge.jsx";
 import { Dialog } from "../components/Dialog.jsx";
 import { Field, Switch } from "../components/FormControls.jsx";
 import { asRecord, asText, formatDateTime } from "../utils/format.js";
+import EngineConfigPanel from "../components/EngineConfigPanel.jsx";
 
 const SSE_META = {
   live: { level: "success", label: "SSE 实时", description: "SSE 总览流已连接并持续推送数据，后台轮询已暂停。" },
@@ -423,6 +424,10 @@ export default function SettingsPage() {
             </div>
           </Card>
         </div>
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <EngineConfigPanel />
       </div>
 
       <Dialog

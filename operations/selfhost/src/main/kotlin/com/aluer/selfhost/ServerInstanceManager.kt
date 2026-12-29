@@ -1,0 +1,795 @@
+package com.aluer.selfhost
+
+import com.aluer.config.ServerGuardConfig
+import com.aluer.paths.AluerPaths
+import com.aluer.protocol.log.LogEntry
+import com.aluer.protocol.log.LogLevels
+import com.aluer.protocol.log.LogSources
+import com.aluer.protocol.server.ServerCommandResponse
+import com.aluer.protocol.server.ServerConfigDto
+import com.aluer.protocol.server.ServerConfigUpdateRequest
+import com.aluer.protocol.server.ServerConfigUpdateResponse
+import com.aluer.protocol.server.ServerCreateInstanceRequest
+import com.aluer.protocol.server.ServerDownloadRequest
+import com.aluer.protocol.server.ServerIconInfoDto
+import com.aluer.protocol.server.ServerInstanceDto
+import com.aluer.protocol.server.ServerOperationResponse
+import com.aluer.protocol.server.ServerPlayerActionRequest
+import com.aluer.protocol.server.ServerPlayerActionResponse
+import com.aluer.protocol.server.ServerPlayersResponse
+import com.aluer.protocol.server.ServerUpdateInstanceRequest
+import com.aluer.protocol.setup.DownloadRequestDto
+import com.aluer.protocol.setup.SetupPhases
+import com.aluer.service.RconClient
+import org.slf4j.LoggerFactory
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 多实例 Paper 服务端管理器。
+ *
+ * <p>每个实例拥有独立的目录、进程管理器、RCON 端点与自托管状态机
+ * （复用 [SelfHostedSetupService] 现有下载/EULA/初始化逻辑）；本类负责实例 CRUD、
+ * 启停/重启、控制台命令、广播与原生玩家管理命令。</p>
+ */
+open class ServerInstanceManager(
+    val store: ServerInstanceStore,
+    private val config: ServerGuardConfig,
+    private val paperApiClient: PaperApiClient,
+    private val downloadService: PaperDownloadService,
+    private val eulaService: EulaService,
+    private val serverPropertiesStore: ServerPropertiesStore,
+    private val pluginProvisioner: AgentPluginProvisioner,
+    private val logPublisher: (LogEntry) -> Unit = {},
+    private val agentConnectedProvider: (String) -> Boolean = { false },
+    private val enginePortProvider: EnginePortProvider = EnginePortProvider { 8080 },
+    private val secretRegistrar: (String) -> Unit = {},
+    private val auditHook: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    private val managedJavaManager: ManagedJavaRuntimeManager? = null,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private val logger = LoggerFactory.getLogger(ServerInstanceManager::class.java)
+    private val iconStore = ServerIconStore()
+    private val instances = ConcurrentHashMap<String, ManagedInstance>()
+    private val restarting = ConcurrentHashMap<String, AtomicBoolean>()
+    private val restartExecutor = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "aluer-instance-restart").apply { isDaemon = true }
+    }
+
+    /** 单个实例的运行时组件集合。 */
+    inner class ManagedInstance(val id: String) {
+        val logSink: SelfHostLogSink = SelfHostLogSink { entry ->
+            val withInstance = entry.copy(fields = entry.fields + mapOf("instanceId" to id))
+            try {
+                logPublisher(withInstance)
+            } catch (_: Throwable) {
+                // 日志发布失败不影响实例运行
+            }
+        }
+
+        val processManager: MinecraftServerProcessManager = MinecraftServerProcessManager(
+            logSink = logSink,
+            defaultStartupTimeoutSeconds = config.selfhost.startupTimeoutSeconds.toLong().takeIf { it > 0 } ?: 180L,
+        )
+
+        val rconClient: RconClient = RconClient(config)
+
+        val rconTakeover: RconTakeoverService = RconTakeoverService(
+            config = config,
+            rconClient = rconClient,
+            logSink = logSink,
+            secretRegistrar = secretRegistrar,
+            auditHook = auditHook,
+            syncCoreConfig = store.defaultInstanceId() == id,
+        )
+
+        val setupService: SelfHostedSetupService = SelfHostedSetupService(
+            config = config,
+            stateStore = store.stateRepository(id),
+            paperApiClient = paperApiClient,
+            downloadService = downloadService,
+            eulaService = eulaService,
+            serverPropertiesStore = serverPropertiesStore,
+            pluginProvisioner = pluginProvisioner,
+            processManager = processManager,
+            rconTakeover = rconTakeover,
+            logSink = logSink,
+            agentConnectedProvider = agentConnectedProvider,
+            enginePortProvider = enginePortProvider,
+            secretRegistrar = secretRegistrar,
+            clock = clock,
+            defaultServerDirProvider = {
+                store.get(id)?.state?.serverDir
+                    ?: store.serverRoot.resolve(id).toAbsolutePath().normalize().toString()
+            },
+            managedJavaManager = managedJavaManager,
+        )
+
+        fun shutdown() {
+            runCatching { setupService.shutdown() }
+            runCatching { rconTakeover.shutdown() }
+            runCatching { processManager.shutdown() }
+            runCatching { rconClient.close() }
+        }
+    }
+
+    fun ensureDefaultInstance(): ServerInstance = store.ensureDefaultInstance()
+
+    /** 旧单实例 API 使用的默认实例服务。 */
+    fun defaultSetupService(): SelfHostedSetupService = managed(store.ensureDefaultInstance().id).setupService
+
+    fun managed(id: String): ManagedInstance = instances.computeIfAbsent(id) { ManagedInstance(it) }
+
+    fun listInstances(): List<ServerInstance> {
+        val list = store.list()
+        val defaultId = store.defaultInstanceId()
+        return list.sortedWith(compareBy<ServerInstance> { it.id != defaultId }.thenBy { it.createdAt }.thenBy { it.id })
+    }
+
+    fun getInstance(id: String): ServerInstance? = store.get(id)
+
+    /** 是否存在正在运行的托管实例进程；供监控循环在服务端启动前跳过采集与告警。 */
+    fun hasRunningInstance(): Boolean = instances.values.any { managed ->
+        runCatching { managed.processManager.isRunning() }.getOrDefault(false)
+    }
+
+    fun instanceDto(instance: ServerInstance): ServerInstanceDto {
+        val managed = managed(instance.id)
+        val status = managed.setupService.status()
+        val hasProcess = managed.processManager.isRunning()
+        val rconConnected = managed.rconTakeover.isConnected() || status.rconConnected
+        return ServerInstanceDto(
+            id = instance.id,
+            name = instance.name,
+            phase = status.phase,
+            paperVersion = status.paperVersion.ifBlank { instance.state.paperVersion },
+            paperBuild = status.paperBuild ?: instance.state.paperBuild,
+            serverDir = status.serverDir.ifBlank { instance.state.serverDir },
+            serverRunning = hasProcess || status.serverRunning,
+            rconConnected = rconConnected,
+            agentConnected = status.agentConnected,
+            agentId = status.agentId.ifBlank { instance.state.agentId },
+            serverPort = status.serverPort,
+            rconPort = status.rconPort ?: instance.state.rconPort,
+            memoryMb = status.memoryMb,
+            autoStart = status.autoStart,
+            lastError = status.lastError ?: instance.state.lastError,
+            activeJob = status.activeJob,
+            job = status.job ?: status.activeJob,
+            eulaAcceptedAt = status.eulaAcceptedAt ?: instance.state.eulaAcceptedAt,
+            javaPath = status.javaPath.ifBlank { instance.state.javaPath },
+            managedJava = instance.managedJava || isManagedJavaPath(status.javaPath.ifBlank { instance.state.javaPath }),
+            jvmFlags = instance.state.jvmFlags,
+            createdAt = instance.createdAt,
+            updatedAt = instance.updatedAt,
+            default = store.defaultInstanceId() == instance.id,
+            enabled = config.selfhost.isEnabled(),
+        )
+    }
+
+    fun listDtos(): List<ServerInstanceDto> = listInstances().map { instanceDto(it) }
+
+    fun createDocumented(request: ServerCreateInstanceRequest): ServerInstanceDto {
+        val instance = createInstance(request)
+        return instanceDto(instance)
+    }
+
+    fun createInstance(request: ServerCreateInstanceRequest): ServerInstance {
+        val requestedId = request.id.trim().takeIf { it.isNotEmpty() }
+        if (requestedId != null) ServerInstanceStore.validateInstanceId(requestedId)
+        val memory = request.memoryMb.takeIf { it > 0 } ?: config.selfhost.defaultMemoryMb.coerceAtLeast(256)
+        if (memory < MinecraftServerProcessManager.MIN_MEMORY_MB || memory > MinecraftServerProcessManager.MAX_MEMORY_MB) {
+            throw SetupValidationException("内存设置超出范围（${MinecraftServerProcessManager.MIN_MEMORY_MB}-${MinecraftServerProcessManager.MAX_MEMORY_MB} MB）: $memory")
+        }
+        request.serverPort?.let { if (it !in 1..65535) throw SetupValidationException("serverPort 无效: $it") }
+        request.rconPort?.let { if (it !in 1..65535) throw SetupValidationException("rconPort 无效: $it") }
+        if (request.serverPort != null || request.rconPort != null) {
+            val suggested = store.nextSuggestedPorts()
+            val sp = request.serverPort ?: suggested.first
+            val rp = request.rconPort ?: suggested.second
+            store.validatePorts(sp, rp)
+        }
+        val version = request.paperVersion.trim()
+        if (version.isNotEmpty()) validateSupportedVersion(version)
+        val created = store.create(
+            name = request.name.ifBlank { request.id.ifBlank { "Paper 实例" } },
+            id = requestedId,
+            memoryMb = memory,
+            serverPort = request.serverPort,
+            rconPort = request.rconPort,
+            autoStart = request.autoStart,
+            paperVersion = version,
+        )
+        return created
+    }
+
+    fun updateInstance(id: String, request: ServerUpdateInstanceRequest): ServerInstance {
+        val existing = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = instances[id]
+        val running = managed?.processManager?.isRunning() == true
+        val activeJob = managed?.setupService?.status()?.activeJob != null
+        if (running || activeJob) {
+            throw SetupConflictException("实例运行中或有任务进行中，无法修改配置")
+        }
+        val newState = existing.state.copy(
+            memoryMb = (request.memoryMb ?: existing.state.memoryMb).also {
+                if (it < MinecraftServerProcessManager.MIN_MEMORY_MB || it > MinecraftServerProcessManager.MAX_MEMORY_MB) {
+                    throw SetupValidationException("内存设置超出范围: $it")
+                }
+            },
+            serverPort = request.serverPort ?: existing.state.serverPort,
+            rconPort = request.rconPort ?: existing.state.rconPort,
+            autoStart = request.autoStart ?: existing.state.autoStart,
+            jvmFlags = request.jvmFlags?.let { MinecraftServerProcessManager.validateJvmFlags(it) } ?: existing.state.jvmFlags,
+        )
+        store.validatePorts(newState.serverPort, newState.rconPort, excludeId = id)
+        val updated = existing.copy(
+            name = request.name?.trim()?.takeIf { it.isNotEmpty() } ?: existing.name,
+            state = newState,
+        )
+        val saved = store.update(updated)
+        instances[id]?.setupService?.updateInstanceParameters(
+            memoryMb = newState.memoryMb,
+            serverPort = newState.serverPort,
+            rconPort = newState.rconPort,
+            autoStart = newState.autoStart,
+            jvmFlags = newState.jvmFlags,
+        )
+        return saved
+    }
+
+    /** 删除实例（可选删除实例目录）；运行中或任务进行中不允许删除。 */
+    fun deleteInstance(id: String, deleteFiles: Boolean = false): Boolean {
+        val instance = store.get(id) ?: return false
+        val managed = instances[id]
+        if (managed != null) {
+            val status = managed.setupService.status()
+            if (status.activeJob != null || managed.processManager.isRunning()) {
+                throw SetupConflictException("实例运行中或有任务进行中，请先停止后再删除")
+            }
+        }
+        instances.remove(id)?.shutdown()
+        val deleted = store.delete(id)
+        if (deleted && deleteFiles) {
+            val dir = runCatching { Path.of(instance.state.serverDir).toAbsolutePath().normalize() }.getOrNull()
+            val root = store.serverRoot.toAbsolutePath().normalize()
+            if (dir != null && dir.startsWith(root) && dir != root) {
+                deleteRecursively(dir)
+            } else {
+                logger.warn("跳过删除实例目录（不在 Aluer server 目录内）: {}", instance.state.serverDir)
+            }
+        }
+        return deleted
+    }
+
+    fun setDefaultInstance(id: String): Boolean = store.setDefault(id)
+
+    /** 开始下载/安装新版本 JAR（新实例首次安装）。 */
+    fun startDownload(id: String, request: ServerDownloadRequest): ServerOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = managed(id)
+        if (managed.processManager.isRunning()) {
+            throw SetupConflictException("服务端正在运行，请先停止服务端再下载新版本")
+        }
+        val version = request.version.trim()
+        if (version.isEmpty()) throw SetupValidationException("缺少 Paper 版本 (version)")
+        validateSupportedVersion(version)
+        val sp = request.serverPort ?: instance.state.serverPort
+        val rp = request.rconPort ?: instance.state.rconPort
+        store.validatePorts(sp, rp, excludeId = id)
+        val memory = request.memoryMb ?: instance.state.memoryMb
+        val serverDir = instance.state.serverDir.ifBlank { store.serverRoot.resolve(id).toAbsolutePath().normalize().toString() }
+        val result = managed.setupService.startDownload(
+            DownloadRequestDto(
+                version = version,
+                buildId = request.buildId,
+                serverDir = serverDir,
+                memoryMb = memory,
+                serverPort = sp,
+                rconPort = rp,
+                javaPath = request.javaPath,
+            ),
+        )
+        return ServerOperationResponse(
+            status = "ok",
+            message = result.message ?: "已开始下载 Paper $version",
+            instance = store.get(id)?.let { instanceDto(it) },
+            jobId = result.job?.id,
+        )
+    }
+
+    /**
+     * 切换已有实例的 Paper 版本/build：停止服务端 → 下载新 JAR（失败回滚旧状态）→ 保留世界与配置。
+     */
+    fun switchVersion(id: String, request: ServerDownloadRequest): ServerOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = managed(id)
+        val version = request.version.trim()
+        if (version.isEmpty()) throw SetupValidationException("缺少 Paper 版本 (version)")
+        validateSupportedVersion(version)
+        val currentStatus = managed.setupService.status()
+        if (currentStatus.activeJob != null) throw SetupConflictException("已有任务正在进行")
+        if (instance.state.jarName.isBlank() || instance.state.eulaAcceptedAt == null) {
+            throw SetupConflictException("实例尚未完成初始化，请先完成首次安装")
+        }
+        if (managed.processManager.isRunning()) {
+            managed.setupService.stopServer()
+        }
+        val oldState = store.get(id)?.state ?: instance.state
+        val sp = request.serverPort ?: oldState.serverPort
+        val rp = request.rconPort ?: oldState.rconPort
+        store.validatePorts(sp, rp, excludeId = id)
+        val memory = request.memoryMb ?: oldState.memoryMb
+        val serverDir = oldState.serverDir.ifBlank { store.serverRoot.resolve(id).toAbsolutePath().normalize().toString() }
+        val result = managed.setupService.startDownload(
+            DownloadRequestDto(
+                version = version,
+                buildId = request.buildId,
+                serverDir = serverDir,
+                memoryMb = memory,
+                serverPort = sp,
+                rconPort = rp,
+                javaPath = request.javaPath,
+            ),
+            preserveEula = oldState.eulaAcceptedAt != null,
+            rollbackOnFailure = oldState,
+        )
+        return ServerOperationResponse(
+            status = "ok",
+            message = result.message ?: "已开始切换到 Paper $version",
+            instance = store.get(id)?.let { instanceDto(it) },
+            jobId = result.job?.id,
+        )
+    }
+
+    fun agreeEula(id: String): ServerOperationResponse {
+        val managed = managedRequire(id)
+        val result = managed.setupService.agreeEula()
+        return ServerOperationResponse(
+            status = "ok",
+            message = result.message ?: "已同意 EULA，开始初始化服务端",
+            instance = store.get(id)?.let { instanceDto(it) },
+            jobId = result.job?.id,
+        )
+    }
+
+    fun declineEula(id: String): ServerInstanceDto {
+        managedRequire(id).setupService.declineEula()
+        return store.get(id)?.let { instanceDto(it) } ?: throw SetupValidationException("未找到实例: $id")
+    }
+
+    fun initialize(id: String): ServerOperationResponse {
+        val managed = managedRequire(id)
+        val result = managed.setupService.initialize()
+        return ServerOperationResponse(
+            status = "ok",
+            message = result.message ?: "开始初始化服务端",
+            instance = store.get(id)?.let { instanceDto(it) },
+            jobId = result.job?.id,
+        )
+    }
+
+    fun cancelDownload(id: String): ServerOperationResponse {
+        val managed = managedRequire(id)
+        val cancelled = managed.setupService.cancelDownload()
+        return ServerOperationResponse(
+            status = "ok",
+            message = if (cancelled) "已请求取消下载" else "当前没有可取消的下载任务",
+            instance = store.get(id)?.let { instanceDto(it) },
+        )
+    }
+
+    fun startServer(id: String): ServerOperationResponse {
+        val managed = managedRequire(id)
+        val result = managed.setupService.startServer()
+        return ServerOperationResponse(
+            status = "ok",
+            message = result.message ?: "已提交启动服务端任务",
+            instance = store.get(id)?.let { instanceDto(it) },
+            jobId = result.job?.id,
+        )
+    }
+
+    fun stopServer(id: String): ServerOperationResponse {
+        val managed = managedRequire(id)
+        val status = managed.setupService.stopServer()
+        return ServerOperationResponse(
+            status = "ok",
+            message = if (status.serverRunning) "服务端仍在停止中" else "服务端已停止",
+            instance = store.get(id)?.let { instanceDto(it) },
+        )
+    }
+
+    /** 异步重启：停止当前进程后重新启动并重新接管 RCON；结果通过实例状态轮询查看。 */
+    fun restartServer(id: String): ServerOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = managed(id)
+        val status = managed.setupService.status()
+        if (status.activeJob != null) throw SetupConflictException("已有任务正在进行")
+        if (instance.state.jarName.isBlank() || instance.state.eulaAcceptedAt == null) {
+            throw SetupConflictException("实例尚未初始化，无法重启")
+        }
+        val flag = restarting.computeIfAbsent(id) { AtomicBoolean(false) }
+        if (!flag.compareAndSet(false, true)) {
+            throw SetupConflictException("实例正在重启中")
+        }
+        restartExecutor.execute {
+            try {
+                if (managed.processManager.isRunning() || managed.rconTakeover.isConnected()) {
+                    runCatching { managed.setupService.stopServer() }
+                        .onFailure { publishConsole(managed, LogLevels.ERROR, "重启前停止服务端失败: ${it.message}") }
+                }
+                if (config.selfhost.isEnabled()) {
+                    managed.setupService.startServer()
+                }
+            } catch (e: Exception) {
+                publishConsole(managed, LogLevels.ERROR, "重启服务端失败: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                flag.set(false)
+            }
+        }
+        audit("system", "RESTART_INSTANCE", "instance=$id")
+        return ServerOperationResponse(
+            status = "ok",
+            message = "已提交重启任务",
+            instance = store.get(id)?.let { instanceDto(it) },
+        )
+    }
+
+    fun executeConsoleCommand(id: String, command: String): ServerCommandResponse {
+        val cleaned = validateCommand(command, 1024)
+        val managed = managedRequire(id)
+        val executed = executeOnInstance(managed, cleaned)
+        publishConsole(managed, LogLevels.INFO, "> $cleaned")
+        if (executed.output.isNotBlank()) {
+            publishConsole(managed, LogLevels.INFO, executed.output.take(4000))
+        }
+        audit("console", "CONSOLE_COMMAND", "instance=$id command=${cleaned.take(200)}")
+        return ServerCommandResponse(
+            command = cleaned,
+            output = executed.output,
+            transport = executed.transport,
+            ok = true,
+        )
+    }
+
+    fun broadcast(id: String, message: String): ServerCommandResponse {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) throw SetupValidationException("广播内容不能为空")
+        if (trimmed.length > 512) throw SetupValidationException("广播内容过长（最多 512 字符）")
+        val singleLine = sanitizeText(trimmed, 512)
+        if (singleLine.isEmpty()) throw SetupValidationException("广播内容不能为空")
+        val command = "say $singleLine"
+        val managed = managedRequire(id)
+        val executed = executeOnInstance(managed, command)
+        publishConsole(managed, LogLevels.INFO, "[广播] $singleLine")
+        audit("console", "BROADCAST", "instance=$id message=${singleLine.take(200)}")
+        return ServerCommandResponse(command = command, output = executed.output, transport = executed.transport, ok = true)
+    }
+
+    fun listPlayers(id: String): ServerPlayersResponse {
+        val managed = managedRequire(id)
+        val response = try {
+            executeOnInstance(managed, "list")
+        } catch (e: Exception) {
+            return ServerPlayersResponse(available = false, raw = e.message.orEmpty())
+        }
+        val raw = response.output.trim()
+        if (raw.isEmpty()) return ServerPlayersResponse(available = false, raw = "")
+        return parsePlayerList(raw)
+    }
+
+    fun playerAction(id: String, player: String, request: ServerPlayerActionRequest): ServerPlayerActionResponse {
+        val name = player.trim()
+        val action = request.action.trim().lowercase()
+        val reason = sanitizeText(request.reason, 120)
+        val value = sanitizeText(request.value, 80)
+        val targetIsIp = action == "ban-ip" || action == "pardon-ip"
+        if (targetIsIp && isIpAddress(name)) {
+            // IP 目标允许
+        } else {
+            validatePlayerName(name)
+        }
+        val command = when (action) {
+            "kick" -> "kick $name${if (reason.isNotEmpty()) " $reason" else ""}"
+            "ban" -> "ban $name${if (reason.isNotEmpty()) " $reason" else ""}"
+            "ban-ip" -> "ban-ip $name${if (reason.isNotEmpty()) " $reason" else ""}"
+            "pardon" -> "pardon $name"
+            "pardon-ip" -> "pardon-ip $name"
+            "op" -> "op $name"
+            "deop" -> "deop $name"
+            "whitelist-add" -> "whitelist add $name"
+            "whitelist-remove" -> "whitelist remove $name"
+            "kill" -> "kill $name"
+            "gamemode" -> {
+                val mode = value.ifEmpty { "survival" }
+                if (!Regex("(?i)^(survival|creative|adventure|spectator|[0-3])$").matches(mode)) {
+                    throw SetupValidationException("不支持的 gamemode: $mode")
+                }
+                "gamemode $mode $name"
+            }
+            "teleport" -> {
+                if (value.isBlank()) throw SetupValidationException("teleport 需要目标参数（value）")
+                "tp $name $value"
+            }
+            else -> throw SetupValidationException("不支持的玩家操作: $action")
+        }
+        val managed = managedRequire(id)
+        val executed = executeOnInstance(managed, command)
+        publishConsole(managed, LogLevels.INFO, "[玩家操作] $command")
+        if (executed.output.isNotBlank()) publishConsole(managed, LogLevels.INFO, executed.output.take(2000))
+        audit(name, "PLAYER_${action.uppercase().replace('-', '_')}", "instance=$id output=${executed.output.take(160)}")
+        return ServerPlayerActionResponse(
+            action = action,
+            player = name,
+            command = command,
+            output = executed.output,
+            ok = true,
+        )
+    }
+
+    fun whitelist(id: String, action: String): ServerCommandResponse {
+        val command = when (action.trim().lowercase()) {
+            "on" -> "whitelist on"
+            "off" -> "whitelist off"
+            "list" -> "whitelist list"
+            else -> throw SetupValidationException("不支持的 whitelist 操作: $action（on/off/list）")
+        }
+        val managed = managedRequire(id)
+        val executed = executeOnInstance(managed, command)
+        audit("console", "WHITELIST_${action.uppercase()}", "instance=$id")
+        return ServerCommandResponse(command = command, output = executed.output, transport = executed.transport, ok = true)
+    }
+
+    // ─── 服务器配置（server.properties）与图标（server-icon.png） ───
+
+    /** 读取实例 server.properties（不包含 RCON/端口等受保护键）与服务器图标信息。 */
+    fun getServerConfig(id: String): ServerConfigDto {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val serverDir = resolveServerDir(instance)
+        val rawProperties = serverPropertiesStore.read(serverDir)
+        val safeProperties = rawProperties.filterKeys { it !in ServerPropertiesSchema.PROTECTED_KEYS }
+        val icon = iconStore.read(serverDir)?.toDto() ?: ServerIconInfoDto()
+        val running = instances[id]?.processManager?.isRunning() == true
+        return ServerConfigDto(
+            instanceId = id,
+            serverDir = serverDir.toString(),
+            running = running,
+            serverPort = instance.state.serverPort,
+            rconPort = instance.state.rconPort,
+            properties = safeProperties,
+            entries = ServerPropertiesSchema.entries(safeProperties),
+            icon = icon,
+        )
+    }
+
+    /**
+     * 修改 server.properties 中的可编辑项（MOTD、online-mode、difficulty、白名单等）。
+     *
+     * 文件采用保留式合并写入；实例运行中时配置需重启后生效，可传 `restart=true` 自动提交重启任务。
+     */
+    fun updateServerConfig(id: String, request: ServerConfigUpdateRequest): ServerConfigUpdateResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = instances[id]
+        if (managed?.setupService?.status()?.activeJob != null) {
+            throw SetupConflictException("实例有任务进行中，无法修改服务器配置")
+        }
+        val serverDir = resolveServerDir(instance)
+        val normalized = LinkedHashMap<String, String>()
+        for ((key, value) in request.properties) {
+            normalized[key.trim()] = ServerPropertiesSchema.normalizeProperty(key, value)
+        }
+        val existing = serverPropertiesStore.read(serverDir)
+        val changed = LinkedHashMap<String, String>()
+        for ((key, value) in normalized) {
+            if (existing[key] != value) changed[key] = value
+        }
+        if (changed.isNotEmpty()) {
+            serverPropertiesStore.write(serverDir, changed)
+            audit("console", "UPDATE_SERVER_CONFIG", "instance=$id keys=${changed.keys.joinToString(",")}")
+        }
+        val running = managed?.processManager?.isRunning() == true
+        val shouldRestart = request.restart && changed.isNotEmpty() && running
+        if (shouldRestart) {
+            runCatching { restartServer(id) }
+                .onFailure { logger.warn("保存服务器配置后自动重启实例 {} 失败: {}", id, it.message) }
+        }
+        return ServerConfigUpdateResponse(
+            status = if (changed.isEmpty()) "unchanged" else "saved",
+            restartRequired = running && changed.isNotEmpty(),
+            restarting = shouldRestart,
+            changedKeys = changed.keys.toList(),
+            config = getServerConfig(id),
+        )
+    }
+
+    /** 设置服务器图标（Base64 PNG，必须为 64x64 且不超过 512 KB）。 */
+    fun updateServerIcon(id: String, pngBase64: String, restart: Boolean = false): ServerConfigUpdateResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = instances[id]
+        if (managed?.setupService?.status()?.activeJob != null) {
+            throw SetupConflictException("实例有任务进行中，无法修改服务器图标")
+        }
+        val raw = pngBase64.trim()
+        val encoded = if (raw.startsWith("data:", ignoreCase = true) && raw.contains("base64,")) {
+            raw.substringAfter("base64,").trim()
+        } else {
+            raw
+        }
+        if (encoded.isEmpty()) throw SetupValidationException("图标内容不能为空")
+        if (encoded.length > 1024 * 1024) throw SetupValidationException("图标文件过大（最多 512 KB）")
+        val bytes = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (e: IllegalArgumentException) {
+            throw SetupValidationException("图标 Base64 内容无效", e)
+        }
+        val serverDir = resolveServerDir(instance)
+        val previous = iconStore.read(serverDir)
+        val saved = iconStore.save(serverDir, bytes)
+        val changed = previous?.sha256 != saved.sha256
+        if (changed) audit("console", "UPDATE_SERVER_ICON", "instance=$id size=${saved.bytes.size}")
+        return finishIconUpdate(id, changed, restart)
+    }
+
+    /** 删除服务器图标 server-icon.png。 */
+    fun deleteServerIcon(id: String, restart: Boolean = false): ServerConfigUpdateResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = instances[id]
+        if (managed?.setupService?.status()?.activeJob != null) {
+            throw SetupConflictException("实例有任务进行中，无法修改服务器图标")
+        }
+        val serverDir = resolveServerDir(instance)
+        val deleted = iconStore.delete(serverDir)
+        if (deleted) audit("console", "DELETE_SERVER_ICON", "instance=$id")
+        return finishIconUpdate(id, deleted, restart)
+    }
+
+    /** 读取 server-icon.png 原始字节（供 GET 图标接口）。 */
+    fun serverIconBytes(id: String): ByteArray? {
+        val instance = store.get(id) ?: return null
+        return iconStore.read(resolveServerDir(instance))?.bytes
+    }
+
+    private fun finishIconUpdate(id: String, changed: Boolean, restart: Boolean): ServerConfigUpdateResponse {
+        val running = instances[id]?.processManager?.isRunning() == true
+        val shouldRestart = restart && changed && running
+        if (shouldRestart) {
+            runCatching { restartServer(id) }
+                .onFailure { logger.warn("保存服务器图标后自动重启实例 {} 失败: {}", id, it.message) }
+        }
+        return ServerConfigUpdateResponse(
+            status = if (changed) "saved" else "unchanged",
+            restartRequired = running && changed,
+            restarting = shouldRestart,
+            changedKeys = if (changed) listOf(ServerIconStore.FILE_NAME) else emptyList(),
+            config = getServerConfig(id),
+        )
+    }
+
+    private fun resolveServerDir(instance: ServerInstance): Path {
+        val raw = instance.state.serverDir.trim()
+        val path = if (raw.isNotEmpty()) Path.of(raw) else store.serverRoot.resolve(instance.id)
+        return ServerPropertiesStore.validateServerDirPath(path)
+    }
+
+    /** 获取实例当前 RCON 客户端（供测试/诊断）。 */
+    fun rconClient(id: String): RconClient = managedRequire(id).rconClient
+
+    fun shutdown() {
+        restartExecutor.shutdownNow()
+        for (managed in instances.values) {
+            runCatching { managed.shutdown() }
+        }
+        instances.clear()
+    }
+
+    private fun managedRequire(id: String): ManagedInstance {
+        store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        return managed(id)
+    }
+
+    private data class ConsoleResult(val output: String, val transport: String)
+
+    private fun executeOnInstance(managed: ManagedInstance, command: String): ConsoleResult {
+        val rcon = managed.rconClient
+        if (managed.rconTakeover.isConnected() || runCatching { rcon.connect() }.getOrDefault(false)) {
+            val out = rcon.executeCommand(command)
+            return ConsoleResult(out.orEmpty(), "rcon")
+        }
+        if (managed.processManager.sendCommand(command)) {
+            return ConsoleResult("", "console")
+        }
+        if (!managed.processManager.isRunning()) {
+            throw SetupException("服务端未运行，无法执行命令", 409)
+        }
+        throw SetupException("RCON 未连接且无法写入服务端控制台", 503)
+    }
+
+    private fun publishConsole(managed: ManagedInstance, level: String, message: String) {
+        publishInstallerLog(managed.logSink, level, message, fields = mapOf("console" to "true"))
+    }
+
+    private fun audit(player: String, action: String, details: String) {
+        runCatching { auditHook("SERVER_MANAGEMENT", player, action, details) }
+    }
+
+    private fun validateSupportedVersion(version: String) {
+        if (!PaperApiClient.isModernPaperVersion(version)) {
+            throw SetupValidationException("仅支持 Paper 1.17 及以上版本: $version")
+        }
+    }
+
+    private fun validatePlayerName(name: String) {
+        if (!Regex("^[A-Za-z0-9_]{1,16}$").matches(name)) {
+            throw SetupValidationException("玩家名不合法: $name（仅允许 1–16 位字母、数字、下划线）")
+        }
+    }
+
+    private fun isIpAddress(value: String): Boolean =
+        Regex("^(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$").matches(value) ||
+            value.contains(':') && Regex("^[0-9A-Fa-f:]+$").matches(value)
+
+    private fun sanitizeText(raw: String, maxLength: Int): String =
+        raw.replace(Regex("[\\r\\n\\u0000-\\u001f\\u007f]"), " ").trim().take(maxLength)
+
+    private fun validateCommand(raw: String, maxLength: Int): String {
+        val command = raw.trim()
+        if (command.isEmpty()) throw SetupValidationException("命令不能为空")
+        if (command.length > maxLength) throw SetupValidationException("命令过长（最多 $maxLength 字符）")
+        if (command.contains('\n') || command.contains('\r') || command.contains('\u0000')) {
+            throw SetupValidationException("命令不能包含换行或控制字符")
+        }
+        return command
+    }
+
+    private fun isManagedJavaPath(path: String): Boolean {
+        if (path.isBlank()) return false
+        val root = AluerPaths.managedJavaRoot().toAbsolutePath().normalize()
+        val target = runCatching { Path.of(path).toAbsolutePath().normalize() }.getOrNull() ?: return false
+        return target.startsWith(root)
+    }
+
+    private fun deleteRecursively(dir: Path) {
+        if (!Files.exists(dir)) return
+        runCatching {
+            Files.walk(dir).use { stream ->
+                stream.sorted(Comparator.reverseOrder()).forEach { runCatching { Files.deleteIfExists(it) } }
+            }
+        }
+    }
+
+    companion object {
+        private val PLAYER_LIST_PATTERNS = listOf(
+            Regex("(?i)There are (\\d+) of a max(?: of)? (\\d+) players online:?\\s*(.*)"),
+            Regex("(?i)There are (\\d+)/(\\d+) players online:?\\s*(.*)"),
+        )
+
+        /** 解析 Paper `list` 输出（兼容 1.17+ 常见格式）。 */
+        fun parsePlayerList(raw: String): ServerPlayersResponse {
+            val text = raw.trim()
+            for (pattern in PLAYER_LIST_PATTERNS) {
+                val match = pattern.find(text)
+                if (match != null) {
+                    val count = match.groupValues[1].toIntOrNull() ?: 0
+                    val max = match.groupValues[2].toIntOrNull() ?: 0
+                    val namesRaw = match.groupValues[3].trim()
+                    val names = namesRaw.split(',')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    return ServerPlayersResponse(
+                        players = names,
+                        count = count,
+                        max = max,
+                        raw = text,
+                        available = true,
+                    )
+                }
+            }
+            return ServerPlayersResponse(players = emptyList(), count = 0, max = 0, raw = text, available = false)
+        }
+    }
+}
