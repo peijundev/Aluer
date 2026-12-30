@@ -1,9 +1,9 @@
 name: Release
 
 # 发布自动化：推送 v* 标签时触发
-# 1. 构建 Web 控制台 → Gradle 全量测试 → 打包 serverguard.jar 与 serverguard-agent.jar
-# 2. 仅产出两个发布产物：serverguard.jar（Aluer 本体，GUI + CLI 合一）与 serverguard-agent.jar（Agent 插件）
-# 3. 自动创建 GitHub Release 并上传两个 JAR
+# 1. 构建 Web 控制台 → Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
+# 2. 校验标签版本与 Gradle 项目版本一致
+# 3. 自动创建 GitHub Release 并上传 aluer-serverutility.jar
 on:
   push:
     tags:
@@ -13,8 +13,8 @@ permissions:
   contents: write
 
 jobs:
-  server:
-    name: 构建并发布引擎
+  build:
+    name: 构建并校验发布产物
     runs-on: ubuntu-latest
 
     steps:
@@ -44,30 +44,47 @@ jobs:
       - name: 全量测试
         run: ./gradlew test --console=plain
 
-      - name: 打包引擎与 Agent
-        run: ./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
+      - name: 校验标签与项目版本一致
+        run: |
+          PROJECT_VERSION="$(sed -n 's/^[[:space:]]*version = "\([^"]*\)"/\1/p' build.gradle.kts | head -n 1)"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "tag=$TAG_VERSION project=$PROJECT_VERSION"
+          test -n "$PROJECT_VERSION"
+          test "$TAG_VERSION" = "$PROJECT_VERSION"
 
-      - name: 上传引擎产物
+      - name: 生成自包含发布产物
+        run: ./gradlew dist --console=plain
+
+      - name: 校验发布产物
+        run: |
+          test -s dist/aluer-serverutility.jar
+          test "$(find dist -maxdepth 1 -type f -name '*.jar' | wc -l)" -eq 1
+          jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/agents.properties$'
+          jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/aluer-serverutility-agent-bukkit.jar$'
+
+      - name: 上传发布产物
         uses: actions/upload-artifact@v4
         with:
-          name: serverguard-server-artifacts
-          path: |
-            engine-server/build/libs/serverguard.jar
-            agent-plugin/build/libs/serverguard-agent.jar
+          name: aluer-serverutility
+          path: dist/aluer-serverutility.jar
+          if-no-files-found: error
 
   publish:
     name: 创建 GitHub Release
-    needs: [ server ]
+    needs: [ build ]
     runs-on: ubuntu-latest
 
     steps:
-      - name: 下载全部产物
+      - name: 下载发布产物
         uses: actions/download-artifact@v4
         with:
+          name: aluer-serverutility
           path: dist
 
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/**/*
+          name: Aluer ServerUtility ${{ github.ref_name }}
+          files: dist/aluer-serverutility.jar
+          fail_on_unmatched_files: true
           generate_release_notes: true

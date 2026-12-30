@@ -1,7 +1,7 @@
 {
   "name": "aluer-web-console",
   "private": true,
-  "version": "5.2.0",
+  "version": "6.0.0",
   "type": "module",
   "scripts": {
     "tokens": "node scripts/generate-tokens.mjs",

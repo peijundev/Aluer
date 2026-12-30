@@ -370,7 +370,7 @@ open class PaperApiClient(
     companion object {
         const val DEFAULT_API_BASE_URL = "https://fill.papermc.io/v3"
         const val DEFAULT_PREFERRED_VERSION = ""
-        const val USER_AGENT = "AluerServerGuard/5.2.0 (selfhost)"
+        const val USER_AGENT = "AluerServerGuard/6.0.0 (selfhost)"
         private const val RUNTIME_CACHE_TTL_MS = 60_000L
         private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(15)
         private val PRERELEASE_VERSION_REGEX =

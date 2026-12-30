@@ -148,7 +148,7 @@ java -Xms4G -Xmx4G -jar paper-1.21.1.jar nogui
 
 **验证安装成功：**
 
-查看 Minecraft 控制台输出，应看到 Agent 插件启动日志（Aluer ServerUtility Agent v5.2.0，协议 v2）以及连接/握手结果。
+查看 Minecraft 控制台输出，应看到 Agent 插件启动日志（Aluer ServerUtility Agent v6.0.0，协议 v2）以及连接/握手结果。
 
 查看 ServerGuard 引擎日志，或调用 Agent 管理接口（配置了 API 令牌时需携带 `Authorization: Bearer <token>`）：
 

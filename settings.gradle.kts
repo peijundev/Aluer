@@ -34,7 +34,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "aluer"
+rootProject.name = "Aluer"
 
 include(
     ":protocol",

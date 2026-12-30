@@ -42,7 +42,7 @@ echo "jar 包已就绪"
 
 # 4. 配置systemd服务
 echo "[4/5] 配置系统服务..."
-cat > /etc/systemd/system/serverguard.service << 'EOF'
+cat > /etc/systemd/system/aluer.service << 'EOF'
 [Unit]
 Description=Aluer ServerUtility
 After=network.target
@@ -61,15 +61,15 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable serverguard
+systemctl enable aluer
 
 # 5. 启动服务
 echo "[5/5] 启动服务..."
-systemctl start serverguard
+systemctl start aluer
 sleep 3
 
 # 检查状态
-if systemctl is-active --quiet serverguard; then
+if systemctl is-active --quiet aluer; then
     echo ""
     echo "========================================="
     echo "  ✓ 部署成功!"
@@ -79,12 +79,12 @@ if systemctl is-active --quiet serverguard; then
     echo "API测试:  curl http://localhost:8080/api/status"
     echo ""
     echo "管理命令:"
-    echo "  查看状态: systemctl status serverguard"
-    echo "  查看日志: journalctl -u serverguard -f"
-    echo "  重启服务: systemctl restart serverguard"
-    echo "  停止服务: systemctl stop serverguard"
+    echo "  查看状态: systemctl status aluer"
+    echo "  查看日志: journalctl -u aluer -f"
+    echo "  重启服务: systemctl restart aluer"
+    echo "  停止服务: systemctl stop aluer"
 else
     echo ""
     echo "部署失败，请查看日志:"
-    echo "  journalctl -u serverguard"
+    echo "  journalctl -u aluer"
 fi

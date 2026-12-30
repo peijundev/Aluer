@@ -65,7 +65,7 @@ final class ForgeCommandRegistrar {
     private static int status(CommandSourceStack source) {
         boolean connected = ForgeAgentRuntime.getInstance().getClient() != null
             && ForgeAgentRuntime.getInstance().getClient().isAuthenticated();
-        feedback(source, "[Aluer] Agent v5.2.0 · 引擎: " + (connected ? "已连接" : "未连接"));
+        feedback(source, "[Aluer] Agent v6.0.0 · 引擎: " + (connected ? "已连接" : "未连接"));
         feedback(source, "[Aluer] 在线玩家: " + source.getServer().getPlayerCount()
             + " · TPS: " + String.format(Locale.ROOT, "%.1f", ForgeAgentRuntime.getInstance().sampleTps(source.getServer())));
         return 1;

@@ -8,20 +8,76 @@
         <processorPath useClasspath="false">
           <entry name="$USER_HOME$/.gradle/caches/modules-2/files-2.1/org.projectlombok/lombok/1.18.38/57f8f5e02e92a30fd21b80cbd426a4172b5f8e29/lombok-1.18.38.jar" />
         </processorPath>
-        <module name="aluer.security.anticheat.main" />
-        <module name="aluer.aluer.main" />
+        <module name="Aluer.security.anticheat.main" />
+        <module name="Aluer.aluer.main" />
       </profile>
     </annotationProcessing>
-    <bytecodeTargetLevel target="17" />
+    <bytecodeTargetLevel target="17">
+      <module name="aluer-serverguard.agent-acp" target="21" />
+      <module name="aluer-serverguard.agent-acp.main" target="21" />
+      <module name="aluer-serverguard.agent-acp.test" target="21" />
+      <module name="aluer-serverguard.desktop" target="21" />
+      <module name="aluer-serverguard.desktop.dev" target="21" />
+      <module name="aluer-serverguard.desktop.main" target="21" />
+      <module name="aluer-serverguard.desktop.test" target="21" />
+      <module name="aluer-serverguard.engine-server" target="21" />
+      <module name="aluer-serverguard.engine-server.main" target="21" />
+      <module name="aluer-serverguard.engine-server.test" target="21" />
+      <module name="aluer-serverguard.env-manager" target="21" />
+      <module name="aluer-serverguard.env-manager.main" target="21" />
+      <module name="aluer-serverguard.env-manager.test" target="21" />
+      <module name="aluer-serverguard.intelligence.ai" target="21" />
+      <module name="aluer-serverguard.intelligence.ai.main" target="21" />
+      <module name="aluer-serverguard.intelligence.ai.test" target="21" />
+      <module name="aluer-serverguard.intelligence.hooks" target="21" />
+      <module name="aluer-serverguard.intelligence.hooks.main" target="21" />
+      <module name="aluer-serverguard.intelligence.hooks.test" target="21" />
+      <module name="aluer-serverguard.intelligence.kernel" target="21" />
+      <module name="aluer-serverguard.intelligence.kernel.main" target="21" />
+      <module name="aluer-serverguard.intelligence.kernel.test" target="21" />
+      <module name="aluer-serverguard.intelligence.ml" target="21" />
+      <module name="aluer-serverguard.intelligence.ml.main" target="21" />
+      <module name="aluer-serverguard.intelligence.ml.test" target="21" />
+      <module name="aluer-serverguard.operations.cli" target="21" />
+      <module name="aluer-serverguard.operations.cli.main" target="21" />
+      <module name="aluer-serverguard.operations.cli.test" target="21" />
+      <module name="aluer-serverguard.operations.console" target="21" />
+      <module name="aluer-serverguard.operations.console.main" target="21" />
+      <module name="aluer-serverguard.operations.console.test" target="21" />
+      <module name="aluer-serverguard.operations.deploy" target="21" />
+      <module name="aluer-serverguard.operations.deploy.main" target="21" />
+      <module name="aluer-serverguard.operations.deploy.test" target="21" />
+      <module name="aluer-serverguard.operations.monitor" target="21" />
+      <module name="aluer-serverguard.operations.monitor.main" target="21" />
+      <module name="aluer-serverguard.operations.monitor.test" target="21" />
+      <module name="aluer-serverguard.operations.notify" target="21" />
+      <module name="aluer-serverguard.operations.notify.main" target="21" />
+      <module name="aluer-serverguard.operations.notify.test" target="21" />
+      <module name="aluer-serverguard.operations.selfhost" target="21" />
+      <module name="aluer-serverguard.operations.selfhost.main" target="21" />
+      <module name="aluer-serverguard.operations.selfhost.test" target="21" />
+      <module name="aluer-serverguard.security.anticheat" target="21" />
+      <module name="aluer-serverguard.security.anticheat.main" target="21" />
+      <module name="aluer-serverguard.security.anticheat.test" target="21" />
+      <module name="aluer-serverguard.security.defense" target="21" />
+      <module name="aluer-serverguard.security.defense.main" target="21" />
+      <module name="aluer-serverguard.security.defense.test" target="21" />
+      <module name="aluer-serverguard.security.network" target="21" />
+      <module name="aluer-serverguard.security.network.main" target="21" />
+      <module name="aluer-serverguard.security.network.test" target="21" />
+      <module name="aluer-serverguard.security.protection" target="21" />
+      <module name="aluer-serverguard.security.protection.main" target="21" />
+      <module name="aluer-serverguard.security.protection.test" target="21" />
+    </bytecodeTargetLevel>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
-      <module name="aluer.agent-fabric" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/main/aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.main.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
-      <module name="aluer.agent-fabric.main" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/main/aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.main.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
-      <module name="aluer.agent-fabric.test" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/test/test-aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.test.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
-      <module name="aluer.aluer" options="-parameters" />
-      <module name="aluer.aluer.main" options="-parameters" />
-      <module name="aluer.aluer.test" options="-parameters" />
+      <module name="Aluer.agent-fabric" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/main/aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.main.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
+      <module name="Aluer.agent-fabric.main" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/main/aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.main.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
+      <module name="Aluer.agent-fabric.test" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/test/test-aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.test.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
+      <module name="Aluer.aluer" options="-parameters" />
+      <module name="Aluer.aluer.main" options="-parameters" />
+      <module name="Aluer.aluer.test" options="-parameters" />
     </option>
   </component>
 </project>

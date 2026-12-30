@@ -7,8 +7,8 @@
 #   阶段 2（builder）    ：Gradle 8.14.3 + JDK 21 打包内嵌全部 Agent 产物的一体化 aluer-serverutility.jar
 #   阶段 3（runtime）    ：eclipse-temurin JRE 21 运行（单一产物，Agent 在启动/部署时释放到 tools/）
 #
-#   构建：  docker build -t aluer/serverguard:5.2.0 .
-#   运行：  docker run -p 8080:8080 aluer/serverguard:5.2.0
+#   构建：  docker build -t aluer/serverguard:6.0.0 .
+#   运行：  docker run -p 8080:8080 aluer/serverguard:6.0.0
 # =============================================================================
 
 # ---------- 阶段 1：Web 控制台构建 ----------
@@ -50,7 +50,7 @@ RUN gradle :aluer:bootJar --no-daemon --console=plain
 FROM eclipse-temurin:21-jre
 LABEL org.opencontainers.image.title="Aluer ServerUtility" \
       org.opencontainers.image.description="AI-powered Minecraft multi-platform Server Protection System" \
-      org.opencontainers.image.version="5.2.0" \
+      org.opencontainers.image.version="6.0.0" \
       org.opencontainers.image.licenses="GPL-3.0"
 
 WORKDIR /opt/serverguard

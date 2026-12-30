@@ -52,7 +52,7 @@ class AgentClientTest {
     )
 
     private val runtimeInfo = AgentRuntimeInfo(
-        agentVersion = "5.2.0",
+        agentVersion = "6.0.0",
         minecraftVersion = "1.21.1",
         serverBrand = "Paper",
         serverPort = 25565
@@ -162,7 +162,7 @@ class AgentClientTest {
             AgentHandshakePayload.serializer(),
             envelope.payload
         )
-        assertEquals("5.2.0", payload.agentVersion)
+        assertEquals("6.0.0", payload.agentVersion)
         assertEquals("1.21.1", payload.minecraftVersion)
         assertEquals("Paper", payload.serverBrand)
         assertEquals("test-token", payload.token)

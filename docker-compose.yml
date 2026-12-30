@@ -2,7 +2,7 @@
 # Aluer ServerUtility — Docker Compose 部署（External 模式示例）
 #
 # 本示例同时启动：
-#   - aluer-serverguard：ServerGuard 引擎（Spring Boot，端口 8080）
+#   - aluer：Aluer ServerUtility 引擎（Spring Boot，端口 8080）
 #   - aluer-minecraft  ：Paper 1.21.1 服务端（itzg/minecraft-server，开启 RCON）
 #
 # 引擎通过 RCON 连接 Minecraft 服务端进行外部监控（零侵入，无需装插件）。
@@ -16,8 +16,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: aluer/serverguard:5.2.0
-    container_name: aluer-serverguard
+    image: aluer/serverguard:6.0.0
+    container_name: aluer
     ports:
       - "8080:8080"                       # Web 控制台 + Agent WebSocket
     environment:

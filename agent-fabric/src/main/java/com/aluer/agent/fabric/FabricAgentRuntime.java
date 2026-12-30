@@ -286,7 +286,7 @@ public final class FabricAgentRuntime {
         AgentClient created = AgentClients.create(
             config,
             (command, requestId) -> dispatcher.handle(command),
-            () -> new AgentRuntimeInfo("5.2.0", srv.getVersion(), "Fabric", srv.getServerPort()),
+            () -> new AgentRuntimeInfo("6.0.0", srv.getVersion(), "Fabric", srv.getServerPort()),
             () -> {
                 double tps = sampleTps(srv);
                 return new AgentHeartbeatMetrics(tps, srv.getPlayerManager().getCurrentPlayerCount());

@@ -16,7 +16,7 @@ plugins {
 
 allprojects {
     group = "com.aluer"
-    version = "5.2.0"
+    version = "6.0.0"
 }
 
 // Web 控制台（web-console）构建辅助任务：方便 IDE 与命令行通过 Gradle 统一触发 npm 构建

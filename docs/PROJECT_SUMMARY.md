@@ -9,7 +9,7 @@
 | 属性 | 值 |
 |------|-----|
 | 项目名称 | Aluer ServerUtility |
-| 当前版本 | V5.2.0 |
+| 当前版本 | V6.0.0 |
 | 构建体系 | Gradle 8.14.3（Wrapper）+ Kotlin DSL，20 个 Gradle 子项目；Maven 构建（`pom.xml`、`apache-maven-3.9.6`）已移除 |
 | 依赖仓库 | 阿里云 Maven 镜像优先，Maven Central / Google / PaperMC / CodeMC 兜底 |
 | 开发语言 | Kotlin 2.5.0 + Java 21（Kotlin/JVM 混编），JDK 21 工具链 |

@@ -1,7 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Aluer - 调试（Spring Shell CLI · dev,cli）" type="Application" factoryName="Application">
     <option name="MAIN_CLASS_NAME" value="com.aluer.ServerGuardApplication" />
-    <module name="aluer.aluer.main" />
+    <module name="Aluer.aluer.main" />
     <shortenClasspath name="ARGS_FILE" />
     <option name="PROGRAM_PARAMETERS" value="--spring.profiles.active=dev,cli" />
     <option name="VM_PARAMETERS" value="-Dfile.encoding=UTF-8" />

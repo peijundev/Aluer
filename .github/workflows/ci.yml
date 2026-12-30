@@ -1,8 +1,7 @@
 name: CI
 
-# 持续集成：每次推送到 main 或发起 PR 时触发
-# 流程：构建 Material 3 Web 控制台 → Gradle 全量测试
-#      → 打包两个发布产物：serverguard.jar（Aluer 本体：CLI + GUI 合一）与 serverguard-agent.jar（Agent 插件）
+# 持续集成：推送到 main 或发起 PR 时触发
+# 流程：构建 Material 3 Web 控制台 → Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
 on:
   push:
     branches: [ main ]
@@ -18,7 +17,7 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      # Java 21 与项目要求一致（Spring Boot 3.2.0 + PaperMC 1.21.1）
+      # Java 21 与项目要求一致（Spring Boot 3.2.0 + Minecraft Agent 工具链）
       - name: 安装 JDK 21
         uses: actions/setup-java@v5
         with:
@@ -26,7 +25,7 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      # Web 控制台构建产物输出到 engine-server/src/main/resources/static，随后被打包进 serverguard.jar
+      # Web 控制台构建产物输出到 engine-server/src/main/resources/static，最终内嵌进 aluer-serverutility.jar
       - name: 安装 Node.js
         uses: actions/setup-node@v4
         with:
@@ -44,8 +43,16 @@ jobs:
       - name: Gradle 全量测试
         run: ./gradlew test --console=plain
 
-      - name: 打包 Aluer 本体与 Agent 插件（两个产物）
-        run: ./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
+      # 复用根任务 dist：构建主程序并内嵌 Bukkit/Fabric/Forge/NeoForge Agent
+      - name: 生成自包含发布产物
+        run: ./gradlew dist --console=plain
+
+      - name: 校验发布产物
+        run: |
+          test -s dist/aluer-serverutility.jar
+          test "$(find dist -maxdepth 1 -type f -name '*.jar' | wc -l)" -eq 1
+          jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/agents.properties$'
+          jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/aluer-serverutility-agent-bukkit.jar$'
 
       - name: 上传测试报告
         if: always()
@@ -60,8 +67,6 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: serverguard-artifacts
-          path: |
-            engine-server/build/libs/serverguard.jar
-            agent-plugin/build/libs/serverguard-agent.jar
+          name: aluer-serverutility
+          path: dist/aluer-serverutility.jar
           if-no-files-found: error

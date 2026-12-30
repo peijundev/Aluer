@@ -22,7 +22,7 @@ import java.util.jar.JarOutputStream
  */
 class AgentDeployServiceTest {
 
-    private fun createAgentJar(target: Path, version: String = "5.2.0", marker: String = "v2") {
+    private fun createAgentJar(target: Path, version: String = "6.0.0", marker: String = "v2") {
         Files.createDirectories(target.parent)
         val pluginYml = """
             name: AluerServerGuardAgent
@@ -49,7 +49,7 @@ class AgentDeployServiceTest {
     @Test
     fun `deployTo copies jar and writes checksum sidecar with plugin metadata`(@TempDir tempDir: Path) {
         val source = tempDir.resolve("dist/serverguard-agent.jar")
-        createAgentJar(source, version = "5.2.0")
+        createAgentJar(source, version = "6.0.0")
         val service = serviceWithSource(source)
         val workingDir = tempDir.resolve("minecraft").also { Files.createDirectories(it) }
 
@@ -58,7 +58,7 @@ class AgentDeployServiceTest {
         assertTrue(result.isSuccess, result.message)
         val target = workingDir.resolve("plugins/serverguard-agent.jar")
         assertTrue(Files.isRegularFile(target))
-        assertEquals("5.2.0", result.version)
+        assertEquals("6.0.0", result.version)
         assertEquals("com.aluer.agent.plugin.AluerPlugin", result.mainClass)
         assertNotNull(result.sha256)
         assertEquals(64, result.sha256!!.length)
@@ -92,7 +92,7 @@ class AgentDeployServiceTest {
     @Test
     fun `deployTo overwrites when source jar changes`(@TempDir tempDir: Path) {
         val source = tempDir.resolve("dist/serverguard-agent.jar")
-        createAgentJar(source, version = "5.2.0", marker = "old")
+        createAgentJar(source, version = "6.0.0", marker = "old")
         val service = serviceWithSource(source)
         val workingDir = tempDir.resolve("minecraft").also { Files.createDirectories(it) }
 
@@ -181,7 +181,7 @@ class AgentDeployServiceTest {
     @Test
     fun `deploy uses directory resolver and config jar name`(@TempDir tempDir: Path) {
         val source = tempDir.resolve("dist/serverguard-agent.jar")
-        createAgentJar(source, version = "5.2.0")
+        createAgentJar(source, version = "6.0.0")
         val mcDir = tempDir.resolve("mc").also { Files.createDirectories(it) }
         val config = ServerGuardConfig()
         config.minecraft.workingDir = mcDir.toString()
@@ -193,6 +193,6 @@ class AgentDeployServiceTest {
 
         assertTrue(result.isSuccess, result.message)
         assertTrue(Files.isRegularFile(mcDir.resolve("plugins/custom-agent.jar")))
-        assertEquals("5.2.0", result.version)
+        assertEquals("6.0.0", result.version)
     }
 }

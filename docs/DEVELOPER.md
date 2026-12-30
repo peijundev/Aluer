@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |------|------|
-| 版本号 | V5.2.0 |
+| 版本号 | V6.0.0 |
 | 更新日期 | 2026-12 |
 | 开发语言 | Kotlin 2.5.0 + Java 21（Kotlin/JVM 混编，JDK 21 工具链） |
 | 构建工具 | Gradle 8.14.3（Wrapper）+ Kotlin DSL，20 个 Gradle 子项目；阿里云 Maven 镜像优先 |
@@ -104,7 +104,7 @@ Bukkit Events
 ```
 Aluer/
 ├── settings.gradle.kts                 # 多模块声明、阿里云仓库镜像与仓库模式
-├── build.gradle.kts                    # 根构建脚本（版本 5.2.0、插件 apply false）
+├── build.gradle.kts                    # 根构建脚本（版本 6.0.0、插件 apply false）
 ├── gradle.properties
 ├── gradlew / gradlew.bat               # Gradle Wrapper 8.14.3
 ├── gradle/
@@ -920,7 +920,7 @@ public class AntiKillAuraService {
 - `settings.gradle.kts`：声明 20 个子项目；`pluginManagement` 与 `dependencyResolutionManagement` 优先使用阿里云镜像（`gradle-plugin`、`public`、`google`），并以 Maven Central、Google、PaperMC、CodeMC 官方仓库兜底；启用 `RepositoriesMode.FAIL_ON_PROJECT_REPOS`。
 - `gradle/wrapper/gradle-wrapper.properties`：`distributionUrl` 指向阿里云镜像 `https://mirrors.aliyun.com/macports/distfiles/gradle/gradle-8.14.3-bin.zip`。
 - `gradle/libs.versions.toml`：统一维护 Kotlin 2.5.0、Compose Multiplatform 1.13.0、Spring Boot 3.2.0、Spring Shell 3.1.3、Paper API 1.21.1-R0.1-SNAPSHOT、PacketEvents 2.7.0、kotlinx.serialization 1.13.0、kotlinx.coroutines 1.11.0、JUnit 5.10.1 等版本。
-- 根 `build.gradle.kts` 以 `apply false` 声明 Kotlin/Compose/Spring Boot 插件，避免子项目重复加载插件版本；所有项目 `group = "com.aluer"`、`version = "5.2.0"`。
+- 根 `build.gradle.kts` 以 `apply false` 声明 Kotlin/Compose/Spring Boot 插件，避免子项目重复加载插件版本；所有项目 `group = "com.aluer"`、`version = "6.0.0"`。
 - 各模块固定 JDK 21 工具链（`java.toolchain` / `kotlin.jvmToolchain(21)`）。
 - 根目录旧 `pom.xml`、`apache-maven-3.9.6/` 与 Maven 构建配置已移除。
 
@@ -978,7 +978,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
 ```
 engine-server/build/libs/
 ├── serverguard.jar                 # Spring Boot 可执行 fat jar（内嵌 web-console 静态资源）
-└── engine-server-5.2.0-plain.jar   # 未重打包的普通 jar
+└── engine-server-6.0.0-plain.jar   # 未重打包的普通 jar
 
 agent-plugin/build/libs/
 └── serverguard-agent.jar           # 独立 Bukkit/Paper 插件 JAR（协议 v2）

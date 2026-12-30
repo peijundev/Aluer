@@ -1,4 +1,4 @@
-# Sudo configuration for ServerGuard to control Minecraft service
+# Sudo configuration for Aluer to control Minecraft service
 # Add this to /etc/sudoers.d/serverguard
 
 # Allow serverguard to restart Minecraft service without password

@@ -5,7 +5,7 @@ issueTrackerURL = "https://github.com/peijundev/Aluer/issues"
 
 [[mods]]
 modId = "aluer_serverutility_agent"
-version = "5.2.0"
+version = "6.0.0"
 displayName = "Aluer ServerUtility Agent (NeoForge)"
 authors = "Aluer"
 description = "Aluer ServerUtility 原生 NeoForge Agent Mod（协议 v2）"

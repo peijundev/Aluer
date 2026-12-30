@@ -81,9 +81,9 @@ import kotlin.time.Duration.Companion.seconds
  */
 data class AcpClientConfig(
     val clientInfo: AcpImplementation = AcpImplementation(
-        name = "aluer-serverguard",
+        name = "aluer",
         title = "Aluer ServerUtility",
-        version = "5.2.0"
+        version = "6.0.0"
     ),
     val clientCapabilities: ClientCapabilities = ClientCapabilities(
         fs = FileSystemCapabilities(readTextFile = true, writeTextFile = true),

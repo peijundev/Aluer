@@ -164,7 +164,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
 - 早期独立桌面形态在 linux-use 虚拟桌面中以 `Aluer-Desktop --local --port 18088` 实测图形流程（窗口截图确认）；当前已合并为单一 `serverguard.jar`（见下方合并 JAR 验证）：
   - 主窗口显示首次配置向导（欢迎/入口页，引擎实时流已连接）；自动通过 `konsole` 打开 Spring Boot 引擎终端；进入部署向导后直接选择服务端品牌（Paper/Purpur/Folia/Leaves/Leaf/Velocity/Fabric/Forge/NeoForge），再加载对应上游版本目录（如 Paper 推荐 1.21.1，build 133，Java ≥ 21）；点击“下载并继续”后黑色 `InstallerConsole` 显示下载日志、进度条、字节/百分比/速率；
   - 点击“取消下载”清理 `.part` 并返回版本页；复用同哈希 JAR 后再次下载立即完成并进入 EULA 页（展示官方 EULA 正文、来源 URL 与获取时间）；
-  - 勾选同意并继续后进入自动初始化页，步骤清单与终端日志实时显示 EULA/`server.properties` 写入、Agent 插件注入、Paper 1.21.1 启动（含世界生成与 Agent `HANDSHAKE v5.2.0 protocol v2`）、RCON 接管与 Agent 上线；完成后自动补齐 `~/.aluer/onboarding.json` 并进入主导航“总览”；
+  - 勾选同意并继续后进入自动初始化页，步骤清单与终端日志实时显示 EULA/`server.properties` 写入、Agent 插件注入、Paper 1.21.1 启动（含世界生成与 Agent `HANDSHAKE v6.0.0 protocol v2`）、RCON 接管与 Agent 上线；完成后自动补齐 `~/.aluer/onboarding.json` 并进入主导航“总览”；
   - “日志”页显示实时流与引擎/Minecraft/安装器/ACP/桌面来源计数、级别/来源筛选、搜索框、Verbose 开关、暂停/刷新/复制/清空；终端渲染等宽字体、级别色、来源色、成功/品牌高亮与异常栈样式；
   - 向桌面进程发送 SIGTERM 后：桌面与终端退出，引擎关闭钩子触发受管 Paper 优雅停止（日志显示停止保存世界），无残留进程；macOS 终端回收仍需发布前人工走查（代码中保留 `TODO(aluer-setup)` / `TODO(aluer-logs)` 标记）。
 - Web 控制台日志页本期未实现，`/api/logs/**` 接口已就绪可供后续复用。

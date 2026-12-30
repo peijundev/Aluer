@@ -493,7 +493,7 @@ private fun SettingsSidePane(
                 }
                 item(key = "about") {
                     Text(
-                        text = "Aluer ServerUtility · 版本 5.2.0",
+                        text = "Aluer ServerUtility · 版本 6.0.0",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 28.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),

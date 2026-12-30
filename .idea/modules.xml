@@ -1,16 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ProjectModuleManager">
-    <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-fabric/aluer-serverguard.agent-fabric.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-fabric/aluer-serverguard.agent-fabric.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-fabric/aluer-serverguard.agent-fabric.test.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-fabric/aluer-serverguard.agent-fabric.test.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-forge/aluer-serverguard.agent-forge.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-forge/aluer-serverguard.agent-forge.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-forge/aluer-serverguard.agent-forge.test.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-forge/aluer-serverguard.agent-forge.test.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-neoforge/aluer-serverguard.agent-neoforge.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-neoforge/aluer-serverguard.agent-neoforge.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/agent-plugin/aluer-serverguard.agent-plugin.main.iml" filepath="$PROJECT_DIR$/.idea/modules/agent-plugin/aluer-serverguard.agent-plugin.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/aluer-serverguard.core.main.iml" filepath="$PROJECT_DIR$/.idea/modules/core/aluer-serverguard.core.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/engine-server/aluer-serverguard.engine-server.main.iml" filepath="$PROJECT_DIR$/.idea/modules/engine-server/aluer-serverguard.engine-server.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/security/anticheat/aluer-serverguard.security.anticheat.main.iml" filepath="$PROJECT_DIR$/.idea/modules/security/anticheat/aluer-serverguard.security.anticheat.main.iml" />
-    </modules>
+    <modules />
   </component>
 </project>
