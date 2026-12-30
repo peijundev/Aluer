@@ -82,7 +82,7 @@ cd ..
 ./gradlew clean test
 
 # 3) 打包引擎 fat jar 与独立 Agent 插件 JAR
-./gradlew :engine-server:bootJar :agent-plugin:jar
+./gradlew :aluer:bootJar :agent-plugin:jar
 ```
 
 产物位置：
@@ -661,7 +661,7 @@ serverguard:
 
 #### 6. 构建或测试失败
 
-**症状**：`./gradlew test` 或 `./gradlew :engine-server:bootJar :agent-plugin:jar` 失败
+**症状**：`./gradlew test` 或 `./gradlew :aluer:bootJar :agent-plugin:jar` 失败
 
 **排查步骤**：
 1. 确认 Java 版本：`java -version`（需要 JDK 21；可显式指定 `JAVA_HOME=/path/to/jdk-21`）
@@ -805,7 +805,7 @@ serverguard:
 1. 备份当前配置 `cp application.yml application.yml.bak`
 2. 拉取最新代码 `git pull`
 3. 构建 Web 控制台：`cd web-console && npm ci && npm run build`
-4. 重新打包：`./gradlew :engine-server:bootJar :agent-plugin:jar`
+4. 重新打包：`./gradlew :aluer:bootJar :agent-plugin:jar`
 5. 同步替换 `engine-server/build/libs/serverguard.jar` 与 Minecraft 端 `plugins/serverguard-agent.jar`（协议 v2 需要新旧两端同时升级）
 6. 对比新旧 `application.yml` 合并新增配置项（关注 `serverguard.ai.hooks.*`、`serverguard.minecraft.agent-token`、`serverguard.minecraft.agent-jar-path`、`serverguard.dashboard.api-token`）
 

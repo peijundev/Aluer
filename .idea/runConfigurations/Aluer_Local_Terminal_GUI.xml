@@ -10,7 +10,7 @@
       </option>
       <option name="taskNames">
         <list>
-          <option value=":engine-server:bootRun" />
+          <option value=":aluer:bootRun" />
         </list>
       </option>
       <option name="vmOptions" />

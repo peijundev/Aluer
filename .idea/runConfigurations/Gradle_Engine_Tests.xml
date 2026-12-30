@@ -10,7 +10,7 @@
       </option>
       <option name="taskNames">
         <list>
-          <option value=":engine-server:test" />
+          <option value=":aluer:test" />
         </list>
       </option>
       <option name="vmOptions" />

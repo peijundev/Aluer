@@ -828,7 +828,7 @@ security/protection/src/test/java/  # 聊天/保护类检测
 ./gradlew clean test --console=plain
 
 # 仅运行单个模块测试
-./gradlew :engine-server:test --console=plain
+./gradlew :aluer:test --console=plain
 ./gradlew :protocol:test :env-manager:test :agent-acp:test --console=plain
 
 # 运行特定测试类
@@ -949,7 +949,7 @@ public class AntiKillAuraService {
 (cd web-console && npm ci && npm run build)
 
 # 打包引擎 fat jar 与独立 Agent 插件 JAR
-./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
 
 # 编译桌面端
 ./gradlew :desktop:compileKotlin --console=plain
@@ -964,7 +964,7 @@ java -jar dist/serverguard.jar
 ./gradlew clean --console=plain
 
 # 构建并打包（含测试与产物）
-./gradlew clean test :engine-server:bootJar :agent-plugin:jar --console=plain
+./gradlew clean test :aluer:bootJar :agent-plugin:jar --console=plain
 ```
 
 如本机 `JAVA_HOME` 未指向 JDK 21，可显式指定：
@@ -996,4 +996,4 @@ engine-server/src/main/resources/static/
 - `serverguard.jar` 是 Spring Boot 可执行 JAR（fat jar），包含引擎、全部领域模块与 Web 控制台静态资源，直接通过 `java -jar serverguard.jar` 运行；**不能**作为 Paper 插件加载。
 - `serverguard-agent.jar` 是独立的 Bukkit/Paper 插件 JAR，复制到 Minecraft 服务端 `plugins/` 目录（或由 `AgentDeployService` 自动注入）加载；插件不启动内嵌 Spring。
 - GUI 与 CLI 已合并进单一 `serverguard.jar`（入口 `com.aluer.ServerGuardApplication`），`desktop` Profile 同时启动终端 Spring Shell 与 GUI，`cli`/`server` Profile 仅终端/无头服务；不再产出独立桌面安装包。
-- 配置与 IDE 运行配置：`.idea/runConfigurations/` 提供 Application 调试配置（`dev,desktop` / `dev,cli` / `dev,server`）、Gradle 运行配置（`dist`、`:engine-server:bootRun`、Web 控制台构建）与测试配置（All Tests / Clean Test / Engine Tests / Selfhost Tests / Desktop Tests）；在 IntelliJ IDEA 中执行一次 Gradle 项目同步（Reload Gradle Project）即可识别各子模块。
+- 配置与 IDE 运行配置：`.idea/runConfigurations/` 提供 Application 调试配置（`dev,desktop` / `dev,cli` / `dev,server`）、Gradle 运行配置（`dist`、`:aluer:bootRun`、Web 控制台构建）与测试配置（All Tests / Clean Test / Engine Tests / Selfhost Tests / Desktop Tests）；在 IntelliJ IDEA 中执行一次 Gradle 项目同步（Reload Gradle Project）即可识别各子模块。

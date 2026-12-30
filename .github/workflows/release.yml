@@ -45,7 +45,7 @@ jobs:
         run: ./gradlew test --console=plain
 
       - name: 打包引擎与 Agent
-        run: ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+        run: ./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
 
       - name: 上传引擎产物
         uses: actions/upload-artifact@v4

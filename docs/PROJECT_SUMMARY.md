@@ -51,7 +51,7 @@
 ./gradlew clean test --console=plain
 
 # 打包引擎与 Agent 插件
-./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
 # -> engine-server/build/libs/serverguard.jar
 # -> agent-plugin/build/libs/serverguard-agent.jar
 
@@ -87,7 +87,7 @@ java -jar dist/serverguard.jar --headless
 | `:operations:console` | `operations/console/` | Mirage Shield、Operations Center、SSH 网关、引擎握手、AluerSovereignEngine 与 AIAutonomousService |
 | `:operations:cli` | `operations/cli/` | Spring Shell 命令（AdminCommands/TestCommands）、AI 终端（AITerminal）、TestService |
 | `:operations:deploy` | `operations/deploy/` | 第三方插件系统（PluginManager 等）与 `AgentDeployService`（独立 Agent JAR 复制、SHA-256 校验） |
-| `:engine-server` | `engine-server/` | Spring Boot 启动入口、CoreBeansConfig、REST 控制器（Dashboard/Hooks/ACP/Agents/Test 等）、SSE、Agent v2 WebSocket 网关、ServerGuardService、HookService、AcpEngineService、ApiTokenFilter、健康服务与跨模块集成测试 |
+| `:aluer` | `engine-server/` | Spring Boot 启动入口、CoreBeansConfig、REST 控制器（Dashboard/Hooks/ACP/Agents/Test 等）、SSE、Agent v2 WebSocket 网关、ServerGuardService、HookService、AcpEngineService、ApiTokenFilter、健康服务与跨模块集成测试 |
 | `:agent-plugin` | `agent-plugin/` | Kotlin 重写的 Bukkit/Paper 独立插件（协议 v2）：8 个事件监听器、`AluerPlugin`、`AluerCommandExecutor`、`BukkitCommandBridge`、`AgentClient`、配置与命令校验；产出 `serverguard-agent.jar` |
 | `:desktop` | `desktop/` | Compose Multiplatform + Material 3 GUI 库（合并打入单一 `serverguard.jar`，CLI + GUI 同进程），10 个页面 |
 

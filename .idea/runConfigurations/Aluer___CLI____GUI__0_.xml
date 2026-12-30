@@ -1,7 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Aluer - CLI 初始化向导（GUI=0）" type="Application" factoryName="Application">
     <option name="MAIN_CLASS_NAME" value="com.aluer.ServerGuardApplication" />
-    <module name="aluer-serverguard.engine-server.main" />
+    <module name="aluer.aluer.main" />
     <option name="PARENT_ENVS" value="true" />
     <envs>
       <env name="GUI" value="0" />

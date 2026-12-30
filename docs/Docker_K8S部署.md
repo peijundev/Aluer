@@ -47,7 +47,7 @@ docker build -t aluer/serverguard:5.2.0 .
 1. `node:20-alpine` 构建 Material 3 Web 控制台：在 `/app/web-console` 执行 `npm ci` 与 `npm run build`，产物由 `web-console/vite.config.js` 的 `outDir` 输出到 `engine-server/src/main/resources/static`；
 2. `gradle:8.14.3-jdk21` 复制 `settings.gradle.kts`、`build.gradle.kts`、`gradle/` 与全部子模块源码，用阶段 1 的静态资源覆盖 `engine-server/src/main/resources/static`，执行：
    ```bash
-   gradle :engine-server:bootJar :agent-plugin:jar --no-daemon --console=plain
+   gradle :aluer:bootJar :agent-plugin:jar --no-daemon --console=plain
    ```
    产出 `engine-server/build/libs/serverguard.jar`（Spring Boot 可执行 fat jar）与 `agent-plugin/build/libs/serverguard-agent.jar`（独立 Bukkit/Paper 插件 JAR）；
 3. `eclipse-temurin:21-jre` 作为精简运行时，将 `serverguard.jar` 与 `serverguard-agent.jar` 复制到 `/opt/serverguard/`，入口为 `java -jar serverguard.jar`。

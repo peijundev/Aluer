@@ -10,7 +10,7 @@
       </option>
       <option name="taskNames">
         <list>
-          <option value=":engine-server:bootJar" />
+          <option value=":aluer:bootJar" />
         </list>
       </option>
       <option name="vmOptions" />

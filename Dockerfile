@@ -44,7 +44,7 @@ COPY engine-server ./engine-server
 COPY desktop ./desktop
 # 使用阶段 1 产出的 Web 控制台静态资源覆盖引擎资源目录
 COPY --from=web-console /app/engine-server/src/main/resources/static ./engine-server/src/main/resources/static
-RUN gradle :engine-server:bootJar --no-daemon --console=plain
+RUN gradle :aluer:bootJar --no-daemon --console=plain
 
 # ---------- 阶段 3：运行时 ----------
 FROM eclipse-temurin:21-jre

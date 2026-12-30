@@ -1,4 +1,4 @@
-// engine-server：Spring Boot 引擎主模块
+// :aluer（源码目录 engine-server）：Spring Boot 引擎主模块
 //
 // M0 阶段说明：
 // - 暂时直接把仓库根目录既有 src/main/java、src/main/resources、src/test/java 作为源目录，

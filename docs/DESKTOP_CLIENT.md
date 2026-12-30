@@ -8,7 +8,7 @@ Aluer 的图形界面（Compose Multiplatform Desktop + Material 3）已与 Spri
 |---|---|---|
 | Aluer 本体 | `dist/aluer-serverutility.jar` | 同一进程同时提供 Spring Boot 引擎、终端 Spring Shell CLI、Web 控制台静态资源与 Compose Desktop GUI；内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物，启动/部署时自动释放到 `<AluerDir>/tools/` |
 
-`desktop/` 模块保留为 GUI 代码库（Gradle 模块 `:desktop`，由 `:engine-server` 以运行时依赖方式打包进本体 JAR），不再产出独立的桌面安装包（Deb/Msi/Dmg）或独立可执行发行版。
+`desktop/` 模块保留为 GUI 代码库（Gradle 模块 `:desktop`，由 `:aluer` 以运行时依赖方式打包进本体 JAR），不再产出独立的桌面安装包（Deb/Msi/Dmg）或独立可执行发行版。
 
 ## 2. 启动方式
 
@@ -74,17 +74,17 @@ java -jar dist/aluer-serverutility.jar --gui
 ./gradlew dist --console=plain
 
 # 生成引擎/Agent 构建产物到各模块 build/libs
-./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
 ```
 
 IDE 配置：
 
 - `.idea/gradle.xml` 关联 Gradle 多模块（JDK 21 `ms-21`）；
-- **`Aluer - 调试（GUI + CLI · dev,desktop）`**：Application 配置，主类 `com.aluer.ServerGuardApplication`，模块 `aluer-serverguard.engine-server.main`，程序参数 `--spring.profiles.active=dev,desktop`，可直接下断点调试引擎与 GUI（同时打开 GUI 与终端 Spring Shell）；
+- **`Aluer - 调试（GUI + CLI · dev,desktop）`**：Application 配置，主类 `com.aluer.ServerGuardApplication`，模块 `aluer.aluer.main`，程序参数 `--spring.profiles.active=dev,desktop`，可直接下断点调试引擎与 GUI（同时打开 GUI 与终端 Spring Shell）；
 - **`Aluer - 调试（Spring Shell CLI · dev,cli）`**：仅终端 Spring Shell；
 - **`Aluer - 调试（服务端 · dev,server）`**：无头服务端；
 - **`Aluer - 生成产物（dist）`**：Gradle 配置，执行 `dist` 任务，直接生成仅有的两个产物到 `dist/`；
-- **`Aluer - 终端 + GUI（本地）`**：Gradle 配置，执行 `:engine-server:bootRun --args=--spring.profiles.active=dev,desktop`。
+- **`Aluer - 终端 + GUI（本地）`**：Gradle 配置，执行 `:aluer:bootRun --args=--spring.profiles.active=dev,desktop`。
 
 所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`（运行 `dist/aluer-serverutility.jar` 时为 `dist/data` 与 `dist/server`；部署在 `/opt/serverguard` 时为 `/opt/serverguard/data` 与 `/opt/serverguard/server`；IDE/开发为项目根目录下）。启动时自动迁移旧 `~/.aluer` 与旧默认服务端目录；`aluer.home`/`ALUER_HOME` 可覆盖 Aluer 所在目录。GUI 侧边栏与首次向导徽标使用 `logo.png`。
 

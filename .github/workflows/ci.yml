@@ -45,7 +45,7 @@ jobs:
         run: ./gradlew test --console=plain
 
       - name: 打包 Aluer 本体与 Agent 插件（两个产物）
-        run: ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+        run: ./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
 
       - name: 上传测试报告
         if: always()

@@ -33,8 +33,8 @@
 | `:operations:deploy` | `operations/deploy/` | 插件系统（PluginManager 等）与 AgentDeployService（独立 JAR 复制 + SHA-256 校验） | 22 |
 | `:operations:selfhost` | `operations/selfhost/` | 自托管/多实例 Paper 1.17+ 安装与接管：Fill v3 版本/下载校验、EULA、server.properties、Agent 插件配置注入、受管 Paper 进程、每实例 RCON、实例注册表、托管 Temurin Java、状态机（无 Spring 依赖） | 60 |
 | `:agent-plugin` | `agent-plugin/` | Kotlin 重写的 Bukkit/Paper Agent（协议 v2 客户端、8 个监听器、BukkitCommandBridge、命令与指标），产出独立 `serverguard-agent.jar` | 41 |
-| `:engine-server` | `engine-server/` | Spring Boot 启动入口与 Profile 解析、认证令牌过滤器、Web/SSE/WS 控制器、ServerInstanceManager/ServerController/多实例 Agent 网关、ACP 引擎与一键连接、HookService、CoreBeansConfig、统一日志总线、AluerConfigService/ConfigController 全量设置、SelfHostConfig/SelfHostedBootstrap/SetupController、Spring Shell 命令、集成测试 | 339 |
-| `:desktop` | `desktop/` | Compose Multiplatform Desktop GUI 库（Material 3，首次自托管向导、全量日志页；作为 `:engine-server` 运行时依赖合并打入单一 `serverguard.jar`，不再单独发布桌面安装包） | 103 |
+| `:aluer` | `engine-server/` | Spring Boot 启动入口与 Profile 解析、认证令牌过滤器、Web/SSE/WS 控制器、ServerInstanceManager/ServerController/多实例 Agent 网关、ACP 引擎与一键连接、HookService、CoreBeansConfig、统一日志总线、AluerConfigService/ConfigController 全量设置、SelfHostConfig/SelfHostedBootstrap/SetupController、Spring Shell 命令、集成测试 | 339 |
+| `:desktop` | `desktop/` | Compose Multiplatform Desktop GUI 库（Material 3，首次自托管向导、全量日志页；作为 `:aluer` 运行时依赖合并打入单一 `serverguard.jar`，不再单独发布桌面安装包） | 103 |
 | `web-console/` | `web-console/` | Vite + React 19 Material 3 Web 控制台（非 Gradle 模块，npm 构建，产物输出到 engine-server 静态资源目录） | 浏览器端冒烟（见下） |
 
 合计 **889 项 JUnit 测试全部通过**（0 失败、0 错误、0 跳过，共 16 个含测试的 Gradle 模块）。
@@ -46,13 +46,13 @@
 ./gradlew clean test --console=plain
 
 # 仅运行单个模块测试
-./gradlew :engine-server:test --console=plain
+./gradlew :aluer:test --console=plain
 ./gradlew :desktop:test --console=plain
 ./gradlew :protocol:test :env-manager:test :agent-acp:test --console=plain
 ./gradlew :agent-plugin:test :intelligence:hooks:test :operations:deploy:test :operations:selfhost:test --console=plain
 
 # 打包引擎与独立 Agent 插件
-./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
+./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
 # 产物：engine-server/build/libs/serverguard.jar
 #       agent-plugin/build/libs/serverguard-agent.jar
 
@@ -73,7 +73,7 @@ java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli     # 仅 Sp
 java -jar dist/aluer-serverutility.jar --spring.profiles.active=server  # 无头服务端（容器/systemd）
 java -jar dist/aluer-serverutility.jar --spring.profiles.active=dev,desktop # IDE 调试等价参数
 java -jar dist/aluer-serverutility.jar --headless                    # 兼容旧开关：非 TTY 映射为 server
-./gradlew :engine-server:bootRun --args="--spring.profiles.active=dev,desktop"  # Gradle 本地调试
+./gradlew :aluer:bootRun --args="--spring.profiles.active=dev,desktop"  # Gradle 本地调试
 ./gradlew :desktop:test --console=plain                      # 仅 GUI 代码库单元测试
 ```
 
@@ -132,7 +132,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
 - `.github/workflows/ci.yml`、`release.yml` 改为 web-console + Gradle 构建；最终只上传 `serverguard.jar`（Aluer 本体：GUI + CLI）与 `serverguard-agent.jar`（Agent 插件）两个产物；`Dockerfile` 为 Node（web-console）→ Gradle（bootJar + agent jar）→ JRE 21 三阶段构建，容器入口使用 `--spring.profiles.active=server`。
 - `.idea/` 已整理为 Gradle 链接工程：`.idea/gradle.xml` 关联全部 21 个子项目并使用 JDK 21（`ms-21`）；移除旧 Maven 工程管理配置、旧 `serverguard` 单模块 `serverguard.iml`、旧 `target/serverguard.jar` 库引用、旧 Maven/JUnit/JAR 运行配置与前端 `node_modules` 库映射。`compiler.xml` 仅保留 JDK 21 字节码目标与 `engine-server` 的 `-parameters` 编译参数。
 - `.idea/runConfigurations/` 同步整理为：Gradle 任务配置（`Aluer - 生成产物（dist）`、`Aluer - 终端 + GUI（本地）`、`Gradle - All Tests`、`Gradle - Clean Test`、`Gradle - Package Engine and Agent`、`Gradle - Desktop Tests`、`Gradle - Build Web Console`），以及可直接下断点的 Java 应用程序调试配置：
-  - `Aluer - 调试（GUI + CLI · dev,desktop）` / `Aluer - 调试（Spring Shell CLI · dev,cli）` / `Aluer - 调试（服务端 · dev,server）`：Application 配置，主类 `com.aluer.ServerGuardApplication`，模块 `aluer-serverguard.engine-server.main`，分别使用 `--spring.profiles.active=dev,desktop` / `dev,cli` / `dev,server`，工作目录项目根目录；可直接断点调试 GUI、Spring Shell 命令与自托管启动链路。另有 `Gradle - Engine Tests`、`Gradle - Selfhost Tests` 等测试配置。
+  - `Aluer - 调试（GUI + CLI · dev,desktop）` / `Aluer - 调试（Spring Shell CLI · dev,cli）` / `Aluer - 调试（服务端 · dev,server）`：Application 配置，主类 `com.aluer.ServerGuardApplication`，模块 `aluer.aluer.main`，分别使用 `--spring.profiles.active=dev,desktop` / `dev,cli` / `dev,server`，工作目录项目根目录；可直接断点调试 GUI、Spring Shell 命令与自托管启动链路。另有 `Gradle - Engine Tests`、`Gradle - Selfhost Tests` 等测试配置。
 
 ## 5. 最终验证记录
 
@@ -142,7 +142,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
   - 修复 Spring Shell 3.1.3 `NonInteractiveShellRunner` 将 Spring Boot 参数当作 Shell 命令执行的问题（关闭 `spring.shell.noninteractive.enabled` / `script.enabled`）；`cli` Profile 在 Shell 退出后关闭上下文并退出进程。
   - 自托管默认安装目录曾改为 `<Aluer 所在目录>/aluer-server`（`DefaultAluerPaths`）；2026-12-29 进一步统一为 `<Aluer目录>/data` + `<Aluer目录>/server/<instanceId>`（见上方 2026-12-29 增量），保留旧配置覆盖与逐级回退语义；`AluerStartupProfilesTest`、`DefaultAluerPathsTest` 等测试持续通过，当前全量 889 项通过。
   - 实测 `--spring.profiles.active=server` 启动单 JAR：`/api/health` 200，`/api/setup/status` 的 `defaults.serverDir` 为 `/home/zpjdev/IdeaProjects/Aluer/dist/aluer-server`；`cli` Profile 在 PTY 中执行 `selfhost status` 成功；`desktop` Profile 在 linux-use 虚拟桌面同时显示 `Aluer ServerUtility` 窗口与终端 Spring Shell 提示符。
-- `./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain`：成功产出合并后的 `serverguard.jar`（约 107 MB，内含 Compose GUI、Skiko、引擎与 Web 控制台静态资源）与 `serverguard-agent.jar`（约 3.5 MB）。`./gradlew dist` 仅将这两个 JAR 复制到 `dist/`。
+- `./gradlew :aluer:bootJar :agent-plugin:jar --console=plain`：成功产出合并后的 `serverguard.jar`（约 107 MB，内含 Compose GUI、Skiko、引擎与 Web 控制台静态资源）与 `serverguard-agent.jar`（约 3.5 MB）。`./gradlew dist` 仅将这两个 JAR 复制到 `dist/`。
 - 真实引擎 HTTP/SSE 冒烟（隔离 `user.home`，`SERVER_PORT=18081/18083/18085`，`SERVERGUARD_API_TOKEN=test-token`，`SERVERGUARD_SELFHOST_ENABLED=true`）：
   - `/api/health` 无令牌 401、Bearer 令牌 200；
   - `/api/logs/history` 返回引擎启动全量日志；`PUT /api/logs/settings {"verbose":true}` 后出现 DEBUG 日志（含请求/Spring 调试）；`/api/logs/stream` 输出 `event:ready`、`event:log`（带 `id` 与 JSON `LogEntry`）；

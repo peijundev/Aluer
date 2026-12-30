@@ -4,7 +4,7 @@
 
 ## 1. 总体形态
 
-- **引擎**：Spring Boot 3.2.0 / Java 21 应用（`:engine-server`），提供 REST、SSE、WebSocket（Agent 通信）与 Spring Shell 命令行。
+- **引擎**：Spring Boot 3.2.0 / Java 21 应用（`:aluer`），提供 REST、SSE、WebSocket（Agent 通信）与 Spring Shell 命令行。
 - **Minecraft 采集 Agent**：独立 Bukkit/Paper 插件 JAR（`:agent-plugin`，产物 `serverguard-agent.jar`），通过协议 v2 WebSocket 连接引擎 `/agent/v2`。
 - **ACP 客户端**：引擎内置 ACP（Agent Client Protocol）客户端运行时（`:agent-acp`），按 Environment Profile 启动本机 ACP Agent 子进程（如 claude-code-acp、codex-acp 或自定义适配器），通过 stdio JSON-RPC 2.0 通信。
 - **AI Hooks**：原内置大模型调用已移除，告警分析、健康报告、自治决策、自定义问答统一改为 `intelligence:hooks` 定义的 Hook，经引擎 HookService 调度 ACP Agent 执行。
@@ -87,5 +87,5 @@ core
 
 ## 4. 构建与测试
 
-- Gradle 8.14.3 多模块；`./gradlew clean test` 运行全部模块测试；`:engine-server:bootJar` 产出合并 GUI + CLI 的 `serverguard.jar`（Aluer 本体）；`:agent-plugin:jar` 产出独立 `serverguard-agent.jar`（Agent 插件）；`./gradlew dist` 仅将这两个产物复制到 `dist/`。
+- Gradle 8.14.3 多模块；`./gradlew clean test` 运行全部模块测试；`:aluer:bootJar` 产出合并 GUI + CLI 的 `serverguard.jar`（Aluer 本体）；`:agent-plugin:jar` 产出独立 `serverguard-agent.jar`（Agent 插件）；`./gradlew dist` 仅将这两个产物复制到 `dist/`。
 - 详细命令、模块清单与各阶段验证结果见 `docs/GRADLE_BUILD.md`。

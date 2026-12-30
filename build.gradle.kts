@@ -3,7 +3,7 @@
 // 版本统一在 gradle/libs.versions.toml 中维护，各子模块通过 version catalog 引用依赖与插件。
 // Kotlin 插件在根项目以 apply false 声明，避免各子模块重复加载同一插件版本导致
 // “Kotlin Gradle plugin was loaded multiple times in different subprojects” 构建失败。
-// 目标：Kotlin + Java 混编，engine-server 产出 Spring Boot fat jar，agent-plugin 产出独立 Bukkit 插件 JAR，
+// 目标：Kotlin + Java 混编，主模块 :aluer（engine-server/）产出 Spring Boot fat jar，agent-plugin 产出独立 Bukkit 插件 JAR，
 // desktop 产出 Compose Multiplatform 桌面客户端。
 
 plugins {
@@ -41,9 +41,9 @@ tasks.register<Exec>("buildWebConsole") {
 tasks.register<Copy>("dist") {
     group = "distribution"
     description = "一键生成唯一发布产物 dist/aluer-serverutility.jar（自包含全部平台 Agent）"
-    dependsOn(":engine-server:bootJar")
+    dependsOn(":aluer:bootJar")
     into(layout.projectDirectory.dir("dist"))
-    from(layout.projectDirectory.file("engine-server/build/libs/aluer-serverutility.jar"))
+    from(project(":aluer").layout.buildDirectory.file("libs/aluer-serverutility.jar"))
     doLast {
         val dist = layout.projectDirectory.dir("dist").asFile
         // 清理旧版拆分的 Agent 目录与兼容副本，确保产物只有一个 aluer-serverutility.jar

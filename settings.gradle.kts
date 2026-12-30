@@ -1,7 +1,6 @@
 // Aluer ServerUtility Gradle 多模块根设置
 //
-// M0 阶段：建立多模块骨架与依赖仓库；存量 Java 代码暂时由 :engine-server 以根 src/ 作为源目录编译，
-// 以便在不改动业务代码的前提下验证 Gradle 与既有 456 项测试的等价性。后续阶段再按目标目录树拆分模块。
+// 项目名 Aluer；主模块 Gradle 名为 :aluer，源目录沿用 engine-server/（避免与根目录启动脚本 aluer 冲突）。
 
 pluginManagement {
     repositories {
@@ -35,7 +34,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "aluer-serverguard"
+rootProject.name = "aluer"
 
 include(
     ":protocol",
@@ -56,7 +55,7 @@ include(
     ":operations:cli",
     ":operations:deploy",
     ":operations:selfhost",
-    ":engine-server",
+    ":aluer",
     ":agent-common",
     ":agent-plugin",
     ":agent-fabric",
@@ -64,3 +63,6 @@ include(
     ":agent-forge",
     ":desktop"
 )
+
+// 主模块 :aluer 的源码目录保持为 engine-server/（根目录 aluer 为启动脚本）
+project(":aluer").projectDir = file("engine-server")
