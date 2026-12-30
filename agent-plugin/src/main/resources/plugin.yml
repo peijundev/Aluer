@@ -11,7 +11,7 @@ folia-supported: true
 
 commands:
   aluer:
-    description: Aluer ServerGuard 主控命令
+    description: Aluer ServerUtility 主控命令
     usage: /aluer <status|reload|scan|defense|info>
     permission: aluer.admin
   aluerstatus:
@@ -41,7 +41,7 @@ commands:
 
 permissions:
   aluer.admin:
-    description: Aluer ServerGuard 管理员权限
+    description: Aluer ServerUtility 管理员权限
     default: op
   aluer.status:
     description: 查看 Aluer 状态

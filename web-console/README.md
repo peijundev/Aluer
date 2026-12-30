@@ -1,4 +1,4 @@
-# Aluer ServerGuard Console（web-console）
+# Aluer ServerUtility Console（web-console）
 
 M5 阶段 Web 控制台：Vite + React 19 + 原生 CSS，实现 Material 3 设计系统，直接调用
 engine-server 的 `/api/**` 接口与 `/api/console/stream/overview` SSE 实时流。

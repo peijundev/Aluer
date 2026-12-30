@@ -411,16 +411,42 @@ class BukkitCommandBridge(
             return block()
         }
         val future = CompletableFuture<T>()
-        server.scheduler.runTask(
-            plugin,
-            Runnable {
-                try {
-                    future.complete(block())
+        try {
+            server.scheduler.runTask(
+                plugin,
+                Runnable {
+                    try {
+                        future.complete(block())
+                    } catch (t: Throwable) {
+                        future.completeExceptionally(t)
+                    }
+                }
+            )
+        } catch (e: Throwable) {
+            // Folia：BukkitScheduler#runTask 不可用，尝试 GlobalRegionScheduler，失败则直接执行
+            val scheduled = runCatching {
+                val scheduler = server.javaClass.getMethod("getGlobalRegionScheduler").invoke(server)
+                val method = scheduler.javaClass.methods.firstOrNull {
+                    it.name == "run" && it.parameterCount == 2 &&
+                        java.util.function.Consumer::class.java.isAssignableFrom(it.parameterTypes[1])
+                } ?: return@runCatching false
+                method.invoke(scheduler, plugin, java.util.function.Consumer<Any?> {
+                    try {
+                        future.complete(block())
+                    } catch (t: Throwable) {
+                        future.completeExceptionally(t)
+                    }
+                })
+                true
+            }.getOrDefault(false)
+            if (!scheduled) {
+                return try {
+                    block()
                 } catch (t: Throwable) {
-                    future.completeExceptionally(t)
+                    throw t
                 }
             }
-        )
+        }
         return try {
             future.get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (e: ExecutionException) {

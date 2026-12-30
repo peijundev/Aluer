@@ -128,7 +128,7 @@ public class EmailAlertService {
 
     private String buildEmailBody(AlertEvent event) {
         StringBuilder body = new StringBuilder();
-        body.append("Aluer ServerGuard Alert\n");
+        body.append("Aluer ServerUtility Alert\n");
         body.append("========================\n\n");
         body.append("Event Type: ").append(event.getType().getTitle()).append("\n");
         body.append("Time: ").append(event.getTimestamp()).append("\n\n");

@@ -175,7 +175,7 @@ export default function SettingsPage() {
           <CardHeader
             icon="lan"
             title="引擎连接"
-            subtitle="配置控制台访问的 Aluer ServerGuard 引擎地址与可选访问令牌"
+            subtitle="配置控制台访问的 Aluer ServerUtility 引擎地址与可选访问令牌"
             actions={<Chip tone="neutral" mono>{resolvedBase || "同源 / Vite 代理"}</Chip>}
           />
           <form className="settings-form" onSubmit={saveConnection}>

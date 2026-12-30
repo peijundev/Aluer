@@ -21,6 +21,9 @@ class SetupModelsTest {
             {
               "enabled": true,
               "phase": "DOWNLOADING",
+              "platform": "FABRIC",
+              "gameVersion": "1.21.1",
+              "loaderVersion": "0.16.10",
               "paperVersion": "1.21.1",
               "paperBuild": 133,
               "serverDir": "/home/user/AluerServer",
@@ -38,6 +41,9 @@ class SetupModelsTest {
         val status = SetupModels.parseStatus(element)
         assertTrue(status.enabled)
         assertEquals("DOWNLOADING", status.phase)
+        assertEquals("FABRIC", status.platform)
+        assertEquals("1.21.1", status.gameVersion)
+        assertEquals("0.16.10", status.loaderVersion)
         assertEquals("1.21.1", status.paperVersion)
         assertEquals(133, status.paperBuild)
         assertTrue(status.isBusy)

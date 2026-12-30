@@ -1099,7 +1099,7 @@ public class AITerminal {
     private String getFullHelp() {
         StringBuilder sb = new StringBuilder();
         sb.append("╔══════════════════════════════════════════════════════════════════╗\n");
-        sb.append("║                  Aluer ServerGuard - 完整命令帮助               ║\n");
+        sb.append("║                  Aluer ServerUtility - 完整命令帮助               ║\n");
         sb.append("╠══════════════════════════════════════════════════════════════════╣\n");
         sb.append("║  输入 help <分类> 查看分类帮助: ai/status/defense/security     ║\n");
         sb.append("║  monitor/player/world/admin/info                                ║\n");

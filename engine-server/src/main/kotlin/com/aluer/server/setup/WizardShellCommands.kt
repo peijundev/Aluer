@@ -26,7 +26,7 @@ class WizardShellCommands(
     private val eulaService: EulaService,
     private val javaRuntimeManager: ManagedJavaRuntimeManager,
 ) {
-    @ShellMethod(key = ["wizard"], value = "运行终端初始化向导（选择 Paper 版本/下载/同意 EULA/初始化并启动服务端）")
+    @ShellMethod(key = ["wizard"], value = "运行终端部署向导（选择服务端品牌/版本/构建或加载器，下载安装并初始化接管）")
     fun wizard(): String = cliWizard.runInteractive()
 
     @ShellMethod(key = ["selfhost versions"], value = "列出支持的 Paper 1.17+ 版本")
@@ -81,6 +81,8 @@ class WizardShellCommands(
         @ShellOption(defaultValue = "", help = "服务端目录（留空使用默认目录）") serverDir: String = "",
         @ShellOption(defaultValue = "", help = "Java 路径（留空自动选择/托管下载）") javaPath: String = "",
         @ShellOption(value = ["--accept-eula"], defaultValue = "false", help = "明确同意 Minecraft EULA 并继续初始化") acceptEula: Boolean = false,
+        @ShellOption(defaultValue = "PAPER", help = "平台：PAPER/PURPUR/FOLIA/VELOCITY/FABRIC/FORGE/NEOFORGE") platform: String = "PAPER",
+        @ShellOption(defaultValue = "", help = "loader/build 版本（Fabric loader / Forge / NeoForge；留空用推荐）") loaderVersion: String = "",
     ): String = runCatching {
         val parsedBuild = buildId.trim().takeIf { it.isNotEmpty() }?.let { text ->
             text.toIntOrNull() ?: throw IllegalArgumentException("buildId 必须为整数")
@@ -94,6 +96,8 @@ class WizardShellCommands(
             serverDir = serverDir.takeIf { it.isNotBlank() },
             javaPath = javaPath.takeIf { it.isNotBlank() },
             acceptEula = acceptEula,
+            platform = platform.trim().uppercase().ifEmpty { "PAPER" },
+            loaderVersion = loaderVersion.trim(),
         )
     }.getOrElse { "安装失败：${it.message ?: it.javaClass.simpleName}" }
 

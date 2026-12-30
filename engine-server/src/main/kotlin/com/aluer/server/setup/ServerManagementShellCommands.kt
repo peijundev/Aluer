@@ -9,6 +9,8 @@ import com.aluer.protocol.server.ServerUpdateInstanceRequest
 import com.aluer.selfhost.ServerIconStore
 import com.aluer.selfhost.ServerInstanceManager
 import com.aluer.selfhost.ServerInstanceStore
+import com.aluer.selfhost.platform.PlatformCatalogService
+import com.aluer.protocol.server.ServerPlatform
 import com.aluer.server.logs.LogHub
 import org.springframework.shell.standard.ShellComponent
 import org.springframework.shell.standard.ShellMethod
@@ -29,20 +31,72 @@ class ServerManagementShellCommands(
     private val manager: ServerInstanceManager,
     private val store: ServerInstanceStore,
     private val logHub: LogHub,
+    private val platformCatalog: PlatformCatalogService,
 ) {
     // ─── 实例管理 ─────────────────────────────────────
 
-    @ShellMethod(key = ["server create"], value = "创建新的 Paper 实例")
+    @ShellMethod(key = ["server platforms"], value = "列出支持的服务器平台与能力（Paper/Purpur/Folia/Leaves/Leaf/Velocity/Fabric/Forge/NeoForge）")
+    fun platforms(): String = buildString {
+        appendLine("支持的服务器平台：")
+        ServerPlatform.entries.forEach { platform ->
+            appendLine(
+                "  ${platform.id} (${platform.displayName}) · RCON=${platform.supportsRcon} · Agent=${platform.agentKind ?: "无"} · " +
+                    "EULA=${platform.requiresEula} · 配置=${platform.configFormat} · ${platform.addonKind}目录=${platform.addonDirectory}",
+            )
+        }
+    }.trimEnd()
+
+    @ShellMethod(key = ["server versions"], value = "列出指定平台的可用版本")
+    fun platformVersions(
+        @ShellOption(help = "平台 ID：PAPER/PURPUR/FOLIA/VELOCITY/FABRIC/FORGE/NEOFORGE") platform: String,
+        @ShellOption(value = ["--prerelease"], defaultValue = "false", help = "包含预发布版本") prerelease: Boolean = false,
+    ): String = runCatching {
+        val resolved = ServerPlatform.fromId(platform) ?: return@runCatching "不支持的平台: $platform（可选：${ServerPlatform.entries.joinToString("/") { it.id }}）"
+        val response = platformCatalog.listVersions(resolved, prerelease)
+        if (response.versions.isEmpty()) return@runCatching "${resolved.displayName} 暂无可用版本"
+        buildString {
+            appendLine("${resolved.displayName} 可用版本（推荐：${response.recommendedVersion ?: "-"}）")
+            response.versions.forEach { v ->
+                val tags = buildList { if (v.recommended) add("推荐"); if (v.prerelease) add("预发布"); v.javaMinimum?.let { add("Java ${it}+") } }
+                appendLine("  ${v.version}${if (tags.isEmpty()) "" else "  (" + tags.joinToString(", ") + ")"}")
+            }
+        }.trimEnd()
+    }.getOrElse { "获取平台版本失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server loaders"], value = "列出指定平台版本的构建/加载器（build/Fabric loader/Forge/NeoForge）")
+    fun platformLoaders(
+        @ShellOption(help = "平台 ID") platform: String,
+        @ShellOption(help = "游戏/平台版本，如 1.21.1") version: String,
+        @ShellOption(value = ["--prerelease"], defaultValue = "false", help = "包含预发布构建") prerelease: Boolean = false,
+    ): String = runCatching {
+        val resolved = ServerPlatform.fromId(platform) ?: return@runCatching "不支持的平台: $platform"
+        val response = platformCatalog.listLoaders(resolved, version, prerelease)
+        if (response.loaders.isEmpty()) return@runCatching "${resolved.displayName} $version 暂无可用构建/加载器"
+        buildString {
+            appendLine(
+                "${resolved.displayName} $version 可用构建/加载器（推荐：${response.recommendedLoaderVersion ?: "-"}，Java 最低 ${response.javaMinimum ?: "-"}）",
+            )
+            response.loaders.take(30).forEach { loader ->
+                appendLine("  ${loader.id}  ${loader.channel}  ${loader.time.orEmpty()}${if (loader.recommended) "  [推荐]" else ""}")
+            }
+        }.trimEnd()
+    }.getOrElse { "获取平台构建失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server create"], value = "创建新的服务器实例（默认 Paper，可用 --platform 指定其他平台）")
     fun createInstance(
         @ShellOption(help = "实例 ID（小写字母/数字/_/-）") id: String,
         @ShellOption(defaultValue = "", help = "显示名称") name: String = "",
         @ShellOption(defaultValue = "0", help = "内存 MB（0 使用默认值）") memoryMb: Int = 0,
         @ShellOption(defaultValue = "0", help = "服务端端口（0 自动分配）") serverPort: Int = 0,
         @ShellOption(defaultValue = "0", help = "RCON 端口（0 自动分配）") rconPort: Int = 0,
-        @ShellOption(defaultValue = "", help = "Paper 版本（可留空，稍后下载时指定）") paperVersion: String = "",
+        @ShellOption(defaultValue = "", help = "游戏/平台版本（可留空，稍后下载时指定）") paperVersion: String = "",
         @ShellOption(defaultValue = "true", help = "是否自动启动") autoStart: Boolean = true,
+        @ShellOption(defaultValue = "PAPER", help = "平台：PAPER/PURPUR/FOLIA/VELOCITY/FABRIC/FORGE/NEOFORGE") platform: String = "PAPER",
+        @ShellOption(defaultValue = "", help = "游戏版本（同 --paper-version 别名）") gameVersion: String = "",
+        @ShellOption(defaultValue = "", help = "加载器/构建版本（Fabric loader/Forge/NeoForge）") loaderVersion: String = "",
     ): String = runCatching {
         requireEnabled()
+        val resolvedPlatform = ServerPlatform.fromId(platform) ?: throw IllegalArgumentException("不支持的平台: $platform")
         val created = manager.createDocumented(
             ServerCreateInstanceRequest(
                 id = id.trim(),
@@ -52,9 +106,12 @@ class ServerManagementShellCommands(
                 rconPort = rconPort.takeIf { it > 0 },
                 autoStart = autoStart,
                 paperVersion = paperVersion.trim(),
+                platform = resolvedPlatform.id,
+                gameVersion = gameVersion.trim().ifEmpty { paperVersion.trim() },
+                loaderVersion = loaderVersion.trim(),
             ),
         )
-        "已创建实例 ${created.id}（${created.name}）：端口 ${created.serverPort}/${created.rconPort}，目录 ${created.serverDir}"
+        "已创建实例 ${created.id}（${created.name}，${created.platform}）：端口 ${created.serverPort}/${created.rconPort}，目录 ${created.serverDir}"
     }.getOrElse { "创建实例失败：${it.message ?: it.javaClass.simpleName}" }
 
     @ShellMethod(key = ["server delete"], value = "删除指定实例（可选同时删除实例目录）")
@@ -115,49 +172,59 @@ class ServerManagementShellCommands(
     @ShellMethod(key = ["server download"], value = "为指定实例下载安装 Paper（首次安装）")
     fun download(
         @ShellOption(help = "实例 ID") id: String,
-        @ShellOption(help = "Paper 版本（如 1.21.1）") version: String,
-        @ShellOption(defaultValue = "", help = "指定 build ID（留空使用最新构建）") buildId: String = "",
+        @ShellOption(defaultValue = "", help = "游戏/平台版本（如 1.21.1）") version: String = "",
+        @ShellOption(defaultValue = "", help = "指定 build ID/loader（留空使用推荐）") buildId: String = "",
         @ShellOption(defaultValue = "0", help = "内存 MB（0 保持实例当前值）") memoryMb: Int = 0,
         @ShellOption(defaultValue = "0", help = "服务端端口（0 保持当前值）") serverPort: Int = 0,
         @ShellOption(defaultValue = "0", help = "RCON 端口（0 保持当前值）") rconPort: Int = 0,
         @ShellOption(defaultValue = "", help = "Java 路径（留空自动选择/托管下载）") javaPath: String = "",
+        @ShellOption(defaultValue = "", help = "游戏版本（--game-version 别名）") gameVersion: String = "",
+        @ShellOption(defaultValue = "", help = "loader/build 版本（如 Fabric loader / Forge 版本）") loaderVersion: String = "",
     ): String = runCatching {
         requireEnabled()
+        val effectiveVersion = gameVersion.trim().ifEmpty { version.trim() }
         manager.startDownload(
             id,
             ServerDownloadRequest(
-                version = version.trim(),
+                version = effectiveVersion,
                 buildId = parseOptionalInt(buildId, "buildId"),
                 memoryMb = memoryMb.takeIf { it > 0 },
                 serverPort = serverPort.takeIf { it > 0 },
                 rconPort = rconPort.takeIf { it > 0 },
                 javaPath = javaPath.trim().takeIf { it.isNotEmpty() },
+                gameVersion = effectiveVersion,
+                loaderVersion = loaderVersion.trim().ifEmpty { buildId.trim() },
             ),
-        ).message.ifBlank { "已开始下载 Paper $version" }
+        ).message.ifBlank { "已开始下载 $effectiveVersion" }
     }.getOrElse { "下载失败：${it.message ?: it.javaClass.simpleName}" }
 
     @ShellMethod(key = ["server version"], value = "切换指定实例的 Paper 版本（保留世界与配置，失败自动回滚）")
     fun switchVersion(
         @ShellOption(help = "实例 ID") id: String,
-        @ShellOption(help = "目标 Paper 版本") version: String,
-        @ShellOption(defaultValue = "", help = "指定 build ID（留空使用最新构建）") buildId: String = "",
+        @ShellOption(defaultValue = "", help = "目标游戏/平台版本") version: String = "",
+        @ShellOption(defaultValue = "", help = "指定 build ID/loader（留空使用推荐）") buildId: String = "",
         @ShellOption(defaultValue = "0", help = "内存 MB（0 保持当前值）") memoryMb: Int = 0,
         @ShellOption(defaultValue = "0", help = "服务端端口（0 保持当前值）") serverPort: Int = 0,
         @ShellOption(defaultValue = "0", help = "RCON 端口（0 保持当前值）") rconPort: Int = 0,
         @ShellOption(defaultValue = "", help = "Java 路径（留空自动选择/托管下载）") javaPath: String = "",
+        @ShellOption(defaultValue = "", help = "目标游戏版本（同 --version）") gameVersion: String = "",
+        @ShellOption(defaultValue = "", help = "loader/build 版本") loaderVersion: String = "",
     ): String = runCatching {
         requireEnabled()
+        val effectiveVersion = gameVersion.trim().ifEmpty { version.trim() }
         manager.switchVersion(
             id,
             ServerDownloadRequest(
-                version = version.trim(),
+                version = effectiveVersion,
                 buildId = parseOptionalInt(buildId, "buildId"),
                 memoryMb = memoryMb.takeIf { it > 0 },
                 serverPort = serverPort.takeIf { it > 0 },
                 rconPort = rconPort.takeIf { it > 0 },
                 javaPath = javaPath.trim().takeIf { it.isNotEmpty() },
+                gameVersion = effectiveVersion,
+                loaderVersion = loaderVersion.trim().ifEmpty { buildId.trim() },
             ),
-        ).message.ifBlank { "已开始切换 Paper 版本到 $version" }
+        ).message.ifBlank { "已开始切换版本到 $effectiveVersion" }
     }.getOrElse { "切换版本失败：${it.message ?: it.javaClass.simpleName}" }
 
     @ShellMethod(key = ["server cancel"], value = "取消指定实例正在进行的下载任务")
@@ -331,6 +398,74 @@ class ServerManagementShellCommands(
         val output = result.output.ifBlank { "（无输出）" }
         "已执行：${result.command}\n$output"
     }.getOrElse { "玩家操作失败：${it.message ?: it.javaClass.simpleName}" }
+
+    // ─── 插件 / 模组管理 ─────────────────────────────
+
+    @ShellMethod(key = ["server addon list"], value = "列出实例的插件/模组（含元数据与启用状态）")
+    fun listAddons(@ShellOption(help = "实例 ID") id: String): String = runCatching {
+        val response = manager.listAddons(id)
+        buildString {
+            appendLine("${response.platform} ${response.kind} 目录: ${response.directory}（禁用目录 ${response.disabledDirectory}，运行中=${response.running}）")
+            if (response.items.isEmpty()) appendLine("  （暂无${response.kind}）")
+            response.items.forEach { item ->
+                appendLine(
+                    "  ${if (item.enabled) "[启用]" else "[禁用]"} ${item.fileName} · ${item.name}${if (item.version.isNotBlank()) " v${item.version}" else ""}" +
+                        " · ${item.sizeBytes / 1024} KB${if (item.protected) " · [Aluer 托管/受保护]" else ""}" +
+                        (if (item.authors.isNotEmpty()) " · 作者 ${item.authors.joinToString(",")}" else ""),
+                )
+            }
+        }.trimEnd()
+    }.getOrElse { "列出插件/模组失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server addon upload"], value = "上传插件/模组 JAR 到实例（plugins/ 或 mods/）")
+    fun uploadAddon(
+        @ShellOption(help = "实例 ID") id: String,
+        @ShellOption(help = "本地 .jar 文件路径") filePath: String,
+        @ShellOption(value = ["--replace"], defaultValue = "false", help = "覆盖同名文件") replace: Boolean = false,
+        @ShellOption(value = ["--restart"], defaultValue = "false", help = "上传后若运行中自动重启生效") restart: Boolean = false,
+    ): String = runCatching {
+        requireEnabled()
+        val path = Path.of(filePath.trim())
+        if (!Files.isRegularFile(path)) return@runCatching "文件不存在：$filePath"
+        val response = Files.newInputStream(path).use { input ->
+            manager.uploadAddon(id, path.fileName.toString(), input, replace, restart)
+        }
+        buildString {
+            appendLine(response.message)
+            if (response.restarting) appendLine("已提交实例重启任务，重启后生效")
+            else if (response.restartRequired) appendLine("实例正在运行，需要重启服务器后生效（可运行 `server restart $id`）")
+        }.trimEnd()
+    }.getOrElse { "上传插件/模组失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server addon toggle"], value = "启用/禁用插件的插件/模组（移动到 *-disabled 目录）")
+    fun toggleAddon(
+        @ShellOption(help = "实例 ID") id: String,
+        @ShellOption(help = "文件名，如 MyPlugin.jar") fileName: String,
+        @ShellOption(value = ["--restart"], defaultValue = "false", help = "变更后若运行中自动重启生效") restart: Boolean = false,
+    ): String = runCatching {
+        requireEnabled()
+        val response = manager.toggleAddon(id, fileName, restart)
+        buildString {
+            appendLine(response.message)
+            if (response.restarting) appendLine("已提交实例重启任务，重启后生效")
+            else if (response.restartRequired) appendLine("实例正在运行，需要重启服务器后生效（可运行 `server restart $id`）")
+        }.trimEnd()
+    }.getOrElse { "切换插件/模组状态失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server addon remove"], value = "删除实例的插件/模组文件")
+    fun removeAddon(
+        @ShellOption(help = "实例 ID") id: String,
+        @ShellOption(help = "文件名") fileName: String,
+        @ShellOption(value = ["--restart"], defaultValue = "false", help = "删除后若运行中自动重启生效") restart: Boolean = false,
+    ): String = runCatching {
+        requireEnabled()
+        val response = manager.deleteAddon(id, fileName, restart)
+        buildString {
+            appendLine(response.message)
+            if (response.restarting) appendLine("已提交实例重启任务，重启后生效")
+            else if (response.restartRequired) appendLine("实例正在运行，需要重启服务器后生效（可运行 `server restart $id`）")
+        }.trimEnd()
+    }.getOrElse { "删除插件/模组失败：${it.message ?: it.javaClass.simpleName}" }
 
     private fun parseOptionalInt(raw: String, name: String): Int? {
         val text = raw.trim()

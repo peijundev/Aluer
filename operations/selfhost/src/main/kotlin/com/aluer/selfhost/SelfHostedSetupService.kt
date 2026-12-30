@@ -2,6 +2,9 @@ package com.aluer.selfhost
 
 import com.aluer.config.ServerGuardConfig
 import com.aluer.protocol.log.LogLevels
+import com.aluer.protocol.server.ServerPlatform
+import com.aluer.selfhost.platform.PlatformArtifactDownloader
+import com.aluer.selfhost.platform.PlatformCatalogService
 import com.aluer.protocol.setup.DownloadRequestDto
 import com.aluer.protocol.setup.JavaRuntimeDto
 import com.aluer.protocol.setup.SetupDefaultsDto
@@ -56,6 +59,9 @@ open class SelfHostedSetupService(
     private val defaultServerDirProvider: () -> String = { DefaultAluerPaths.defaultServerDir() },
     /** 自托管 Java 运行时管理器；为空时使用本地 Java 探测。 */
     private val managedJavaManager: ManagedJavaRuntimeManager? = null,
+    /** 多平台版本/构建目录服务；为空时仅支持 PAPER 旧流程。 */
+    private val platformCatalog: PlatformCatalogService? = null,
+    private val platformDownloader: PlatformArtifactDownloader = PlatformArtifactDownloader(),
 ) {
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<(SetupStatusDto) -> Unit>()
@@ -127,6 +133,9 @@ open class SelfHostedSetupService(
             agentTokenConfigured = snapshot.agentToken.isNotBlank(),
             createdAt = snapshot.createdAt,
             updatedAt = snapshot.updatedAt,
+            platform = snapshot.platform,
+            gameVersion = snapshot.gameVersion,
+            loaderVersion = snapshot.loaderVersion,
         )
     }
 
@@ -208,8 +217,21 @@ open class SelfHostedSetupService(
         requireEnabled()
         val version = request.version.trim()
         if (version.isEmpty()) {
-            throw SetupValidationException("缺少 Paper 版本 (version)")
+            throw SetupValidationException("缺少服务端版本 (version/gameVersion)")
         }
+        val currentPlatform = ServerPlatform.fromIdOrDefault(state.platform)
+        val requestedPlatform = if (request.platform.isBlank()) currentPlatform else ServerPlatform.fromId(request.platform)
+            ?: throw SetupValidationException("不支持的平台: ${request.platform}")
+        if (requestedPlatform != currentPlatform && state.phase != SetupPhases.NOT_CONFIGURED) {
+            throw SetupValidationException("实例平台为 ${currentPlatform.displayName}，不支持原地切换平台；请新建实例")
+        }
+        if (!com.aluer.selfhost.platform.PlatformVersionRules.isValidGameVersion(requestedPlatform, version)) {
+            throw SetupValidationException(
+                if (requestedPlatform.proxy) "无效的 ${requestedPlatform.displayName} 版本: $version"
+                else "仅支持 Minecraft 1.17 及以上版本: $version",
+            )
+        }
+        val platform = requestedPlatform
         val memoryMb = if (request.memoryMb > 0) request.memoryMb else (config.selfhost.defaultMemoryMb.takeIf { it > 0 } ?: 2048)
         if (memoryMb < MinecraftServerProcessManager.MIN_MEMORY_MB || memoryMb > MinecraftServerProcessManager.MAX_MEMORY_MB) {
             throw SetupValidationException(
@@ -263,11 +285,14 @@ open class SelfHostedSetupService(
                 type = "download",
                 phase = SetupPhases.DOWNLOADING,
                 status = SetupJobStatus.RUNNING,
-                message = "准备下载 Paper $version",
+                message = "准备下载 ${platform.displayName} $version",
                 startedAt = now,
             )
             val next = current.copy(
                 phase = SetupPhases.DOWNLOADING,
+                platform = platform.id,
+                gameVersion = version,
+                loaderVersion = request.loaderVersion.trim(),
                 paperVersion = version,
                 paperBuild = request.buildId,
                 paperChannel = "",
@@ -301,11 +326,13 @@ open class SelfHostedSetupService(
                 serverPort = serverPort,
                 rconPort = rconPort,
                 javaPath = requestedJava,
+                platform = platform.id,
+                loaderVersion = request.loaderVersion.trim(),
             )
             activeFuture = executor.submit { runDownloadTask(jobId, taskRequest, cancel, rollbackOnFailure) }
             job
         }
-        publishInstallerLog(logSink, LogLevels.INFO, "开始下载 Paper $version（任务 ${createdJob.id.take(8)}）", createdJob.id)
+        publishInstallerLog(logSink, LogLevels.INFO, "开始下载 ${platform.displayName} $version（任务 ${createdJob.id.take(8)}）", createdJob.id)
         emit()
         return StartOperationResult(createdJob, status())
     }
@@ -342,6 +369,11 @@ open class SelfHostedSetupService(
     ) {
         try {
             checkCancelled(cancel)
+            val platform = ServerPlatform.fromIdOrDefault(request.platform)
+            if (platform != ServerPlatform.PAPER) {
+                performPlatformDownload(jobId, request, platform, cancel, rollbackOnFailure)
+                return
+            }
             val version = request.version
             val info = paperApiClient.getVersionInfo(version)
             val minJava = info.javaMinimum
@@ -488,7 +520,197 @@ open class SelfHostedSetupService(
         }
         finishJob(jobId, SetupJobStatus.CANCELLED, message = "下载已取消", phaseOverride = SetupPhases.NOT_CONFIGURED)
         updateState { it.copy(phase = SetupPhases.NOT_CONFIGURED, lastError = null, updatedAt = clock()) }
-        publishInstallerLog(logSink, LogLevels.WARN, "Paper 下载已取消，已清理 .part 临时文件", jobId)
+        publishInstallerLog(logSink, LogLevels.WARN, "下载已取消，已清理 .part 临时文件", jobId)
+    }
+
+    // ─── 多平台下载 / 安装器 ───────────────────────────
+
+    private fun performPlatformDownload(
+        jobId: String,
+        request: DownloadRequestDto,
+        platform: ServerPlatform,
+        cancel: AtomicBoolean,
+        rollbackOnFailure: SelfHostedState?,
+    ) {
+        val catalog = platformCatalog
+            ?: throw SetupException("平台目录服务未初始化，无法下载 ${platform.displayName}", 500)
+        val loaderHint = request.loaderVersion.trim().takeIf { it.isNotEmpty() }
+        val artifact = catalog.resolveArtifact(platform, request.version, loaderHint, request.buildId)
+        val javaPath = resolveJavaPath(request.javaPath, artifact.javaMinimum, request.version, jobId, cancel)
+        checkCancelled(cancel)
+        val serverDir = Path.of(state.serverDir)
+        updateState {
+            it.copy(
+                platform = platform.id,
+                gameVersion = request.version,
+                loaderVersion = artifact.loaderVersion,
+                jarName = artifact.fileName,
+                paperSha256 = "",
+                javaPath = javaPath,
+                jvmFlags = artifact.recommendedJvmFlags,
+                updatedAt = clock(),
+            )
+        }
+        val expectedSize = artifact.sizeBytes
+        updateJob(jobId) {
+            it.copy(
+                phase = if (artifact.artifactType == "INSTALLER") SetupPhases.INSTALLING else SetupPhases.DOWNLOADING,
+                message = "下载 ${artifact.fileName}",
+                totalBytes = expectedSize ?: -1L,
+            )
+        }
+        publishInstallerLog(
+            logSink,
+            LogLevels.INFO,
+            "开始下载 ${platform.displayName} ${request.version}（${artifact.fileName}，loader/build=${artifact.loaderVersion}，${expectedSize ?: 0} 字节）",
+            jobId,
+        )
+        var lastTime = clock()
+        var lastBytes = 0L
+        val progressListener: (Long, Long) -> Unit = { downloaded, total ->
+            val now = clock()
+            val elapsed = now - lastTime
+            val delta = (downloaded - lastBytes).coerceAtLeast(0)
+            val speed = if (elapsed > 0) (delta * 1000L / elapsed) else 0L
+            if (elapsed > 0) {
+                lastTime = now
+                lastBytes = downloaded
+            }
+            val totalForJob = if (total > 0) total else (expectedSize ?: -1L)
+            val percent = if (totalForJob > 0) ((downloaded * 100L) / totalForJob).toInt().coerceIn(0, 100) else 0
+            updateJob(jobId) {
+                it.copy(
+                    downloadedBytes = downloaded,
+                    bytesDownloaded = downloaded,
+                    totalBytes = totalForJob,
+                    progressPercent = percent,
+                    progress = percent / 100.0,
+                    speedBps = speed,
+                    message = if (percent > 0) "下载中 $percent%" else "下载中",
+                )
+            }
+        }
+        val result = platformDownloader.download(
+            url = artifact.url,
+            fileName = artifact.fileName,
+            serverDir = serverDir,
+            expectedSha256 = artifact.sha256,
+            expectedMd5 = artifact.md5,
+            expectedSize = expectedSize,
+            cancel = cancel,
+            onProgress = progressListener,
+        )
+        if (result.cancelled || cancel.get()) {
+            handleDownloadCancelled(jobId)
+            return
+        }
+        if (artifact.artifactType == "INSTALLER") {
+            updateState {
+                it.copy(
+                    phase = SetupPhases.INSTALLING,
+                    jarName = artifact.fileName,
+                    paperSha256 = result.sha256,
+                    updatedAt = clock(),
+                )
+            }
+            updateJob(jobId) {
+                it.copy(phase = SetupPhases.INSTALLING, message = "运行 ${platform.displayName} 安装器", progressPercent = 100, progress = 1.0)
+            }
+            runPlatformInstaller(jobId, platform, serverDir, javaPath, serverDir.resolve(artifact.fileName), artifact, cancel)
+        }
+        val message = if (result.reused) "已复用本地文件（${artifact.fileName}）" else "下载完成（${artifact.fileName}）"
+        finishJob(jobId, SetupJobStatus.SUCCEEDED, message = message, phaseOverride = SetupPhases.EULA_PENDING)
+        val now = clock()
+        updateState {
+            it.copy(
+                phase = SetupPhases.EULA_PENDING,
+                platform = platform.id,
+                gameVersion = request.version,
+                loaderVersion = artifact.loaderVersion,
+                jarName = artifact.fileName,
+                paperSha256 = result.sha256,
+                // 代理服无需 Mojang EULA：直接标记可初始化，由状态机自动进入启动阶段
+                eulaAcceptedAt = if (!platform.requiresEula) (it.eulaAcceptedAt ?: now) else it.eulaAcceptedAt,
+                lastError = null,
+                updatedAt = now,
+            )
+        }
+        publishInstallerLog(logSink, LogLevels.INFO, "$message: ${artifact.fileName}", jobId)
+    }
+
+    private fun runPlatformInstaller(
+        jobId: String,
+        platform: ServerPlatform,
+        serverDir: Path,
+        javaPath: String,
+        installer: Path,
+        artifact: com.aluer.selfhost.platform.ResolvedPlatformArtifact,
+        cancel: AtomicBoolean,
+    ) {
+        if (!Files.isRegularFile(installer)) throw SetupException("安装器文件不存在: $installer", 500)
+        publishInstallerLog(logSink, LogLevels.INFO, "正在运行 ${platform.displayName} 安装器: ${installer.fileName}", jobId)
+        updateJob(jobId) { it.copy(phase = SetupPhases.INSTALLING, message = "运行 ${platform.displayName} 安装器（首次需下载依赖库）") }
+        val builder = ProcessBuilder(javaPath, "-jar", installer.toAbsolutePath().toString(), "--installServer")
+            .directory(serverDir.toFile())
+            .redirectErrorStream(true)
+        runCatching { builder.redirectInput(ProcessBuilder.Redirect.from(java.io.File("/dev/null"))) }
+        val process = try {
+            builder.start()
+        } catch (e: Exception) {
+            throw SetupException("启动 ${platform.displayName} 安装器失败: ${e.message ?: e.javaClass.simpleName}", 500, e)
+        }
+        val watchdog = Thread({
+            while (process.isAlive) {
+                if (cancel.get()) {
+                    runCatching { process.destroy() }
+                    Thread.sleep(1500)
+                    if (process.isAlive) runCatching { process.destroyForcibly() }
+                    break
+                }
+                try {
+                    Thread.sleep(300)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }, "selfhost-installer-cancel").apply { isDaemon = true; start() }
+        var lastLine = ""
+        try {
+            process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isNotBlank()) {
+                        lastLine = line.trim()
+                        publishInstallerLog(logSink, LogLevels.INFO, line, jobId)
+                        if (lastLine.length <= 200) {
+                            updateJob(jobId) { it.copy(phase = SetupPhases.INSTALLING, message = "安装器: $lastLine") }
+                        }
+                    }
+                }
+            }
+            val finished = process.waitFor(15, java.util.concurrent.TimeUnit.MINUTES)
+            if (!finished) {
+                runCatching { process.destroyForcibly() }
+                throw SetupException("${platform.displayName} 安装器执行超时（15 分钟）", 500)
+            }
+            if (cancel.get()) throw SetupException("${platform.displayName} 安装已取消", 499)
+            val code = process.exitValue()
+            if (code != 0) {
+                throw SetupException("${platform.displayName} 安装器退出码 $code${if (lastLine.isNotBlank()) ": $lastLine" else ""}", 500)
+            }
+            val argFile = MinecraftServerProcessManager.resolvePlatformArgFile(
+                platform, serverDir, artifact.gameVersion, artifact.loaderVersion,
+            ) ?: throw SetupException(
+                "${platform.displayName} 安装器未生成启动参数文件（libraries/.../${artifact.loaderVersion}/unix_args.txt），请查看安装日志",
+                500,
+            )
+            publishInstallerLog(logSink, LogLevels.INFO, "${platform.displayName} 安装完成，启动参数文件: ${serverDir.relativize(argFile)}", jobId)
+        } catch (e: Exception) {
+            if (process.isAlive) runCatching { process.destroyForcibly() }
+            throw e
+        } finally {
+            watchdog.interrupt()
+        }
     }
 
     // ─── EULA 与初始化 ─────────────────────────────
@@ -499,6 +721,7 @@ open class SelfHostedSetupService(
      */
     open fun agreeEula(): StartOperationResult {
         requireEnabled()
+        val platform = ServerPlatform.fromIdOrDefault(state.platform)
         val now = clock()
         val createdJob = synchronized(lock) {
             if (shuttingDown) throw SetupConflictException("服务已关闭")
@@ -514,14 +737,16 @@ open class SelfHostedSetupService(
             if (current.phase != SetupPhases.EULA_PENDING && !retryable) {
                 throw SetupConflictException(
                     "当前状态 ${current.phase} 不允许同意 EULA" +
-                        if (current.phase == SetupPhases.NOT_CONFIGURED) "，请先下载 Paper 服务端" else "",
+                        if (current.phase == SetupPhases.NOT_CONFIGURED) "，请先下载服务端" else "",
                 )
             }
             if (current.serverDir.isBlank()) {
                 throw SetupConflictException("尚未配置服务端目录")
             }
             val acceptedAt = existingAcceptedAt ?: now
-            eulaService.writeAcceptance(Path.of(current.serverDir), acceptedAt)
+            if (platform.requiresEula) {
+                eulaService.writeAcceptance(Path.of(current.serverDir), acceptedAt)
+            }
             val next = current.copy(
                 eulaAcceptedAt = acceptedAt,
                 lastError = null,
@@ -529,7 +754,12 @@ open class SelfHostedSetupService(
             )
             state = next
             stateStore.save(next)
-            publishInstallerLog(logSink, LogLevels.INFO, "已同意 Minecraft EULA，eula.txt 已写入", null)
+            publishInstallerLog(
+                logSink,
+                LogLevels.INFO,
+                if (platform.requiresEula) "已同意 Minecraft EULA，eula.txt 已写入" else "${platform.displayName} 无需 Minecraft EULA，继续初始化",
+                null,
+            )
             startInitializeTaskLocked("initialize", "初始化服务端")
         }
         emit()
@@ -570,7 +800,7 @@ open class SelfHostedSetupService(
                 throw SetupConflictException("尚未同意 Minecraft EULA，请先完成 EULA 同意步骤")
             }
             if (current.jarName.isBlank() || current.serverDir.isBlank()) {
-                throw SetupConflictException("尚未完成 Paper 服务端下载")
+                throw SetupConflictException("尚未完成服务端下载")
             }
             if (current.phase == SetupPhases.READY && processManager.isRunning() && rconTakeover.isConnected()) {
                 throw SetupConflictException("服务端已就绪并运行中")
@@ -615,6 +845,7 @@ open class SelfHostedSetupService(
         try {
             checkCancelled(cancel)
             val snapshot = state
+            val platform = ServerPlatform.fromIdOrDefault(snapshot.platform)
             val serverDir = ServerPropertiesStore.validateServerDirPath(Path.of(snapshot.serverDir))
             val jarPath = serverDir.resolve(snapshot.jarName)
             if (!Files.isRegularFile(jarPath)) {
@@ -626,49 +857,92 @@ open class SelfHostedSetupService(
                     throw SetupException("服务端 JAR SHA-256 与记录不一致，请重新下载: ${snapshot.jarName}", 500)
                 }
             }
-            val acceptedAt = snapshot.eulaAcceptedAt
-                ?: throw SetupConflictException("尚未同意 Minecraft EULA")
-            if (!Files.isRegularFile(serverDir.resolve("eula.txt"))) {
-                eulaService.writeAcceptance(serverDir, acceptedAt)
+            if (platform.requiresEula) {
+                val acceptedAt = snapshot.eulaAcceptedAt
+                    ?: throw SetupConflictException("尚未同意 Minecraft EULA")
+                if (!Files.isRegularFile(serverDir.resolve("eula.txt"))) {
+                    eulaService.writeAcceptance(serverDir, acceptedAt)
+                }
+            }
+            if (platform.configFormat == "toml") {
+                VelocityConfigStore.ensureInitialized(serverDir, snapshot.serverPort)
+                publishInstallerLog(
+                    logSink,
+                    LogLevels.INFO,
+                    "已初始化 velocity.toml（bind=0.0.0.0:${snapshot.serverPort}，代理模式无 RCON/EULA）",
+                    jobId,
+                )
+            } else {
+                serverPropertiesStore.write(
+                    serverDir,
+                    linkedMapOf(
+                        "server-port" to snapshot.serverPort.toString(),
+                        "enable-rcon" to "true",
+                        "rcon.port" to snapshot.rconPort.toString(),
+                        "rcon.password" to snapshot.rconPassword,
+                    ),
+                )
+                publishInstallerLog(
+                    logSink,
+                    LogLevels.INFO,
+                    "已更新 server.properties（server-port=${snapshot.serverPort}, enable-rcon=true, rcon.port=${snapshot.rconPort}）",
+                    jobId,
+                )
             }
 
-            serverPropertiesStore.write(
-                serverDir,
-                linkedMapOf(
-                    "server-port" to snapshot.serverPort.toString(),
-                    "enable-rcon" to "true",
-                    "rcon.port" to snapshot.rconPort.toString(),
-                    "rcon.password" to snapshot.rconPassword,
-                ),
-            )
-            publishInstallerLog(
-                logSink,
-                LogLevels.INFO,
-                "已更新 server.properties（server-port=${snapshot.serverPort}, enable-rcon=true, rcon.port=${snapshot.rconPort}）",
-                jobId,
-            )
-
-            val enginePort = runCatching { enginePortProvider.port() }.getOrDefault(8080)
-            val serverUrl = "ws://127.0.0.1:$enginePort/agent/v2"
-            val agentJarName = config.minecraft.agentJarName.trim().ifEmpty { AgentPluginProvisioner.DEFAULT_AGENT_JAR_NAME }
-            val provision = pluginProvisioner.provision(
-                serverDir = serverDir,
-                agentId = snapshot.agentId,
-                agentToken = snapshot.agentToken,
-                serverUrl = serverUrl,
-                agentJarName = agentJarName,
-            )
-            publishInstallerLog(
-                logSink,
-                LogLevels.INFO,
-                "已注入 Aluer Agent 插件: ${provision.agentJarPath}（配置: ${provision.configPath}）",
-                jobId,
-            )
+            if (platform.supportsAgent && platform.agentKind == "BUKKIT") {
+                val enginePort = runCatching { enginePortProvider.port() }.getOrDefault(8080)
+                val serverUrl = "ws://127.0.0.1:$enginePort/agent/v2"
+                val agentJarName = config.minecraft.agentJarName.trim().ifEmpty { AgentPluginProvisioner.DEFAULT_AGENT_JAR_NAME }
+                val provision = pluginProvisioner.provision(
+                    serverDir = serverDir,
+                    agentId = snapshot.agentId,
+                    agentToken = snapshot.agentToken,
+                    serverUrl = serverUrl,
+                    agentJarName = agentJarName,
+                )
+                publishInstallerLog(
+                    logSink,
+                    LogLevels.INFO,
+                    "已注入 Aluer Agent 插件: ${provision.agentJarPath}（配置: ${provision.configPath}）",
+                    jobId,
+                )
+            } else if (platform.supportsAgent) {
+                val enginePort = runCatching { enginePortProvider.port() }.getOrDefault(8080)
+                val serverUrl = "ws://127.0.0.1:$enginePort/agent/v2"
+                val provision = pluginProvisioner.provisionPlatform(
+                    serverDir = serverDir,
+                    platform = platform,
+                    gameVersion = snapshot.gameVersion.ifBlank { snapshot.paperVersion },
+                    loaderVersion = snapshot.loaderVersion,
+                    agentId = snapshot.agentId,
+                    agentToken = snapshot.agentToken,
+                    serverUrl = serverUrl,
+                )
+                if (provision != null) {
+                    publishInstallerLog(
+                        logSink,
+                        LogLevels.INFO,
+                        "已注入 ${platform.displayName} Agent Mod: ${provision.agentJarPath}（配置: ${provision.configPath}）",
+                        jobId,
+                    )
+                } else {
+                    publishInstallerLog(
+                        logSink,
+                        LogLevels.WARN,
+                        "未找到匹配 ${platform.displayName} ${snapshot.gameVersion.ifBlank { snapshot.paperVersion }} 的原生 Agent Mod 产物" +
+                            "（可构建 ${platform.id.lowercase()} Agent 模块或设置 ALUER_AGENT_DIR）；当前降级为 RCON/控制台托管",
+                        jobId,
+                    )
+                }
+            } else {
+                publishInstallerLog(logSink, LogLevels.INFO, "${platform.displayName} 无原生 Agent（跨服入口端），使用控制台模式托管", jobId)
+            }
             checkCancelled(cancel)
 
             updateState { it.copy(phase = SetupPhases.STARTING_SERVER, lastError = null, updatedAt = clock()) }
-            updateJob(jobId) { it.copy(phase = SetupPhases.STARTING_SERVER, message = "启动 Paper 服务端") }
-            publishInstallerLog(logSink, LogLevels.INFO, "正在启动 Paper 服务端 (${snapshot.jarName})", jobId)
+            updateJob(jobId) { it.copy(phase = SetupPhases.STARTING_SERVER, message = "启动 ${platform.displayName} 服务端") }
+            publishInstallerLog(logSink, LogLevels.INFO, "正在启动 ${platform.displayName} 服务端 (${snapshot.jarName})", jobId)
 
             val javaPath = if (snapshot.javaPath.isNotBlank()) {
                 snapshot.javaPath
@@ -686,6 +960,9 @@ open class SelfHostedSetupService(
                 timeoutSeconds = startupTimeout,
                 jobId = jobId,
                 jvmFlags = snapshot.jvmFlags,
+                platform = platform.id,
+                loaderVersion = snapshot.loaderVersion,
+                gameVersion = snapshot.gameVersion.ifBlank { snapshot.paperVersion },
             )
             if (!startResult.started) {
                 throw SetupException(startResult.message, 500)
@@ -693,26 +970,36 @@ open class SelfHostedSetupService(
             publishInstallerLog(logSink, LogLevels.INFO, "服务端启动完成: ${startResult.message}", jobId)
             checkCancelled(cancel)
 
-            updateState { it.copy(phase = SetupPhases.CONNECTING_RCON, lastError = null, updatedAt = clock()) }
-            updateJob(jobId) { it.copy(phase = SetupPhases.CONNECTING_RCON, message = "连接 RCON 接管服务端") }
-            publishInstallerLog(logSink, LogLevels.INFO, "正在连接 RCON 并执行 list 验证", jobId)
+            if (platform.supportsRcon) {
+                updateState { it.copy(phase = SetupPhases.CONNECTING_RCON, lastError = null, updatedAt = clock()) }
+                updateJob(jobId) { it.copy(phase = SetupPhases.CONNECTING_RCON, message = "连接 RCON 接管服务端") }
+                publishInstallerLog(logSink, LogLevels.INFO, "正在连接 RCON 并执行 list 验证", jobId)
 
-            val takeover = rconTakeover.takeover(
-                state,
-                config.selfhost.rconTimeoutSeconds.toLong().takeIf { it > 0 } ?: 30L,
-            )
-            if (!takeover.success) {
-                throw SetupException(takeover.message, 500)
+                val takeover = rconTakeover.takeover(
+                    state,
+                    config.selfhost.rconTimeoutSeconds.toLong().takeIf { it > 0 } ?: 30L,
+                )
+                if (!takeover.success) {
+                    throw SetupException(takeover.message, 500)
+                }
+                finishJob(
+                    jobId,
+                    SetupJobStatus.SUCCEEDED,
+                    message = "初始化完成，RCON 已接管服务端",
+                    phaseOverride = SetupPhases.READY,
+                )
+                updateState { it.copy(phase = SetupPhases.READY, lastError = null, updatedAt = clock()) }
+                publishInstallerLog(logSink, LogLevels.INFO, "自托管服务端初始化完成，RCON 已接管", jobId)
+            } else {
+                finishJob(
+                    jobId,
+                    SetupJobStatus.SUCCEEDED,
+                    message = "${platform.displayName} 已就绪（控制台模式，无 RCON/Agent）",
+                    phaseOverride = SetupPhases.READY,
+                )
+                updateState { it.copy(phase = SetupPhases.READY, lastError = null, updatedAt = clock()) }
+                publishInstallerLog(logSink, LogLevels.INFO, "${platform.displayName} 初始化完成，控制台模式就绪", jobId)
             }
-
-            finishJob(
-                jobId,
-                SetupJobStatus.SUCCEEDED,
-                message = "初始化完成，RCON 已接管服务端",
-                phaseOverride = SetupPhases.READY,
-            )
-            updateState { it.copy(phase = SetupPhases.READY, lastError = null, updatedAt = clock()) }
-            publishInstallerLog(logSink, LogLevels.INFO, "自托管服务端初始化完成，RCON 已接管", jobId)
             spawnAgentWait(jobId, snapshot.agentId)
         } catch (e: TaskCancelledException) {
             publishInstallerLog(logSink, LogLevels.WARN, "初始化任务已取消", jobId)
@@ -851,21 +1138,31 @@ open class SelfHostedSetupService(
             return
         }
         registerSecrets(loaded)
-        val sanitized = when (loaded.phase) {
-            SetupPhases.DOWNLOADING -> loaded.copy(
+        val migrated = loaded.copy(
+            platform = com.aluer.protocol.server.ServerPlatform.fromIdOrDefault(loaded.platform).id,
+            gameVersion = loaded.gameVersion.ifBlank { loaded.paperVersion },
+            loaderVersion = loaded.loaderVersion.ifBlank { loaded.paperBuild?.toString().orEmpty() },
+        )
+        val sanitized = when (migrated.phase) {
+            SetupPhases.DOWNLOADING -> migrated.copy(
                 phase = SetupPhases.FAILED,
                 lastError = "上次下载任务被中断，请重新开始下载",
+                updatedAt = now,
+            )
+            SetupPhases.INSTALLING -> migrated.copy(
+                phase = SetupPhases.FAILED,
+                lastError = "上次安装任务被中断，请重新开始安装",
                 updatedAt = now,
             )
             SetupPhases.INITIALIZING,
             SetupPhases.STARTING_SERVER,
             SetupPhases.CONNECTING_RCON,
-            -> loaded.copy(
+            -> migrated.copy(
                 phase = SetupPhases.FAILED,
                 lastError = "上次初始化任务未完成，可重试初始化",
                 updatedAt = now,
             )
-            else -> loaded
+            else -> migrated
         }
         state = sanitized
         if (sanitized != loaded) {
@@ -951,7 +1248,7 @@ open class SelfHostedSetupService(
             val major = JavaRuntimeDetector.detectMajorVersion(path.toAbsolutePath().normalize().toString())
             if (minJava != null && major != null && major < minJava) {
                 throw SetupValidationException(
-                    "指定的 Java 版本 ($major) 低于 Paper $versionLabel 要求的最低 Java 版本 $minJava",
+                    "指定的 Java 版本 ($major) 低于服务端 $versionLabel 要求的最低 Java 版本 $minJava",
                 )
             }
             return path.toAbsolutePath().normalize().toString()
@@ -996,7 +1293,7 @@ open class SelfHostedSetupService(
             .filter { it.majorVersion >= minJava }
             .sortedWith(compareBy<JavaRuntimeDto> { it.majorVersion }.thenBy { it.path })
         val chosen = compatible.firstOrNull()
-            ?: throw SetupException("本地 Java 运行时均低于 Paper $versionLabel 要求的最低版本 Java $minJava，请安装或指定 javaPath", 400)
+            ?: throw SetupException("本地 Java 运行时均低于服务端 $versionLabel 要求的最低版本 Java $minJava，请安装或指定 javaPath", 400)
         return chosen.path
     }
 

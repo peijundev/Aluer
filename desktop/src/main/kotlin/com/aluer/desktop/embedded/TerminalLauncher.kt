@@ -29,7 +29,7 @@ interface TerminalLauncher {
     ): Process?
 
     companion object {
-        const val DEFAULT_TITLE = "Aluer ServerGuard Engine"
+        const val DEFAULT_TITLE = "Aluer ServerUtility Engine"
     }
 }
 

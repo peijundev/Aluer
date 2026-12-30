@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiFetch } from "../api/client.js";
+import { apiFetch, apiUploadBytes } from "../api/client.js";
 import { useConsole } from "../state/ConsoleContext.jsx";
 import { Card, CardHeader } from "../components/Card.jsx";
 import { Button } from "../components/Button.jsx";
@@ -35,13 +35,21 @@ export default function ServerPage() {
   const [eula, setEula] = useState(null);
   const [eulaAgreed, setEulaAgreed] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ name: "", memoryMb: "2048", serverPort: "", rconPort: "", autoStart: true });
+  const [createForm, setCreateForm] = useState({ name: "", memoryMb: "2048", serverPort: "", rconPort: "", autoStart: true, platform: "PAPER" });
   const [showSwitch, setShowSwitch] = useState(false);
   const [serverConfig, setServerConfig] = useState(null);
   const [configDraft, setConfigDraft] = useState({});
   const [configBusy, setConfigBusy] = useState(false);
   const [configMessage, setConfigMessage] = useState("");
   const [configDirty, setConfigDirty] = useState(false);
+  const [platforms, setPlatforms] = useState([]);
+  const [platformVersions, setPlatformVersions] = useState([]);
+  const [platformLoaders, setPlatformLoaders] = useState([]);
+  const [pVersion, setPVersion] = useState("");
+  const [pLoader, setPLoader] = useState("");
+  const [addons, setAddons] = useState(null);
+  const [addonBusy, setAddonBusy] = useState(false);
+  const [addonMessage, setAddonMessage] = useState("");
 
   const loadInstances = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -66,6 +74,9 @@ export default function ServerPage() {
 
   useEffect(() => {
     loadInstances();
+    apiFetch("/api/server/platforms")
+      .then((result) => setPlatforms(asArray(asRecord(result).items).map((item) => asRecord(item))))
+      .catch(() => setPlatforms([]));
   }, [loadInstances]);
 
   useEffect(() => {
@@ -197,7 +208,8 @@ export default function ServerPage() {
     const body = {
       name: createForm.name.trim(),
       memoryMb: memory,
-      autoStart: createForm.autoStart
+      autoStart: createForm.autoStart,
+      platform: createForm.platform || "PAPER"
     };
     if (createForm.serverPort.trim()) body.serverPort = Number(createForm.serverPort);
     if (createForm.rconPort.trim()) body.rconPort = Number(createForm.rconPort);
@@ -463,6 +475,126 @@ export default function ServerPage() {
     });
   }, [configEntries]);
 
+  const selectedPlatform = selected ? asText(selected.platform, "PAPER") : "PAPER";
+  const requiresEula = selected ? selected.requiresEula !== false : true;
+  const supportsRcon = selected ? selected.supportsRcon !== false : true;
+  const supportsAgent = selected ? selected.supportsAgent !== false : true;
+
+  useEffect(() => {
+    if (!selected || selectedPlatform === "PAPER" || selected.eulaAcceptedAt) {
+      setPlatformVersions([]);
+      return;
+    }
+    apiFetch(`/api/server/platforms/${encodeURIComponent(selectedPlatform)}/versions?includePrereleases=true`)
+      .then((result) => {
+        const list = asArray(asRecord(result).versions).map((item) => asRecord(item));
+        setPlatformVersions(list);
+        const recommended = asText(asRecord(result).recommendedVersion) || asText((list.find((v) => v.recommended) || list[0] || {}).version);
+        setPVersion(recommended);
+      })
+      .catch(() => setPlatformVersions([]));
+  }, [selected?.id, selectedPlatform, selected?.eulaAcceptedAt]);
+
+  useEffect(() => {
+    if (!selected || !pVersion) return;
+    apiFetch(`/api/server/platforms/${encodeURIComponent(selectedPlatform)}/versions/${encodeURIComponent(pVersion)}/loaders?includePrereleases=true`)
+      .then((result) => {
+        const list = asArray(asRecord(result).loaders).map((item) => asRecord(item));
+        setPlatformLoaders(list);
+        setPLoader(asText(asRecord(result).recommendedLoaderVersion) || asText((list[0] || {}).id));
+      })
+      .catch(() => setPlatformLoaders([]));
+  }, [selected?.id, selectedPlatform, pVersion]);
+
+  const loadAddons = useCallback(async (id) => {
+    if (!id) return;
+    try {
+      const result = asRecord(await apiFetch(`/api/server/instances/${encodeURIComponent(id)}/addons`));
+      setAddons(result);
+    } catch (requestError) {
+      setAddonMessage(requestError.message || "加载插件/模组失败");
+    }
+  }, []);
+
+  useEffect(() => {
+    setAddons(null);
+    setAddonMessage("");
+    if (instanceId && selected?.eulaAcceptedAt) loadAddons(instanceId);
+  }, [instanceId, selected?.eulaAcceptedAt, loadAddons]);
+
+  useEffect(() => {
+    if (selected && !requiresEula && phase === "EULA_PENDING") {
+      apiFetch(`/api/server/instances/${encodeURIComponent(instanceId)}/initialize`, { method: "POST" })
+        .then(() => loadInstances({ silent: true }))
+        .catch(() => {});
+    }
+  }, [selected?.id, phase, requiresEula]);
+
+  async function uploadAddonFile(file) {
+    if (!file || !instanceId) return;
+    setAddonBusy(true);
+    try {
+      const result = asRecord(await apiUploadBytes(`/api/server/instances/${encodeURIComponent(instanceId)}/addons`, file, {
+        filename: file.name,
+        query: { replace: "false", restart: "false" },
+      }));
+      setAddons(asRecord(result.addons));
+      setAddonMessage(asText(result.message, "已上传"));
+      showSnackbar(asText(result.message, "已上传"), "success");
+      await loadInstances({ silent: true });
+    } catch (requestError) {
+      showSnackbar(requestError.message || "上传插件/模组失败", "error");
+    } finally {
+      setAddonBusy(false);
+    }
+  }
+
+  async function toggleAddon(fileName) {
+    if (!instanceId) return;
+    setAddonBusy(true);
+    try {
+      const result = asRecord(await apiFetch(`/api/server/instances/${encodeURIComponent(instanceId)}/addons/${encodeURIComponent(fileName)}/toggle`, { method: "POST" }));
+      setAddons(asRecord(result.addons));
+      setAddonMessage(asText(result.message, "已更新"));
+    } catch (requestError) {
+      showSnackbar(requestError.message || "切换状态失败", "error");
+    } finally {
+      setAddonBusy(false);
+    }
+  }
+
+  async function deleteAddon(fileName) {
+    if (!instanceId) return;
+    if (!window.confirm(`确定删除 ${fileName}？`)) return;
+    setAddonBusy(true);
+    try {
+      const result = asRecord(await apiFetch(`/api/server/instances/${encodeURIComponent(instanceId)}/addons/${encodeURIComponent(fileName)}`, { method: "DELETE" }));
+      setAddons(asRecord(result.addons));
+      setAddonMessage(asText(result.message, "已删除"));
+    } catch (requestError) {
+      showSnackbar(requestError.message || "删除失败", "error");
+    } finally {
+      setAddonBusy(false);
+    }
+  }
+
+  async function downloadPlatform(restart = false) {
+    if (!instanceId || !pVersion) return;
+    setBusy("download");
+    try {
+      const result = await apiFetch(`/api/server/instances/${encodeURIComponent(instanceId)}/${restart ? "version" : "download"}`, {
+        method: "POST", timeout: 40000,
+        body: { gameVersion: pVersion, version: pVersion, loaderVersion: pLoader || undefined },
+      });
+      showSnackbar(asText(asRecord(result).message, "已提交下载/安装任务"), "success");
+      await loadInstances({ silent: true });
+    } catch (requestError) {
+      showSnackbar(requestError.message || "下载失败", "error");
+    } finally {
+      setBusy("");
+    }
+  }
+
   const selectedSummary = versions.find((item) => asText(item.version) === selectedVersion);
 
   return (
@@ -471,7 +603,7 @@ export default function ServerPage() {
         <div style={{ flex: 1 }}>
           <h2 style={{ margin: 0 }}>服务器管理</h2>
           <p className="muted" style={{ margin: "4px 0 0" }}>
-            多实例 Paper 1.17+ 托管、实时控制台、服务器身份广播与玩家原生控制
+            多平台实例托管、实时控制台、服务器身份广播与玩家原生控制
           </p>
         </div>
         <Button variant="outlined" icon="refresh" loading={loading} onClick={() => loadInstances()}>刷新</Button>
@@ -486,8 +618,16 @@ export default function ServerPage() {
 
       {showCreate ? (
         <Card>
-          <CardHeader icon="add" title="新建 Paper 实例" subtitle="实例目录将位于 <Aluer目录>/server/<实例ID>" />
+          <CardHeader icon="add" title="新建服务端实例" subtitle="实例目录将位于 <Aluer目录>/server/<实例ID>" />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <label>
+              服务器平台
+              <select value={createForm.platform} onChange={(e) => setCreateForm({ ...createForm, platform: e.target.value })}>
+                {(platforms.length ? platforms : [{ id: "PAPER", displayName: "Paper" }]).map((p) => (
+                  <option key={asText(p.id)} value={asText(p.id)}>{asText(p.displayName)} · {asText(p.addonKind, "plugin")} · {p.supportsAgent === false ? "无 Agent" : "Agent"}</option>
+                ))}
+              </select>
+            </label>
             <label>
               实例名称
               <input value={createForm.name} onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} placeholder="例如：生存服" />
@@ -521,7 +661,7 @@ export default function ServerPage() {
       ) : error && !instances ? (
         <ErrorState title="加载失败" message={error} onRetry={() => loadInstances()} />
       ) : items.length === 0 ? (
-        <EmptyState icon="dns" title="还没有 Paper 实例" description="点击“新建实例”创建并选择 Paper 1.17+ 版本下载托管" />
+        <EmptyState icon="dns" title="还没有服务端实例" description="点击“新建实例”选择平台与版本并下载托管" />
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 300px) 1fr", gap: 16, alignItems: "start" }}>
           <Card>
@@ -548,7 +688,7 @@ export default function ServerPage() {
                       <SeverityBadge level={badge.level}>{badge.text}</SeverityBadge>
                     </div>
                     <div className="mono muted" style={{ fontSize: 12 }}>
-                      {id} · {asText(item.paperVersion, "未选择版本")}{item.paperBuild ? ` b${item.paperBuild}` : ""}
+                      {id} · {asText(item.platform, "PAPER")} · {asText(item.gameVersion || item.paperVersion, "未选择版本")}{item.paperBuild ? ` b${item.paperBuild}` : ""}
                     </div>
                     <div className="muted" style={{ fontSize: 12 }}>
                       端口 {asNumber(item.serverPort, 25565)} / RCON {asNumber(item.rconPort, 25575)} · {asNumber(item.memoryMb, 2048)} MB
@@ -608,7 +748,7 @@ export default function ServerPage() {
                 />
                 <div className="kv-list">
                   <div className="kv-list__row"><dt>阶段</dt><dd className="mono">{phase}</dd></div>
-                  <div className="kv-list__row"><dt>Paper 版本</dt><dd className="mono">{asText(selected.paperVersion, "-")} {selected.paperBuild ? `build ${selected.paperBuild}` : ""}</dd></div>
+                  <div className="kv-list__row"><dt>服务端版本</dt><dd className="mono">{asText(selected.platform, "PAPER")} {asText(selected.gameVersion || selected.paperVersion, "-")} {asText(selected.loaderVersion, "")}</dd></div>
                   <div className="kv-list__row"><dt>运行状态</dt><dd className="mono">server={String(Boolean(selected.serverRunning))} · rcon={String(Boolean(selected.rconConnected))} · agent={String(Boolean(selected.agentConnected))}</dd></div>
                   <div className="kv-list__row"><dt>端口</dt><dd className="mono">Game {asNumber(selected.serverPort, 25565)} / RCON {asNumber(selected.rconPort, 25575)}</dd></div>
                   <div className="kv-list__row"><dt>Java</dt><dd className="mono">{asText(selected.javaPath, "自动选择（缺少时自动下载 Temurin 到 data/java）")}{selected.managedJava ? " [托管]" : ""}</dd></div>
@@ -621,7 +761,51 @@ export default function ServerPage() {
 
               {/* 安装 / EULA / 切换版本 */}
               {!selected.eulaAcceptedAt && phase !== "READY" ? (
-                phase === "EULA_PENDING" ? (
+                selectedPlatform !== "PAPER" ? (
+                  <Card>
+                    <CardHeader icon="download" title={`安装 ${selectedPlatform}`} subtitle={supportsAgent ? "原生 Agent 将按平台适配；当前支持 RCON/控制台托管" : "跨服入口端：无 Agent，使用控制台模式托管"} />
+                    {["DOWNLOADING", "INSTALLING", "INITIALIZING", "STARTING_SERVER", "CONNECTING_RCON"].includes(phase) ? (
+                      <>
+                        <p className="muted">当前阶段 {phase}：{asText(selected.activeJob?.message, "处理中")} {asNumber(selected.activeJob?.progressPercent, 0)}%</p>
+                        {["DOWNLOADING", "INSTALLING"].includes(phase) ? (
+                          <Button variant="outlined" size="sm" onClick={() => runAction("cancel", `/api/server/instances/${instanceId}/download/cancel`, { method: "POST" }, "已请求取消")}>取消任务</Button>
+                        ) : null}
+                      </>
+                    ) : phase === "EULA_PENDING" ? (
+                      <p className="muted">正在初始化并启动服务端…</p>
+                    ) : (
+                      <div style={{ display: "grid", gap: 12 }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                          <label>
+                            版本
+                            <select value={pVersion} onChange={(e) => setPVersion(e.target.value)}>
+                              {platformVersions.map((v) => (
+                                <option key={asText(v.version)} value={asText(v.version)}>
+                                  {asText(v.version)}{v.recommended ? "（推荐）" : ""}{v.prerelease ? "（预发布）" : ""}{v.javaMinimum ? ` · Java ≥ ${asNumber(v.javaMinimum, 17)}` : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            构建 / Loader
+                            <select value={pLoader} onChange={(e) => setPLoader(e.target.value)}>
+                              {platformLoaders.map((l) => (
+                                <option key={asText(l.id)} value={asText(l.id)}>
+                                  {asText(l.id)} · {asText(l.channel, "STABLE")}{l.recommended ? "（推荐）" : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        <div>
+                          <Button loading={busy === "download"} disabled={!pVersion || Boolean(busy)} onClick={() => downloadPlatform(false)}>
+                            下载并安装 {selectedPlatform} {pVersion}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                ) : phase === "EULA_PENDING" ? (
                   <Card>
                     <CardHeader icon="gavel" title="Minecraft EULA" subtitle="需明确同意后才会写入 eula.txt 并自动初始化服务端" />
                     <pre style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap", fontSize: 12 }}>{asText(eula?.text, "正在加载 EULA…")}</pre>
@@ -881,6 +1065,64 @@ export default function ServerPage() {
                         </div>
                       </div>
                     )}
+                  </Card>
+
+                  <Card>
+                    <CardHeader
+                      icon="extension"
+                      title={`插件 / 模组（${selected.addonKind || "plugin"}）`}
+                      subtitle={`${selected.addonDirectory || "plugins"}/ · 上传 .jar、启用/禁用、删除；运行中修改需重启生效`}
+                    />
+                    <div style={{ display: "grid", gap: 10 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <input
+                          type="file"
+                          accept=".jar"
+                          disabled={addonBusy}
+                          onChange={(e) => {
+                            const file = e.target.files && e.target.files[0];
+                            if (file) uploadAddonFile(file);
+                            e.target.value = "";
+                          }}
+                        />
+                        <Button variant="text" size="sm" disabled={addonBusy} onClick={() => loadAddons(instanceId)}>刷新列表</Button>
+                        {addonMessage ? <span className="muted" style={{ fontSize: 12 }}>{addonMessage}</span> : null}
+                      </div>
+                      {!addons ? (
+                        <p className="muted">正在读取插件/模组目录…</p>
+                      ) : asArray(addons.items).length === 0 ? (
+                        <p className="muted">暂无{selected.addonKind === "mod" ? "模组" : "插件"}</p>
+                      ) : (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          {asArray(addons.items).map((item) => {
+                            const addon = asRecord(item);
+                            const fileName = asText(addon.fileName);
+                            const protectedFile = addon.protected === true;
+                            return (
+                              <div key={fileName} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--md-outline-variant)" }}>
+                                <div style={{ flex: 1 }}>
+                                  <div>
+                                    <strong>{asText(addon.name, fileName)}</strong>
+                                    {asText(addon.version) ? ` v${asText(addon.version)}` : ""}
+                                    {protectedFile ? <span className="muted"> · Aluer 托管/受保护</span> : null}
+                                  </div>
+                                  <div className="muted mono" style={{ fontSize: 12 }}>
+                                    {fileName} · {Math.max(1, Math.round(asNumber(addon.sizeBytes, 0) / 1024))} KB
+                                    {asText(addon.loader) ? ` · ${asText(addon.loader)}` : ""}
+                                    {asArray(addon.authors).length ? ` · ${asArray(addon.authors).map((a) => asText(a)).join(", ")}` : ""}
+                                  </div>
+                                </div>
+                                <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                  <input type="checkbox" checked={addon.enabled === true} disabled={protectedFile || addonBusy} onChange={() => toggleAddon(fileName)} />
+                                  {addon.enabled === true ? "启用" : "禁用"}
+                                </label>
+                                <Button variant="text" size="sm" disabled={protectedFile || addonBusy} onClick={() => deleteAddon(fileName)}>删除</Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </Card>
 
                   <Card>

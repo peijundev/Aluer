@@ -50,10 +50,10 @@ public class ServerGuardConfig {
         /** 是否在引擎启动时自动注入 Agent 插件到服务端 plugins 目录 */
         private boolean autoInject = true;
         /** 注入的 Agent 插件 JAR 文件名 */
-        private String agentJarName = "serverguard-agent.jar";
+        private String agentJarName = "aluer-serverutility-agent-bukkit.jar";
         /** 协议 v2 Agent 连接认证令牌；留空表示不校验（仅建议本地开发使用） */
         private String agentToken = "";
-        /** 待部署的 serverguard-agent.jar 路径；留空时自动探测引擎同级目录或环境变量 */
+        /** 待部署的 Agent JAR 路径；留空时自动探测引擎同级目录/agents 目录或环境变量 */
         private String agentJarPath = "";
         private RconConfig rcon = new RconConfig();
 
@@ -855,7 +855,7 @@ public class ServerGuardConfig {
 
     public static class DashboardConfig {
         private boolean enabled = true;
-        private String title = "Aluer Nebula Console";
+        private String title = "Aluer ServerUtility";
         private String subtitle = "Minecraft multi-platform defense, recovery, and remote operations fabric";
         private int refreshIntervalSeconds = 6;
         private boolean compactTerminal = true;

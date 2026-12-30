@@ -59,7 +59,7 @@ public class AttackReportService {
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html><html lang=\"zh-CN\"><head>");
         html.append("<meta charset=\"UTF-8\">");
-        html.append("<title>Aluer ServerGuard Attack Report</title>");
+        html.append("<title>Aluer ServerUtility Attack Report</title>");
         html.append("<style>");
         html.append("body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0a1628;color:#e2e8f0;padding:24px;}");
         html.append("h1{color:#63e7c2;border-bottom:2px solid #1a365d;padding-bottom:12px;}");
@@ -69,7 +69,7 @@ public class AttackReportService {
         html.append(".critical{color:#ff7f96;}.high{color:#ffc86b;}.medium{color:#60cbff;}");
         html.append(".timestamp{color:#8fa7c2;font-size:0.85em;}");
         html.append("</style></head><body>");
-        html.append("<h1>Aluer ServerGuard — Attack Report</h1>");
+        html.append("<h1>Aluer ServerUtility — Attack Report</h1>");
         html.append("<p class=\"timestamp\">Generated: ").append(formatTimestamp(System.currentTimeMillis())).append("</p>");
 
         html.append("<table><thead><tr>");

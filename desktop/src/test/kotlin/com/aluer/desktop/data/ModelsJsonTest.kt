@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test
 class ModelsJsonTest {
     private val sampleOverview = """
         {
-          "title": "Aluer Nebula Console",
+          "title": "Aluer ServerUtility",
           "subtitle": "Minecraft defense fabric",
           "refreshIntervalSeconds": 6,
           "timestamp": 1766832999000,
@@ -90,7 +90,7 @@ class ModelsJsonTest {
         val obj = Json.parseToJsonElement(sampleOverview) as JsonObject
         val overview = ModelsJson.parseOverview(obj)
 
-        assertEquals("Aluer Nebula Console", overview.title)
+        assertEquals("Aluer ServerUtility", overview.title)
         assertEquals("Minecraft defense fabric", overview.subtitle)
         assertEquals(1766832999000L, overview.timestamp)
         assertEquals(6, overview.refreshIntervalSeconds)
@@ -141,7 +141,7 @@ class ModelsJsonTest {
     @Test
     fun `parseOverview 缺失字段使用安全默认值`() {
         val overview = ModelsJson.parseOverview(JsonObject(emptyMap()))
-        assertEquals("Aluer Nebula Console", overview.title)
+        assertEquals("Aluer ServerUtility", overview.title)
         assertEquals(5, overview.refreshIntervalSeconds)
         assertFalse(overview.server.processRunning)
         assertEquals(0.0, overview.server.metrics.tps)

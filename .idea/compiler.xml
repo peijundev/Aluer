@@ -16,6 +16,9 @@
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="aluer-serverguard.agent-fabric" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/main/aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.main.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
+      <module name="aluer-serverguard.agent-fabric.main" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/main/aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.main.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
+      <module name="aluer-serverguard.agent-fabric.test" options="-AoutRefMapFile=$PROJECT_DIR$/agent-fabric/build/classes/java/test/test-aluer-serverutility-agent-fabric-1.21.1-refmap.json -AdefaultObfuscationEnv=named:intermediary -Aquiet=true -AoutMapFileNamedIntermediary=$PROJECT_DIR$/agent-fabric/build/loom-cache/mixin-map-net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2.test.tiny -AinMapFileNamedIntermediary=$USER_HOME$/.gradle/caches/fabric-loom/1.21.1/net.fabricmc.yarn.1_21_1.1.21.1+build.3-v2/mappings.tiny" />
       <module name="aluer-serverguard.engine-server" options="-parameters" />
       <module name="aluer-serverguard.engine-server.main" options="-parameters" />
       <module name="aluer-serverguard.engine-server.test" options="-parameters" />

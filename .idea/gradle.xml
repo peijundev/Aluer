@@ -10,6 +10,10 @@
           <set>
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/agent-acp" />
+            <option value="$PROJECT_DIR$/agent-common" />
+            <option value="$PROJECT_DIR$/agent-fabric" />
+            <option value="$PROJECT_DIR$/agent-forge" />
+            <option value="$PROJECT_DIR$/agent-neoforge" />
             <option value="$PROJECT_DIR$/agent-plugin" />
             <option value="$PROJECT_DIR$/core" />
             <option value="$PROJECT_DIR$/desktop" />
@@ -35,6 +39,7 @@
             <option value="$PROJECT_DIR$/security/protection" />
           </set>
         </option>
+        <option name="resolveExternalAnnotations" value="true" />
       </GradleProjectSettings>
     </option>
   </component>

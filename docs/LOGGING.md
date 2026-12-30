@@ -1,6 +1,6 @@
 # 全量日志子系统与桌面日志页
 
-本文说明 Aluer ServerGuard 的统一日志管线、HTTP/SSE 接口、Verbose（DEBUG/TRACE）模式以及桌面端“日志”页的使用方式。实现代码位于：
+本文说明 Aluer ServerUtility 的统一日志管线、HTTP/SSE 接口、Verbose（DEBUG/TRACE）模式以及桌面端“日志”页的使用方式。实现代码位于：
 
 - `protocol/src/main/kotlin/com/aluer/protocol/log/LogEvent.kt`：日志 DTO 与级别/来源常量；
 - `engine-server/src/main/kotlin/com/aluer/server/logs/`：`EngineLogHub`、`LogStreamAppender`、`LogSecretRedactor`、`LogLevelService`；

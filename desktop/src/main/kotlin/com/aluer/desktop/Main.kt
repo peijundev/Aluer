@@ -12,7 +12,7 @@ import com.aluer.desktop.state.AppState
 import com.aluer.desktop.ui.AluerDesktopApp
 import java.awt.Dimension
 
-const val DESKTOP_APP_TITLE = "Aluer Nebula Console"
+const val DESKTOP_APP_TITLE = "Aluer ServerUtility"
 
 /**
  * 在 Aluer 本体 JVM 内启动 Compose GUI（与 Spring Boot 引擎 / Spring Shell 终端同进程）。

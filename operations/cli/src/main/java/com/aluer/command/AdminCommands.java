@@ -24,7 +24,7 @@ import java.util.Map;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Aluer ServerGuard — 管理命令组件
+ * Aluer ServerUtility — 管理命令组件
  *
  * 提供服务器运维、玩家管理、系统监控等高级管理命令。
  * 所有输出采用统一的美观框线格式。
@@ -118,10 +118,10 @@ public class AdminCommands {
         return sb.toString();
     }
 
-    @ShellMethod(key = "server status", value = "显示 Aluer ServerGuard 引擎运行状态")
+    @ShellMethod(key = "server status", value = "显示 Aluer ServerUtility 引擎运行状态")
     public String serverStatus() {
         StringBuilder sb = new StringBuilder();
-        sb.append(boxHeader("Aluer ServerGuard 引擎状态"));
+        sb.append(boxHeader("Aluer ServerUtility 引擎状态"));
         sb.append(row("版本", "V5.2.0"));
         sb.append(row("运行模式", config.isPluginMode() ? "Agent Plugin 模式" : "External 外部监控模式"));
         sb.append(row("Java 版本", System.getProperty("java.version")));

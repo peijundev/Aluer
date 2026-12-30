@@ -43,6 +43,9 @@ open class MinecraftServerProcessManager(
 ) {
     private val lifecycleLock = Any()
 
+    @Volatile
+    private var activeDonePattern: Regex = donePattern
+
     private var process: Process? = null
     private var adoptedHandle: ProcessHandle? = null
     private var managedDir: Path? = null
@@ -72,14 +75,21 @@ open class MinecraftServerProcessManager(
         timeoutSeconds: Long = defaultStartupTimeoutSeconds,
         jobId: String? = null,
         jvmFlags: List<String> = emptyList(),
+        platform: String = "PAPER",
+        loaderVersion: String = "",
+        gameVersion: String = "",
     ): ServerStartResult {
         val safeDir = ServerPropertiesStore.validateServerDirPath(serverDir)
+        val safePlatform = com.aluer.protocol.server.ServerPlatform.fromIdOrDefault(platform)
         val safeJarName = jarName.trim()
         if (safeJarName.isEmpty() || safeJarName.contains('/') || safeJarName.contains('\\')) {
             throw SetupException("服务端 JAR 文件名无效: $jarName", 400)
         }
         val jarPath = safeDir.resolve(safeJarName)
-        if (!Files.isRegularFile(jarPath)) {
+        if (safePlatform != com.aluer.protocol.server.ServerPlatform.FORGE &&
+            safePlatform != com.aluer.protocol.server.ServerPlatform.NEOFORGE &&
+            !Files.isRegularFile(jarPath)
+        ) {
             throw SetupException("服务端 JAR 不存在: $jarPath", 400)
         }
         val java = javaPath.trim()
@@ -151,7 +161,21 @@ open class MinecraftServerProcessManager(
                 return ServerStartResult(true, true, existing.pid(), "已接管运行中的服务端进程 (pid=${existing.pid()})")
             }
 
-            val command = buildLaunchCommand(java, memoryMb, safeJarName, safeFlags)
+            val command = buildPlatformLaunchCommand(
+                platform = safePlatform,
+                java = java,
+                memoryMb = memoryMb,
+                jarName = safeJarName,
+                jvmFlags = safeFlags,
+                serverDir = safeDir,
+                loaderVersion = loaderVersion,
+                gameVersion = gameVersion,
+            )
+            activeDonePattern = if (safePlatform == com.aluer.protocol.server.ServerPlatform.VELOCITY) {
+                VELOCITY_DONE_PATTERN
+            } else {
+                donePattern
+            }
             val builder = ProcessBuilder(command)
                 .directory(safeDir.toFile())
                 .redirectErrorStream(true)
@@ -174,7 +198,7 @@ open class MinecraftServerProcessManager(
             publishMinecraftLog(
                 logSink,
                 LogLevels.INFO,
-                "[Aluer] 启动 Paper 服务端: ${command.joinToString(" ")} (dir=$safeDir)",
+                "[Aluer] 启动 ${safePlatform.displayName} 服务端: ${command.joinToString(" ")} (dir=$safeDir)",
                 jobId,
             )
 
@@ -230,7 +254,7 @@ open class MinecraftServerProcessManager(
             val tail = synchronized(recentLines) {
                 recentLines.takeLast(5).joinToString(" | ")
             }
-            val message = "等待服务端启动超时（${timeout}s），未检测到 Paper 启动完成日志" +
+            val message = "等待服务端启动超时（${timeout}s），未检测到服务端启动完成日志" +
                 if (tail.isNotBlank()) "：$tail" else ""
             runCatching { stop(5) }
             publishMinecraftLog(logSink, LogLevels.ERROR, "[Aluer] $message", jobId)
@@ -391,7 +415,7 @@ open class MinecraftServerProcessManager(
                     }
                     val level = parseLogLevel(line)
                     publishMinecraftLog(logSink, level, line, jobId)
-                    if (donePattern.containsMatchIn(stripFormatting(line))) {
+                    if (activeDonePattern.containsMatchIn(stripFormatting(line))) {
                         doneLatch.countDown()
                     }
                 }
@@ -434,6 +458,7 @@ open class MinecraftServerProcessManager(
         private const val MAX_RECENT_LINES = 20
 
         val DEFAULT_DONE_PATTERN: Regex = Regex("Done \\([^)]*\\)!\\s*For help, type \"help\"")
+        val VELOCITY_DONE_PATTERN: Regex = Regex("(?i)(Listening on|Done\\s*\\()")
 
         private val COLOR_CODE_REGEX = Regex("\\u00A7.")
         private val ANSI_ESCAPE_REGEX = Regex("\\u001B\\[[0-9;]*[A-Za-z]")
@@ -471,6 +496,64 @@ open class MinecraftServerProcessManager(
             command.add(jarName)
             command.add("nogui")
             return command
+        }
+
+        /** 解析 Forge/NeoForge 安装器生成的启动 argfile。 */
+        fun resolvePlatformArgFile(
+            platform: com.aluer.protocol.server.ServerPlatform,
+            serverDir: Path,
+            gameVersion: String,
+            loaderVersion: String,
+        ): Path? {
+            val preferred = if (System.getProperty("os.name").orEmpty().lowercase().contains("win")) "win_args.txt" else "unix_args.txt"
+            val candidates = when (platform) {
+                com.aluer.protocol.server.ServerPlatform.FORGE -> listOf(
+                    serverDir.resolve("libraries/net/minecraftforge/forge/${gameVersion.trim()}-${loaderVersion.trim()}").resolve(preferred),
+                    serverDir.resolve("libraries/net/minecraftforge/forge/${gameVersion.trim()}-${loaderVersion.trim()}").resolve("unix_args.txt"),
+                    serverDir.resolve("libraries/net/minecraftforge/forge/${gameVersion.trim()}-${loaderVersion.trim()}").resolve("win_args.txt"),
+                )
+                com.aluer.protocol.server.ServerPlatform.NEOFORGE -> listOf(
+                    serverDir.resolve("libraries/net/neoforged/neoforge/${loaderVersion.trim()}").resolve(preferred),
+                    serverDir.resolve("libraries/net/neoforged/neoforge/${loaderVersion.trim()}").resolve("unix_args.txt"),
+                    serverDir.resolve("libraries/net/neoforged/neoforge/${loaderVersion.trim()}").resolve("win_args.txt"),
+                )
+                else -> emptyList()
+            }
+            return candidates.firstOrNull { Files.isRegularFile(it) }
+        }
+
+        /** 按平台构造服务端启动命令（禁止经过 shell）。 */
+        fun buildPlatformLaunchCommand(
+            platform: com.aluer.protocol.server.ServerPlatform,
+            java: String,
+            memoryMb: Int,
+            jarName: String,
+            jvmFlags: List<String> = emptyList(),
+            serverDir: Path? = null,
+            loaderVersion: String = "",
+            gameVersion: String = "",
+        ): List<String> {
+            if (platform == com.aluer.protocol.server.ServerPlatform.FORGE ||
+                platform == com.aluer.protocol.server.ServerPlatform.NEOFORGE
+            ) {
+                val dir = serverDir ?: throw SetupException("${platform.displayName} 启动需要服务端目录", 400)
+                val argFile = resolvePlatformArgFile(platform, dir, gameVersion, loaderVersion)
+                    ?: throw SetupException(
+                        "${platform.displayName} 启动参数文件不存在，请重新运行安装器（libraries/.../${loaderVersion}/unix_args.txt）",
+                        500,
+                    )
+                val command = ArrayList<String>()
+                command.add(java)
+                command.add("-Xms${memoryMb}M")
+                command.add("-Xmx${memoryMb}M")
+                command.addAll(jvmFlags)
+                val userArgs = dir.resolve("user_jvm_args.txt")
+                if (Files.isRegularFile(userArgs)) command.add("@user_jvm_args.txt")
+                command.add("@${dir.relativize(argFile).toString().replace('\\', '/')}")
+                command.add("nogui")
+                return command
+            }
+            return buildLaunchCommand(java, memoryMb, jarName, jvmFlags)
         }
 
         fun stripFormatting(line: String): String {

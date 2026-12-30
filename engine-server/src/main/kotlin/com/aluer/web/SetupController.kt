@@ -225,8 +225,10 @@ class SetupController(
     @PostMapping("/api/setup/selfhost/download")
     fun startDownload(@RequestBody body: Map<String, Any?>): ResponseEntity<Map<String, Any?>> {
         requireEnabled()
-        val version = body["version"]?.toString()?.trim().orEmpty()
+        val version = (body["version"] ?: body["gameVersion"])?.toString()?.trim().orEmpty()
         val buildId = parseOptionalInt(body["buildId"])
+        val platform = body["platform"]?.toString()?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "PAPER"
+        val loaderVersion = body["loaderVersion"]?.toString()?.trim().orEmpty()
         val serverDir = body["serverDir"]?.toString()?.trim().orEmpty()
         val memoryMb = parseOptionalInt(body["memoryMb"])
             ?: config.selfhost.defaultMemoryMb.takeIf { it > 0 }
@@ -243,6 +245,8 @@ class SetupController(
                 serverPort = serverPort,
                 rconPort = rconPort,
                 javaPath = javaPath,
+                platform = platform,
+                loaderVersion = loaderVersion,
             ),
         )
         val response = linkedMapOf<String, Any?>(

@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# Aluer ServerGuard 一键安装脚本
+# Aluer ServerUtility 一键安装脚本
 
 echo "========================================="
-echo "  Aluer ServerGuard 一键部署"
+echo "  Aluer ServerUtility 一键部署"
 echo "========================================="
 
 # 检查root权限
@@ -23,18 +23,18 @@ fi
 
 # 2. 创建工作目录
 echo "[2/5] 创建工作目录..."
-mkdir -p /opt/serverguard
-cd /opt/serverguard
-echo "工作目录: /opt/serverguard"
+mkdir -p /opt/serverutility
+cd /opt/serverutility
+echo "工作目录: /opt/serverutility"
 
 # 3. 提示上传jar
 echo "[3/5] 上传 jar 包..."
-echo "请将 serverguard.jar 上传到 /opt/serverguard/"
-echo "上传命令: scp serverguard.jar user@你的服务器IP:/opt/serverguard/"
+echo "请将 aluer-serverutility.jar 上传到 /opt/serverutility/"
+echo "上传命令: scp aluer-serverutility.jar user@你的服务器IP:/opt/serverutility/"
 echo ""
 
 # 等待jar文件
-while [ ! -f serverguard.jar ]; do
+while [ ! -f aluer-serverutility.jar ]; do
     echo "等待上传 jar 包... (按 Ctrl+C 退出)"
     sleep 5
 done
@@ -44,14 +44,14 @@ echo "jar 包已就绪"
 echo "[4/5] 配置系统服务..."
 cat > /etc/systemd/system/serverguard.service << 'EOF'
 [Unit]
-Description=Aluer ServerGuard
+Description=Aluer ServerUtility
 After=network.target
 
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/serverguard
-ExecStart=/usr/bin/java -jar /opt/serverguard/serverguard.jar --spring.profiles.active=server
+WorkingDirectory=/opt/serverutility
+ExecStart=/usr/bin/java -jar /opt/serverutility/aluer-serverutility.jar --spring.profiles.active=server
 ExecStop=/bin/kill -15 $MAINPID
 Restart=always
 RestartSec=10

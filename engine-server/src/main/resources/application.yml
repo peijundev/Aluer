@@ -17,10 +17,10 @@ serverguard:
     working-dir: ${SERVERGUARD_WORKING_DIR:}
     # 启动时自动注入监控 Agent 插件到服务端 plugins/ 目录
     auto-inject: true
-    agent-jar-name: serverguard-agent.jar
+    agent-jar-name: aluer-serverutility-agent-bukkit.jar
     # 协议 v2 Agent 连接认证令牌（留空不校验；生产环境建议通过环境变量配置）
     agent-token: ${SERVERGUARD_AGENT_TOKEN:}
-    # 待部署的 serverguard-agent.jar 路径（留空则自动查找引擎同级目录或环境变量 SERVERGUARD_AGENT_JAR_PATH）
+    # 待部署的 Agent JAR 路径（默认 aluer-serverutility-agent-bukkit.jar）（留空则自动查找引擎同级目录或环境变量 SERVERGUARD_AGENT_JAR_PATH）
     agent-jar-path: ${SERVERGUARD_AGENT_JAR_PATH:}
     java-opts: -Xms4G -Xmx4G
     check-interval-seconds: 5
@@ -285,7 +285,7 @@ serverguard:
 
   dashboard:
     enabled: true
-    title: Aluer Nebula Console
+    title: Aluer ServerUtility
     subtitle: Minecraft multi-platform defense, recovery, and remote operations fabric
     refresh-interval-seconds: 6
     compact-terminal: true

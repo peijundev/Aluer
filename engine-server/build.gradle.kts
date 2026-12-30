@@ -96,7 +96,7 @@ configurations.configureEach {
 }
 
 tasks.bootJar {
-    archiveFileName.set("serverguard.jar")
+    archiveFileName.set("aluer-serverutility.jar")
 }
 
 // IDE / 本地 bootRun：保证 Spring Shell 可从 Gradle 运行控制台读取交互输入

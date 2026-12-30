@@ -34,7 +34,7 @@ export function TopAppBar({
     <header className="top-app-bar">
       <div className="top-app-bar__title-wrap">
         <h1 className="top-app-bar__title">{title}</h1>
-        <span className="top-app-bar__subtitle">Aluer ServerGuard Console</span>
+        <span className="top-app-bar__subtitle">Aluer ServerUtility Console</span>
       </div>
 
       <div className="top-app-bar__actions">

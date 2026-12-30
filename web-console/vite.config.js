@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Aluer ServerGuard Web 控制台 Vite 配置。
+// Aluer ServerUtility Web 控制台 Vite 配置。
 // WHY：
 // - 开发服务器固定 0.0.0.0:4173，便于容器/局域网访问，并把 /api 代理到本机 Spring 引擎 8080；
 // - 生产构建直接输出到 engine-server 的静态资源目录，打包进 Spring Boot fat jar 后由引擎同源托管；

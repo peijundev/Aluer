@@ -183,11 +183,149 @@ class AgentDeployService(
         if (envPath.isNotEmpty()) {
             candidates.add(Path.of(envPath))
         }
-        engineJarDirectory()?.let { candidates.add(it.resolve(DEFAULT_AGENT_JAR_NAME)) }
+        engineJarDirectory()?.let { dir ->
+            candidates.add(dir.resolve(DEFAULT_AGENT_JAR_NAME))
+            candidates.add(dir.resolve("agents").resolve("bukkit").resolve(DEFAULT_AGENT_JAR_NAME))
+            // 旧产物名兼容（deprecated）
+            candidates.add(dir.resolve(LEGACY_AGENT_JAR_NAME))
+        }
         candidates.add(Path.of(DEFAULT_AGENT_JAR_NAME))
         candidates.add(Path.of("agent-plugin", "build", "libs", DEFAULT_AGENT_JAR_NAME))
+        candidates.add(Path.of("dist", "agents", "bukkit", DEFAULT_AGENT_JAR_NAME))
+        candidates.add(Path.of("dist", LEGACY_AGENT_JAR_NAME))
+        candidates.add(Path.of("agent-plugin", "build", "libs", LEGACY_AGENT_JAR_NAME))
 
         return candidates.firstOrNull { Files.isRegularFile(it) }
+    }
+
+    /**
+     * 查找指定平台与 Minecraft 版本的本地原生 Agent 产物（Fabric/Forge/NeoForge）。
+     *
+     * 查找顺序：环境变量 `ALUER_AGENT_DIR` / 系统属性 `aluer.agent.dir` →
+     * 引擎 JAR 同级 `agents/<platform>/<mc>/ 下 JAR`、`agents/<platform>/` 目录 JAR →
+     * 当前工作目录 `dist/agents/...`、`agents/...` 与各模组模块 build/libs。
+     * 文件名或所在目录必须包含匹配的 Minecraft 版本，避免注入不兼容加载器的构建。
+     */
+    fun resolvePlatformAgentJar(platformId: String, gameVersion: String): Path? {
+        val platform = platformId.trim().lowercase()
+        val version = gameVersion.trim()
+        if (platform.isEmpty() || version.isEmpty()) return null
+        val roots = mutableListOf<Path>()
+        val customDir = System.getenv("ALUER_AGENT_DIR")?.trim().orEmpty()
+            .ifEmpty { System.getProperty("aluer.agent.dir")?.trim().orEmpty() }
+        if (customDir.isNotEmpty()) roots.add(Path.of(customDir))
+        engineJarDirectory()?.resolve("agents")?.let { roots.add(it) }
+        roots.add(Path.of("dist", "agents"))
+        roots.add(Path.of("agents"))
+        roots.add(Path.of("dist"))
+        val module = when (platform) {
+            "fabric" -> "agent-fabric"
+            "forge" -> "agent-forge"
+            "neoforge" -> "agent-neoforge"
+            else -> null
+        }
+        if (module != null) {
+            roots.add(Path.of(module, "build", "libs"))
+            roots.add(Path.of(module, "build", "dist", "agents"))
+        }
+        val candidates = ArrayList<Path>()
+        for (root in roots) {
+            if (!Files.isDirectory(root)) continue
+            val platformDir = root.resolve(platform)
+            if (Files.isDirectory(platformDir)) {
+                val versionDir = platformDir.resolve(version)
+                if (Files.isDirectory(versionDir)) {
+                    candidates.addAll(listJars(versionDir))
+                }
+                candidates.addAll(
+                    listJars(platformDir).filter { path ->
+                        val name = path.fileName.toString()
+                        name.contains("-$version") || name.contains("_$version") || name.contains(version)
+                    },
+                )
+            }
+            // 兼容直接位于 agent 模块 build/libs 下的产物
+            candidates.addAll(
+                listJars(root).filter { path ->
+                    val name = path.fileName.toString().lowercase()
+                    name.contains(platform) && name.contains(version) && !name.endsWith("-sources.jar")
+                },
+            )
+            // 兼容 agents/<platform>/<mc>/ 之外的一层嵌套目录
+            runCatching {
+                Files.list(root).use { stream ->
+                    stream.filter { Files.isDirectory(it) }.forEach { sub ->
+                        val subPlatform = sub.resolve(platform)
+                        if (Files.isDirectory(subPlatform)) {
+                            val versionDir = subPlatform.resolve(version)
+                            if (Files.isDirectory(versionDir)) candidates.addAll(listJars(versionDir))
+                        }
+                    }
+                }
+            }
+        }
+        return candidates.distinct().firstOrNull { Files.isRegularFile(it) }
+    }
+
+    private fun listJars(dir: Path): List<Path> = runCatching {
+        Files.list(dir).use { stream ->
+            stream.filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(".jar", ignoreCase = true) }
+                .filter { !it.fileName.toString().endsWith("-sources.jar", ignoreCase = true) }
+                .filter { !it.fileName.toString().endsWith("-javadoc.jar", ignoreCase = true) }
+                .sorted()
+                .toList()
+        }
+    }.getOrDefault(emptyList())
+
+    /**
+     * 将平台原生 Agent 产物原子部署到 `mods/`（Fabric/Forge/NeoForge 通用）。
+     */
+    fun deployPlatformTo(workingDir: Path?, platformId: String, gameVersion: String, sourceJar: Path): DeployResult {
+        if (workingDir == null || !Files.isDirectory(workingDir)) {
+            return DeployResult.failure("Minecraft 工作目录不存在: $workingDir")
+        }
+        if (!Files.isRegularFile(sourceJar)) {
+            return DeployResult.failure("平台 Agent 产物不存在: $sourceJar")
+        }
+        val platform = platformId.trim().lowercase()
+        val version = gameVersion.trim()
+        val sourceName = sourceJar.fileName.toString()
+        val targetName = if (sourceName.startsWith("aluer-serverutility-agent-") || sourceName.startsWith("serverguard-agent-")) {
+            sourceName
+        } else {
+            "aluer-serverutility-agent-$platform-$version.jar"
+        }
+        return try {
+            val sourceHash = sha256(sourceJar)
+            val modsDir = workingDir.resolve("mods")
+            Files.createDirectories(modsDir)
+            val target = modsDir.resolve(targetName)
+            if (Files.isRegularFile(target) && sha256(target) == sourceHash) {
+                writeChecksumSidecar(target, sourceHash)
+                return DeployResult.success(
+                    target,
+                    sha256 = sourceHash,
+                    message = "平台 Agent Mod 已是最新: $target",
+                )
+            }
+            val tmp = target.resolveSibling("${target.fileName}.tmp")
+            Files.copy(sourceJar, tmp, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: Exception) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+            writeChecksumSidecar(target, sourceHash)
+            logger.info("平台 Agent Mod 已部署: {} (sha256={})", target, sourceHash)
+            DeployResult.success(
+                target,
+                sha256 = sourceHash,
+                message = "已部署平台 Agent Mod 到 $target",
+            )
+        } catch (e: Exception) {
+            logger.error("平台 Agent Mod 注入失败", e)
+            DeployResult.failure("注入平台 Agent Mod 失败: ${e.message}")
+        }
     }
 
     /**
@@ -301,7 +439,8 @@ class AgentDeployService(
     }
 
     companion object {
-        private const val DEFAULT_AGENT_JAR_NAME = "serverguard-agent.jar"
+        private const val DEFAULT_AGENT_JAR_NAME = "aluer-serverutility-agent-bukkit.jar"
+        private const val LEGACY_AGENT_JAR_NAME = "serverguard-agent.jar"
 
         /**
          * 判断是否需要（补）注入 Agent 插件（纯逻辑，便于测试与 Java 调用）。

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo.png" alt="Aluer ServerGuard" width="180">
+  <img src="logo.png" alt="Aluer ServerUtility" width="180">
 </p>
 
-<h1 align="center">Aluer ServerGuard V5.2.0</h1>
+<h1 align="center">Aluer ServerUtility V5.2.0</h1>
 
 <p align="center">
   <b>AI 驱动的 Minecraft 多平台服务器全方位安全防护系统</b><br>
@@ -41,13 +41,13 @@
 
 ## 项目概述
 
-Aluer ServerGuard 是一款**专为 Minecraft 服务器打造的新一代智能安全防护系统**。系统采用 **Gradle 8.14.3 多模块 + Kotlin/Java 21** 架构，通过轻量级 Bukkit 插件 `serverguard-agent.jar` 采集服务端实时事件，配合外部 Spring Boot 分析引擎独立运行，双方通过 **Agent 协议 v2 WebSocket**（`/agent/v2`）双向实时通信。
+Aluer ServerUtility 是一款**专为 Minecraft 服务器打造的新一代智能安全防护系统**。系统采用 **Gradle 8.14.3 多模块 + Kotlin/Java 21** 架构，通过轻量级 Bukkit 插件 `serverguard-agent.jar` 采集服务端实时事件，配合外部 Spring Boot 分析引擎独立运行，双方通过 **Agent 协议 v2 WebSocket**（`/agent/v2`）双向实时通信。
 
 项目已完成 Kotlin 重构：Agent 插件、协议、Environment Manager、ACP 客户端、ACP Hooks 与桌面客户端均由 Kotlin 实现；控制台由 Material 3 设计语言的 `web-console/`（React 19 + Vite 6）与 Compose Multiplatform 桌面端提供。智能分析采用 **ACP（Agent Client Protocol）Hooks**，由 Environment Profile 管理的本机 ACP Agent 执行，不再内置大模型 API 调用。
 
 通过平台抽象层（`com.aluer.platform`），同一个 Agent 插件可运行于 **Spigot / Paper / Purpur / Pufferfish / Folia** 等全部 Bukkit 系平台，覆盖 **Minecraft 1.12.2 至今**的全部版本。
 
-### 为什么选择 Aluer ServerGuard？
+### 为什么选择 Aluer ServerUtility？
 
 | 痛点 | Aluer 解决方案 |
 |------|---------------|
@@ -174,7 +174,7 @@ java -jar dist/serverguard.jar --spring.profiles.active=server
 
 ```
 +--------------------------------------------------------------------------------------+
-|                          Aluer ServerGuard V5.2 系统架构                               |
+|                          Aluer ServerUtility V5.2 系统架构                               |
 +--------------------------------------------------------------------------------------+
 |                                                                                      |
 |   +----------------------------------+        WebSocket v2        +-------------------------------+
@@ -444,9 +444,10 @@ java -jar dist/serverguard.jar --spring.profiles.active=server
 
 | 平台族 | 平台 | 说明 |
 |--------|------|------|
-| Bukkit 系 | Vanilla(CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Glowstone | 直接运行（`plugin.yml`，`api-version: '1.12'` + `folia-supported: true`） |
+| Bukkit 系 | Vanilla(CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Leaves / Leaf / Glowstone | 直接运行（`plugin.yml`，`api-version: '1.12'` + `folia-supported: true`） |
 | 代理端 | BungeeCord / Waterfall / Velocity | 需独立适配器（引擎已具备类型识别能力） |
-| 模组加载器 | Forge / NeoForge / Fabric / Sponge | 需独立适配器（引擎已具备类型识别能力） |
+| 模组加载器 | Fabric / Forge / NeoForge | 原生 Agent Mod（`agent-fabric` / `agent-forge` / `agent-neoforge`，当前构建目标 MC 1.21.1）；其他版本降级 RCON 托管 |
+| 其他 | Sponge | 需独立适配器 |
 
 **核心类型：**
 - `MinecraftVersion`：解析、比较版本号（1.12.2 → 1.21.x），支持 `isAtLeast` / `isSupported`。
@@ -553,7 +554,7 @@ serverguard:
 
 ## 外挂对抗覆盖矩阵
 
-Aluer ServerGuard 实现对主流 Minecraft 外挂客户端全类型 hack 模块的检测覆盖。
+Aluer ServerUtility 实现对主流 Minecraft 外挂客户端全类型 hack 模块的检测覆盖。
 
 | 类别 | 常见外挂模块 | Aluer 对抗模块数 |
 |------|-------------|----------------|
@@ -573,7 +574,7 @@ Aluer ServerGuard 实现对主流 Minecraft 外挂客户端全类型 hack 模块
 
 **系统要求：**
 - Java 21（引擎运行）；Minecraft 服务端按 PaperMC 要求
-- Bukkit 系服务器（Spigot / Paper / Purpur / Folia），Minecraft 1.12.2+
+- Bukkit 系服务器（Spigot / Paper / Purpur / Folia / Leaves / Leaf），Minecraft 1.12.2+
 - ServerGuard 引擎与服务器可网络互通（同机 localhost 最优）
 - 独立 Agent 插件 `serverguard-agent.jar`
 
@@ -625,7 +626,7 @@ cd /opt/minecraft
 java -Xms4G -Xmx4G -jar paper-1.21.1.jar nogui
 
 # Agent 启动日志示例：
-# [AluerServerGuard] Aluer ServerGuard Agent v5.2.0（协议 v2）
+# [AluerServerGuard] Aluer ServerUtility Agent v5.2.0（协议 v2）
 # [AluerServerGuard] 轻量数据采集前端 — 连接外部 ServerGuard 引擎
 # [AluerServerGuard] 已生成新的 agent-id 并写回 config.yml: ...
 ```
@@ -1114,7 +1115,7 @@ External 模式适合不想安装插件的临时评测或已有其他反作弊�
 
 - **完整支持（Agent 模式）**：Bukkit 系全部平台——Vanilla(CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Glowstone，Minecraft **1.12.2 至今**全部版本
 - **编译目标**：PaperMC 1.21.1（`api-version: '1.12'` + `folia-supported: true` + 反射兼容层实现跨版本）
-- **需独立适配器**：BungeeCord / Waterfall / Velocity（代理端）、Forge / NeoForge / Fabric / Sponge（模组加载器），引擎已具备类型识别能力
+- **模组加载器（原生 Agent Mod）**：Fabric / Forge / NeoForge（当前产物目标 Minecraft 1.21.1，其他版本可降级 RCON/控制台托管）；**代理端**：Velocity 通过控制台/插件托管（按产品范围不提供 Agent），BungeeCord / Waterfall / Sponge 需独立适配器
 - **不支持**：Bedrock 版
 </details>
 
@@ -1226,7 +1227,7 @@ External 模式适合不想安装插件的临时评测或已有其他反作弊�
 本项目基于 **GNU General Public License v3.0（GPL-3.0）** 开源。
 
 ```
-Aluer ServerGuard — AI-powered Minecraft multi-platform Server Protection System
+Aluer ServerUtility — AI-powered Minecraft multi-platform Server Protection System
 Copyright (C) 2026 Peijun Zhao
 
 This program is free software: you can redistribute it and/or modify
@@ -1246,7 +1247,7 @@ GNU General Public License for more details.
 
 <p align="center">
   <br>
-  <b>Aluer ServerGuard V5.2.0</b><br>
+  <b>Aluer ServerUtility V5.2.0</b><br>
   <sub>AI-Powered Minecraft Multi-Platform Server Protection</sub><br>
   <sub>保护每一台 Minecraft 服务器</sub>
 </p>

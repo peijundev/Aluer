@@ -76,6 +76,9 @@ class SelfHostedSetupServiceTest {
             timeoutSeconds: Long,
             jobId: String?,
             jvmFlags: List<String>,
+            platform: String,
+            loaderVersion: String,
+            gameVersion: String,
         ): ServerStartResult {
             startCalls.incrementAndGet()
             if (failNext) {
@@ -342,7 +345,7 @@ class SelfHostedSetupServiceTest {
                 assertTrue(pluginConfig.contains("server-url: \"ws://127.0.0.1:9090/agent/v2\""))
                 assertTrue(pluginConfig.contains("token: \"${savedAfterDownload.agentToken}\""))
                 assertTrue(pluginConfig.contains("agent-id: \"${savedAfterDownload.agentId}\""))
-                assertTrue(Files.isRegularFile(serverDir.resolve("plugins/serverguard-agent.jar")))
+                assertTrue(Files.isRegularFile(serverDir.resolve("plugins/aluer-serverutility-agent-bukkit.jar")))
 
                 assertTrue(fix.logs.entries.any { it.source == "installer" })
                 val allLogs = fix.logs.entries.joinToString("\n") { it.message + it.fields.values.joinToString() }

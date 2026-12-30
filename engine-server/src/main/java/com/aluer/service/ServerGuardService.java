@@ -151,7 +151,7 @@ public class ServerGuardService implements ApplicationRunner {
             Thread.currentThread().interrupt();
         }
         emailAlertService.shutdown();
-        logger.info("Aluer ServerGuard stopped");
+        logger.info("Aluer ServerUtility stopped");
     }
 
     // ─── Agent 事件处理器注册 ──────────────────────────

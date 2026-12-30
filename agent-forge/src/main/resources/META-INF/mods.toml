@@ -1,0 +1,25 @@
+modLoader = "javafml"
+loaderVersion = "[52,)"
+license = "GPL-3.0"
+issueTrackerURL = "https://github.com/peijundev/Aluer/issues"
+
+[[mods]]
+modId = "aluer_serverutility_agent"
+version = "5.2.0"
+displayName = "Aluer ServerUtility Agent (Forge)"
+authors = "Aluer"
+description = "Aluer ServerUtility 原生 Forge Agent Mod（协议 v2）"
+
+[[dependencies.aluer_serverutility_agent]]
+modId = "forge"
+type = "required"
+versionRange = "[52,)"
+ordering = "NONE"
+side = "SERVER"
+
+[[dependencies.aluer_serverutility_agent]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1,1.22)"
+ordering = "NONE"
+side = "SERVER"

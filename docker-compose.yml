@@ -1,5 +1,5 @@
 # =============================================================================
-# Aluer ServerGuard — Docker Compose 部署（External 模式示例）
+# Aluer ServerUtility — Docker Compose 部署（External 模式示例）
 #
 # 本示例同时启动：
 #   - aluer-serverguard：ServerGuard 引擎（Spring Boot，端口 8080）

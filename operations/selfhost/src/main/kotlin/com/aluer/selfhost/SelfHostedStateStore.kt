@@ -14,6 +14,12 @@ import java.nio.file.attribute.PosixFilePermission
 data class SelfHostedState(
     val schemaVersion: Int = SelfHostedStateStore.CURRENT_SCHEMA_VERSION,
     val phase: String = SetupPhases.NOT_CONFIGURED,
+    /** 平台类型（ServerPlatform.id），旧实例默认 PAPER。 */
+    val platform: String = "PAPER",
+    /** 游戏版本（Paper/Purpur/Folia/Fabric/Forge/NeoForge 为 MC 版本；Velocity 为代理版本线）。 */
+    val gameVersion: String = "",
+    /** 平台 loader/build 版本（Fabric loader / Forge / NeoForge / Velocity build 等；Paper build 见 paperBuild）。 */
+    val loaderVersion: String = "",
     val paperVersion: String = "",
     val paperBuild: Int? = null,
     val paperChannel: String = "",
@@ -141,7 +147,7 @@ class SelfHostedStateStore(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
         const val STATE_PROPERTY = "aluer.selfhost.state"
 
         fun defaultPath(): Path {

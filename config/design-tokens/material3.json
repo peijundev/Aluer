@@ -2,7 +2,7 @@
   "meta": {
     "name": "Aluer Material 3",
     "version": "1.0.0",
-    "description": "Aluer ServerGuard 桌面端（Compose Material 3）与 Web 控制台共享的设计令牌；色彩角色遵循 Material 3 语义命名，两端通过生成脚本或构建任务消费同一份定义。"
+    "description": "Aluer ServerUtility 桌面端（Compose Material 3）与 Web 控制台共享的设计令牌；色彩角色遵循 Material 3 语义命名，两端通过生成脚本或构建任务消费同一份定义。"
   },
   "color": {
     "light": {

@@ -24,7 +24,7 @@ class RootErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.error("Aluer ServerGuard Console crashed", error, info);
+    console.error("Aluer ServerUtility Console crashed", error, info);
   }
 
   render() {

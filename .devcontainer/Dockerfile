@@ -1,5 +1,5 @@
 # =============================================================================
-# Aluer ServerGuard — VS Code Dev Container / GitHub Codespaces 开发镜像
+# Aluer ServerUtility — VS Code Dev Container / GitHub Codespaces 开发镜像
 #
 #   与 CI（.github/workflows/ci.yml）及生产构建阶段（根目录 Dockerfile）对齐：
 #     - JDK 21（Eclipse Temurin）

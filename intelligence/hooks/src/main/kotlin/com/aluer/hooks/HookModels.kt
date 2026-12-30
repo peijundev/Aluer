@@ -190,7 +190,7 @@ object HookPromptRenderer {
         """.trimIndent()
 
         HookPoint.AUTONOMY_PLAN -> """
-            你是 Aluer ServerGuard 的自治防御决策器。请根据当前威胁态势决定防御工作流。
+            你是 Aluer ServerUtility 的自治防御决策器。请根据当前威胁态势决定防御工作流。
             态势上下文：
             {{contextJson}}
 

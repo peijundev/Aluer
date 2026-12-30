@@ -27,7 +27,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 
 /**
- * Aluer ServerGuard Agent 插件入口（协议 v2）。
+ * Aluer ServerUtility Agent 插件入口（协议 v2）。
  *
  * 作为 Bukkit/Paper 插件运行在 Minecraft 服务端 JVM 内，承担：
  * 1. 读取 config.yml 并解析为 [AgentConfig]（首次缺少 agent-id 时生成 UUID 并写回文件）；
@@ -57,6 +57,9 @@ class AluerPlugin : JavaPlugin() {
     /** 异步指标定时任务句柄，onDisable 时需要取消 */
     private var metricsTask: BukkitTask? = null
 
+    /** Folia AsyncScheduler 定时任务句柄（反射获取，避免对旧 Paper API 编译期依赖） */
+    private var foliaMetricsTask: Any? = null
+
     /** 已注册的监听器列表，便于停用时清理引用 */
     private val registeredListeners = mutableListOf<Listener>()
 
@@ -66,7 +69,7 @@ class AluerPlugin : JavaPlugin() {
     override fun onLoad() {
         instance = this
         logger.info("══════════════════════════════════════════════")
-        logger.info("  Aluer ServerGuard Agent v${description.version}（协议 v2）")
+        logger.info("  Aluer ServerUtility Agent v${description.version}（协议 v2）")
         logger.info("  轻量数据采集前端 — 连接外部 ServerGuard 引擎")
         logger.info("══════════════════════════════════════════════")
     }
@@ -160,6 +163,8 @@ class AluerPlugin : JavaPlugin() {
         // 先取消定时指标任务，防止卸载过程中继续向已断开客户端发送
         metricsTask?.cancel()
         metricsTask = null
+        foliaMetricsTask?.let { task -> runCatching { task.javaClass.getMethod("cancel").invoke(task) } }
+        foliaMetricsTask = null
 
         // 注销本插件注册的全部事件监听器
         HandlerList.unregisterAll(this)
@@ -228,19 +233,43 @@ class AluerPlugin : JavaPlugin() {
      * 任务整体包 try/catch，任何一次采样异常都不允许取消后续周期执行。
      */
     private fun startMetricsTask(client: AgentClient) {
-        metricsTask = server.scheduler.runTaskTimerAsynchronously(
-            this,
-            Runnable {
-                try {
-                    val payload = collectMetrics()
-                    client.sendMetrics(payload)
-                } catch (e: Throwable) {
-                    logger.warning("采集或发送指标失败: ${e.message}")
+        val job = Runnable {
+            try {
+                val payload = collectMetrics()
+                client.sendMetrics(payload)
+            } catch (e: Throwable) {
+                logger.warning("采集或发送指标失败: ${e.message}")
+            }
+        }
+        metricsTask = try {
+            server.scheduler.runTaskTimerAsynchronously(this, job, METRICS_INTERVAL_TICKS, METRICS_INTERVAL_TICKS)
+        } catch (e: Throwable) {
+            // Folia 不支持 BukkitScheduler 同步/传统调度：尝试反射 AsyncScheduler
+            val scheduled = runCatching {
+                val scheduler = server.javaClass.getMethod("getAsyncScheduler").invoke(server)
+                val methods = scheduler.javaClass.methods.filter { it.name == "runAtFixedRate" && it.parameterCount == 4 }
+                var task: Any? = null
+                for (method in methods) {
+                    val types = method.parameterTypes
+                    val arg2 = when {
+                        Runnable::class.java.isAssignableFrom(types[1]) -> job
+                        java.util.function.Consumer::class.java.isAssignableFrom(types[1]) ->
+                            java.util.function.Consumer<Any?> { job.run() }
+                        else -> continue
+                    }
+                    task = method.invoke(scheduler, this, arg2, METRICS_INTERVAL_TICKS, METRICS_INTERVAL_TICKS)
+                    break
                 }
-            },
-            METRICS_INTERVAL_TICKS,
-            METRICS_INTERVAL_TICKS
-        )
+                task
+            }.getOrNull()
+            if (scheduled != null) {
+                foliaMetricsTask = scheduled
+                logger.info("检测到 Folia 调度器，已使用 AsyncScheduler 启动指标任务")
+            } else {
+                logger.warning("当前服务端不支持异步定时调度（Folia 兼容降级）: ${e.message}")
+            }
+            null
+        }
     }
 
     /**

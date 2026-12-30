@@ -3,7 +3,7 @@ package com.aluer.platform;
 /**
  * Minecraft 服务端 / 代理端 / 模组加载器的平台类型枚举。
  *
- * Aluer ServerGuard 的目标是覆盖所有主流 Minecraft 服务端形态，本枚举是
+ * Aluer ServerUtility 的目标是覆盖所有主流 Minecraft 服务端形态，本枚举是
  * 跨平台支持的核心分类模型，运行时由 {@link PlatformDetector} 通过反射探测：
  *
  * <ul>

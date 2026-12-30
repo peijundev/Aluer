@@ -82,7 +82,7 @@ import kotlin.time.Duration.Companion.seconds
 data class AcpClientConfig(
     val clientInfo: AcpImplementation = AcpImplementation(
         name = "aluer-serverguard",
-        title = "Aluer ServerGuard",
+        title = "Aluer ServerUtility",
         version = "5.2.0"
     ),
     val clientCapabilities: ClientCapabilities = ClientCapabilities(
@@ -582,7 +582,7 @@ class AcpClient(
                     log("拒绝不支持的 elicitation/create 请求: params=$summary")
                     throw JsonRpcException(
                         JsonRpcErrorCodes.UNSUPPORTED,
-                        "elicitation/create 暂不支持：Aluer ServerGuard 客户端未提供交互式表单能力"
+                        "elicitation/create 暂不支持：Aluer ServerUtility 客户端未提供交互式表单能力"
                     )
                 }
                 else -> throw JsonRpcException(

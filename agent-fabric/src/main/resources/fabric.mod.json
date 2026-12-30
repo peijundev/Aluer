@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "aluer-serverutility-agent",
+  "version": "5.2.0",
+  "name": "Aluer ServerUtility Agent (Fabric)",
+  "description": "Aluer ServerUtility 原生 Fabric Agent Mod（协议 v2）",
+  "authors": ["Aluer"],
+  "license": "GPL-3.0",
+  "environment": "server",
+  "entrypoints": {
+    "main": ["com.aluer.agent.fabric.FabricAgentMod"]
+  },
+  "mixins": [
+    "aluer-agent.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "~1.21.1",
+    "java": ">=21"
+  }
+}

@@ -464,7 +464,7 @@ public class DashboardController {
     @PostMapping("/webhook/test")
     public Map<String, Object> testWebhook() {
         Map<String, Object> response = new HashMap<>();
-        webhookService.sendCustomMessage("Aluer ServerGuard Test", "Webhook integration test successful.", "info");
+        webhookService.sendCustomMessage("Aluer ServerUtility Test", "Webhook integration test successful.", "info");
         response.put("status", "sent");
         return response;
     }

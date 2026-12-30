@@ -101,6 +101,44 @@ class EngineApiClient(
     suspend fun delete(path: String, query: Map<String, String> = emptyMap()): JsonElement =
         request("DELETE", path, query, null)
 
+    /** 以 application/octet-stream 原始字节上传（插件/模组 JAR 上传等）。 */
+    suspend fun postBytes(
+        path: String,
+        bytes: ByteArray,
+        query: Map<String, String> = emptyMap(),
+    ): JsonElement = withContext(Dispatchers.IO) {
+        val uri = buildUri(baseUrl, path, query)
+        val builder = HttpRequest.newBuilder(uri)
+            .timeout(maxOf(timeout, Duration.ofSeconds(120)))
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/octet-stream")
+            .header("User-Agent", USER_AGENT)
+            .POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
+        bearerHeader(tokenProvider())?.let { builder.header("Authorization", it) }
+        val response: HttpResponse<String> = try {
+            httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        } catch (e: IOException) {
+            throw EngineApiException(
+                kind = ApiErrorKind.NETWORK,
+                userMessage = "无法连接引擎：${e.message ?: "网络错误"}",
+                detail = e.message,
+                cause = e,
+            )
+        }
+        val text = response.body()
+        if (response.statusCode() !in 200..299) throw httpError(response.statusCode(), text, "POST $path")
+        if (text.isNullOrBlank()) return@withContext JsonNull
+        runCatching { json.parseToJsonElement(text) }.getOrElse {
+            throw EngineApiException(
+                kind = ApiErrorKind.PARSE,
+                statusCode = response.statusCode(),
+                userMessage = "引擎响应不是合法 JSON：POST $path",
+                detail = text.take(200),
+                cause = it,
+            )
+        }
+    }
+
     /**
      * 执行一次真实 HTTP 请求。
      *

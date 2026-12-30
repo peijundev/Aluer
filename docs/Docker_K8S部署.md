@@ -1,6 +1,6 @@
-# Aluer ServerGuard — Docker / Kubernetes 部署指南
+# Aluer ServerUtility — Docker / Kubernetes 部署指南
 
-本文档介绍如何将 Aluer ServerGuard 引擎以容器化方式部署到 Docker 与 Kubernetes。
+本文档介绍如何将 Aluer ServerUtility 引擎以容器化方式部署到 Docker 与 Kubernetes。
 
 配套文件：
 
@@ -15,7 +15,7 @@
 
 ## 1. 容器化能力边界（先读）
 
-Aluer ServerGuard 是一个**主机级安全引擎**：它内置进程扫描（`ProcessSecurityService`）、进程注入检测（`ProcessInjectionDetectionService`）、网络嗅探（`NetworkSnifferService`）、ARP 欺骗检测、`/proc` 探测、`ProcessHandle` 进程定位等依赖宿主机内核与文件系统的能力。**容器化会改变这些模块的行为**，务必先理解下面的边界：
+Aluer ServerUtility 是一个**主机级安全引擎**：它内置进程扫描（`ProcessSecurityService`）、进程注入检测（`ProcessInjectionDetectionService`）、网络嗅探（`NetworkSnifferService`）、ARP 欺骗检测、`/proc` 探测、`ProcessHandle` 进程定位等依赖宿主机内核与文件系统的能力。**容器化会改变这些模块的行为**，务必先理解下面的边界：
 
 | 能力 | 容器内表现 |
 |------|-----------|

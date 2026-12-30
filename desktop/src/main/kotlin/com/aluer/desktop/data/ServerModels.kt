@@ -31,6 +31,16 @@ data class ServerInstanceInfo(
     val updatedAt: Long = 0L,
     val default: Boolean = false,
     val enabled: Boolean = false,
+    val platform: String = "PAPER",
+    val gameVersion: String = "",
+    val loaderVersion: String = "",
+    val supportsRcon: Boolean = true,
+    val supportsAgent: Boolean = true,
+    val requiresEula: Boolean = true,
+    val configFormat: String = "properties",
+    val addonKind: String = "plugin",
+    val addonDirectory: String = "plugins",
+    val proxy: Boolean = false,
 ) {
     val isReady: Boolean get() = phase.equals("READY", ignoreCase = true)
     val isStopped: Boolean get() = phase.equals("STOPPED", ignoreCase = true)
@@ -110,6 +120,89 @@ data class ServerConfigSaveResult(
     val config: ServerConfigInfo = ServerConfigInfo(),
 )
 
+data class ServerAddonInfo(
+    val fileName: String = "",
+    val name: String = "",
+    val version: String = "",
+    val description: String = "",
+    val authors: List<String> = emptyList(),
+    val sizeBytes: Long = 0L,
+    val sha256: String = "",
+    val enabled: Boolean = true,
+    val managed: Boolean = false,
+    val protected: Boolean = false,
+    val isMod: Boolean = false,
+    val modifiedAt: Long = 0L,
+    val loader: String = "",
+)
+
+data class ServerAddonsInfo(
+    val instanceId: String = "",
+    val platform: String = "PAPER",
+    val kind: String = "plugin",
+    val directory: String = "plugins",
+    val disabledDirectory: String = "plugins-disabled",
+    val maxUploadBytes: Long = 104857600L,
+    val running: Boolean = false,
+    val items: List<ServerAddonInfo> = emptyList(),
+)
+
+data class ServerAddonSaveResult(
+    val status: String = "",
+    val message: String = "",
+    val restartRequired: Boolean = false,
+    val restarting: Boolean = false,
+    val changedFiles: List<String> = emptyList(),
+    val addons: ServerAddonsInfo = ServerAddonsInfo(),
+)
+
+data class ServerPlatformOption(
+    val id: String = "",
+    val displayName: String = "",
+    val description: String = "",
+    val supportsRcon: Boolean = true,
+    val supportsAgent: Boolean = true,
+    val agentKind: String? = null,
+    val requiresEula: Boolean = true,
+    val addonKind: String = "plugin",
+    val addonDirectory: String = "plugins",
+    val configFormat: String = "properties",
+    val proxy: Boolean = false,
+)
+
+data class PlatformVersionOption(
+    val version: String = "",
+    val recommended: Boolean = false,
+    val prerelease: Boolean = false,
+    val javaMinimum: Int? = null,
+    val supportStatus: String? = null,
+)
+
+data class PlatformVersionCatalog(
+    val platform: String = "",
+    val versions: List<PlatformVersionOption> = emptyList(),
+    val recommendedVersion: String? = null,
+)
+
+data class PlatformLoaderOption(
+    val id: String = "",
+    val version: String = "",
+    val channel: String = "STABLE",
+    val time: String? = null,
+    val name: String = "",
+    val sha256: String = "",
+    val recommended: Boolean = false,
+)
+
+data class PlatformLoaderCatalog(
+    val platform: String = "",
+    val gameVersion: String = "",
+    val javaMinimum: Int? = null,
+    val recommendedLoaderVersion: String? = null,
+    val recommendedJvmFlags: List<String> = emptyList(),
+    val loaders: List<PlatformLoaderOption> = emptyList(),
+)
+
 /** 解析服务器管理相关 JSON。 */
 object ServerModels {
     fun parseInstance(obj: JsonObject): ServerInstanceInfo {
@@ -139,6 +232,16 @@ object ServerModels {
             updatedAt = obj.longOr("updatedAt", state.longOr("updatedAt", 0L)),
             default = obj.boolOr("default", false),
             enabled = obj.boolOr("enabled", true),
+            platform = obj.str("platform").ifBlank { "PAPER" },
+            gameVersion = obj.str("gameVersion").ifBlank { obj.str("paperVersion") },
+            loaderVersion = obj.str("loaderVersion"),
+            supportsRcon = obj.boolOr("supportsRcon", true),
+            supportsAgent = obj.boolOr("supportsAgent", true),
+            requiresEula = obj.boolOr("requiresEula", true),
+            configFormat = obj.str("configFormat").ifBlank { "properties" },
+            addonKind = obj.str("addonKind").ifBlank { "plugin" },
+            addonDirectory = obj.str("addonDirectory").ifBlank { "plugins" },
+            proxy = obj.boolOr("proxy", false),
         )
     }
 
@@ -237,6 +340,112 @@ object ServerModels {
             restarting = obj.boolOr("restarting", false),
             changedKeys = obj.strList("changedKeys"),
             config = parseServerConfig(obj["config"] ?: JsonObject(emptyMap())),
+        )
+    }
+
+    fun parseAddons(element: JsonElement): ServerAddonsInfo {
+        val obj = element as? JsonObject ?: return ServerAddonsInfo()
+        val items = obj.arr("items").mapNotNull { item ->
+            val a = item as? JsonObject ?: return@mapNotNull null
+            val meta = a.objOrNull("metadata")
+            ServerAddonInfo(
+                fileName = a.str("fileName"),
+                name = a.str("name").ifBlank { a.str("fileName").removeSuffix(".jar") },
+                version = a.str("version"),
+                description = a.str("description"),
+                authors = a.strList("authors"),
+                sizeBytes = a.longOr("sizeBytes", 0L),
+                sha256 = a.str("sha256"),
+                enabled = a.boolOr("enabled", true),
+                managed = a.boolOr("managed", false),
+                protected = a.boolOr("protected", false),
+                isMod = a.boolOr("isMod", false),
+                modifiedAt = a.longOr("modifiedAt", 0L),
+                loader = meta?.str("loader").orEmpty(),
+            )
+        }
+        return ServerAddonsInfo(
+            instanceId = obj.str("instanceId"),
+            platform = obj.str("platform").ifBlank { "PAPER" },
+            kind = obj.str("kind").ifBlank { "plugin" },
+            directory = obj.str("directory").ifBlank { "plugins" },
+            disabledDirectory = obj.str("disabledDirectory").ifBlank { "plugins-disabled" },
+            maxUploadBytes = obj.longOr("maxUploadBytes", 104857600L),
+            running = obj.boolOr("running", false),
+            items = items,
+        )
+    }
+
+    fun parseAddonOperation(element: JsonElement): ServerAddonSaveResult {
+        val obj = element as? JsonObject ?: return ServerAddonSaveResult()
+        return ServerAddonSaveResult(
+            status = obj.str("status"),
+            message = obj.str("message"),
+            restartRequired = obj.boolOr("restartRequired", false),
+            restarting = obj.boolOr("restarting", false),
+            changedFiles = obj.strList("changedFiles"),
+            addons = parseAddons(obj["addons"] ?: JsonObject(emptyMap())),
+        )
+    }
+
+    fun parsePlatforms(element: JsonElement): List<ServerPlatformOption> {
+        val root = element as? JsonObject ?: return emptyList()
+        return root.arr("items").mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            ServerPlatformOption(
+                id = obj.str("id"),
+                displayName = obj.str("displayName"),
+                description = obj.str("description"),
+                supportsRcon = obj.boolOr("supportsRcon", true),
+                supportsAgent = obj.boolOr("supportsAgent", true),
+                agentKind = obj.text("agentKind"),
+                requiresEula = obj.boolOr("requiresEula", true),
+                addonKind = obj.str("addonKind").ifBlank { "plugin" },
+                addonDirectory = obj.str("addonDirectory").ifBlank { "plugins" },
+                configFormat = obj.str("configFormat").ifBlank { "properties" },
+                proxy = obj.boolOr("proxy", false),
+            )
+        }
+    }
+
+    fun parsePlatformVersions(element: JsonElement): PlatformVersionCatalog {
+        val obj = element as? JsonObject ?: return PlatformVersionCatalog()
+        return PlatformVersionCatalog(
+            platform = obj.str("platform"),
+            recommendedVersion = obj.text("recommendedVersion"),
+            versions = obj.arr("versions").mapNotNull { item ->
+                val v = item as? JsonObject ?: return@mapNotNull null
+                PlatformVersionOption(
+                    version = v.str("version"),
+                    recommended = v.boolOr("recommended", false),
+                    prerelease = v.boolOr("prerelease", false),
+                    javaMinimum = v.intOrNull("javaMinimum"),
+                    supportStatus = v.text("supportStatus"),
+                )
+            }.filter { it.version.isNotBlank() },
+        )
+    }
+
+    fun parsePlatformLoaders(element: JsonElement): PlatformLoaderCatalog {
+        val obj = element as? JsonObject ?: return PlatformLoaderCatalog()
+        return PlatformLoaderCatalog(
+            platform = obj.str("platform"),
+            gameVersion = obj.str("gameVersion"),
+            javaMinimum = obj.intOrNull("javaMinimum"),
+            recommendedLoaderVersion = obj.text("recommendedLoaderVersion"),
+            recommendedJvmFlags = obj.strList("recommendedJvmFlags"),
+            loaders = obj.arr("loaders").mapNotNull { item ->
+                val l = item as? JsonObject ?: return@mapNotNull null
+                PlatformLoaderOption(
+                    id = l.str("id"),
+                    version = l.str("version"),
+                    channel = l.str("channel").ifBlank { "STABLE" },
+                    time = l.text("time"),
+                    name = l.str("name"),
+                    sha256 = l.str("sha256"),
+                    recommended = l.boolOr("recommended", false),
+                )
+            }.filter { it.id.isNotBlank() },
         )
     }
 

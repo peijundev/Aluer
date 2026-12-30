@@ -16,7 +16,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import java.util.Arrays;
 
 /**
- * Aluer ServerGuard 主应用入口。
+ * Aluer ServerUtility 主应用入口。
  *
  * <p>标准 Spring Boot 启动：由 [AluerStartupProfiles] 将旧的 UI 开关或运行环境映射为
  * Spring Profile（desktop / cli / server），随后交给 {@link SpringApplication} 创建并管理

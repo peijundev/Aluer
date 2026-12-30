@@ -43,7 +43,7 @@ public class WebhookService {
                     alert.getConfidence() > 0.5 ? 0xFFA500 : 0xFFFF00);
 
                 JsonObject footer = new JsonObject();
-                footer.addProperty("text", "Aluer ServerGuard | " + alert.getType().name());
+                footer.addProperty("text", "Aluer ServerUtility | " + alert.getType().name());
                 embed.add("footer", footer);
 
                 JsonObject payload = new JsonObject();

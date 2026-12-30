@@ -31,7 +31,7 @@ data class ServerInstancesFile(
     val instances: List<ServerInstance> = emptyList(),
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
@@ -124,8 +124,13 @@ class ServerInstanceStore(
         rconPort: Int? = null,
         autoStart: Boolean = true,
         paperVersion: String = "",
+        platform: String = "PAPER",
+        gameVersion: String = "",
+        loaderVersion: String = "",
     ): ServerInstance = synchronized(lock) {
-        val safeName = name.trim().ifEmpty { "Paper 实例" }
+        val safePlatform = com.aluer.protocol.server.ServerPlatform.fromIdOrDefault(platform)
+        val safeGameVersion = gameVersion.trim().ifEmpty { paperVersion.trim() }
+        val safeName = name.trim().ifEmpty { "${safePlatform.displayName} 实例" }
         val instanceId = id?.trim()?.takeIf { it.isNotEmpty() }?.also { validateInstanceId(it) }
             ?: generateInstanceId(safeName)
         require(stateFile.instances.none { it.id == instanceId }) { "实例 ID 已存在: $instanceId" }
@@ -141,7 +146,10 @@ class ServerInstanceStore(
         val serverDir = serverRoot.resolve(instanceId).toAbsolutePath().normalize()
         val state = SelfHostedState(
             phase = SetupPhases.NOT_CONFIGURED,
-            paperVersion = paperVersion.trim(),
+            platform = safePlatform.id,
+            gameVersion = safeGameVersion,
+            loaderVersion = loaderVersion.trim(),
+            paperVersion = safeGameVersion,
             serverDir = serverDir.toString(),
             memoryMb = memoryMb.coerceIn(MinecraftServerProcessManager.MIN_MEMORY_MB, MinecraftServerProcessManager.MAX_MEMORY_MB),
             serverPort = allocatedServerPort,
@@ -291,7 +299,26 @@ class ServerInstanceStore(
                     json.decodeFromString(ServerInstancesFile.serializer(), Files.readString(path))
                 }.getOrNull()
                 if (loaded != null && loaded.schemaVersion <= ServerInstancesFile.CURRENT_SCHEMA_VERSION) {
-                    stateFile = loaded
+                    val normalized = loaded.copy(
+                        schemaVersion = ServerInstancesFile.CURRENT_SCHEMA_VERSION,
+                        instances = loaded.instances.map { instance ->
+                            val st = instance.state
+                            val platform = com.aluer.protocol.server.ServerPlatform.fromIdOrDefault(st.platform)
+                            val gameVersion = st.gameVersion.ifBlank { st.paperVersion }
+                            instance.copy(
+                                state = st.copy(
+                                    platform = platform.id,
+                                    gameVersion = gameVersion,
+                                    loaderVersion = st.loaderVersion.ifBlank { st.paperBuild?.toString().orEmpty() },
+                                    paperVersion = st.paperVersion.ifBlank { gameVersion },
+                                ),
+                            )
+                        },
+                    )
+                    stateFile = normalized
+                    if (normalized != loaded) {
+                        runCatching { persistLocked() }
+                    }
                 } else if (loaded != null) {
                     backupCorrupt()
                 }
@@ -317,6 +344,8 @@ class ServerInstanceStore(
                 serverRoot.resolve(AluerPaths.DEFAULT_INSTANCE_ID).toAbsolutePath().normalize().toString()
             }
             val migratedState = legacyState.copy(
+                platform = com.aluer.protocol.server.ServerPlatform.PAPER.id,
+                gameVersion = legacyState.gameVersion.ifBlank { legacyState.paperVersion },
                 serverDir = dir,
                 phase = legacyState.phase.ifBlank { SetupPhases.NOT_CONFIGURED },
                 createdAt = legacyState.createdAt.takeIf { it > 0 } ?: now,

@@ -2,6 +2,7 @@ package com.aluer.selfhost
 
 import com.aluer.config.ServerGuardConfig
 import com.aluer.deploy.AgentDeployService
+import com.aluer.protocol.server.ServerPlatform
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -49,7 +50,7 @@ class AgentPluginProvisionerTest {
             serverUrl = "ws://127.0.0.1:9090/agent/v2",
         )
 
-        assertTrue(Files.isRegularFile(serverDir.resolve("plugins/serverguard-agent.jar")))
+        assertTrue(Files.isRegularFile(serverDir.resolve("plugins/aluer-serverutility-agent-bukkit.jar")))
         assertTrue(Files.isRegularFile(serverDir.resolve("plugins/AluerServerGuard/config.yml")))
         assertEquals(serverDir.resolve("plugins/AluerServerGuard/config.yml"), result.configPath)
         assertFalse(result.message.contains(token))
@@ -122,5 +123,74 @@ class AgentPluginProvisionerTest {
         assertTrue(content.contains("server-url: \"ws://127.0.0.1:9000/agent/v2\""))
         assertTrue(content.contains("token: \"token-1\""))
         assertTrue(content.contains("agent-id: \"agent-1\""))
+    }
+
+    @Test
+    fun `provisionPlatform deploys matching mod jar and writes json config`(@TempDir tempDir: Path) {
+        val agentDir = tempDir.resolve("agents")
+        val source = agentDir.resolve("fabric/1.21.1/aluer-serverutility-agent-fabric-1.21.1.jar")
+        createAgentJar(source)
+        val previous = System.getProperty("aluer.agent.dir")
+        try {
+            System.setProperty("aluer.agent.dir", agentDir.toString())
+            val provisioner = provisioner(tempDir)
+            val serverDir = tempDir.resolve("server")
+            val token = "platform-secret-token-987"
+            val result = provisioner.provisionPlatform(
+                serverDir = serverDir,
+                platform = ServerPlatform.FABRIC,
+                gameVersion = "1.21.1",
+                loaderVersion = "0.16.10",
+                agentId = "fabric-agent-1",
+                agentToken = token,
+                serverUrl = "ws://127.0.0.1:9090/agent/v2",
+            )
+            assertTrue(result != null)
+            assertTrue(Files.isRegularFile(serverDir.resolve("mods/aluer-serverutility-agent-fabric-1.21.1.jar")))
+            val configPath = serverDir.resolve("config/aluer-serverutility-agent.json")
+            assertTrue(Files.isRegularFile(configPath))
+            val content = Files.readString(configPath)
+            assertTrue(content.contains("\"server-url\": \"ws://127.0.0.1:9090/agent/v2\""))
+            assertTrue(content.contains("\"token\": \"$token\""))
+            assertTrue(content.contains("\"agent-id\": \"fabric-agent-1\""))
+            assertTrue(content.contains("\"platform\": \"FABRIC\""))
+            assertTrue(content.contains("\"game-version\": \"1.21.1\""))
+            assertTrue(content.contains("\"loader-version\": \"0.16.10\""))
+            assertFalse(result!!.message.contains(token))
+            assertEquals(
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+                Files.getPosixFilePermissions(configPath),
+            )
+
+            assertTrue(provisioner.syncServerUrl(serverDir, "ws://127.0.0.1:9999/agent/v2"))
+            assertTrue(Files.readString(configPath).contains("\"server-url\": \"ws://127.0.0.1:9999/agent/v2\""))
+        } finally {
+            if (previous == null) System.clearProperty("aluer.agent.dir") else System.setProperty("aluer.agent.dir", previous)
+        }
+    }
+
+    @Test
+    fun `provisionPlatform returns null when no matching version artifact exists`(@TempDir tempDir: Path) {
+        val agentDir = tempDir.resolve("agents")
+        val source = agentDir.resolve("fabric/1.20.4/aluer-serverutility-agent-fabric-1.20.4.jar")
+        createAgentJar(source)
+        val previous = System.getProperty("aluer.agent.dir")
+        try {
+            System.setProperty("aluer.agent.dir", agentDir.toString())
+            val provisioner = provisioner(tempDir)
+            val result = provisioner.provisionPlatform(
+                serverDir = tempDir.resolve("server"),
+                platform = ServerPlatform.FABRIC,
+                gameVersion = "1.21.1",
+                loaderVersion = "0.16.10",
+                agentId = "fabric-agent-2",
+                agentToken = "token",
+                serverUrl = "ws://127.0.0.1:9090/agent/v2",
+            )
+            assertEquals(null, result)
+            assertFalse(Files.exists(tempDir.resolve("server/config/aluer-serverutility-agent.json")))
+        } finally {
+            if (previous == null) System.clearProperty("aluer.agent.dir") else System.setProperty("aluer.agent.dir", previous)
+        }
     }
 }

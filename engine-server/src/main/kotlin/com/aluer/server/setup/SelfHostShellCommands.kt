@@ -25,7 +25,8 @@ class SelfHostShellCommands(
             appendLine("Aluer 自托管服务端状态（默认实例）")
             appendLine("  启用: ${status.enabled}")
             appendLine("  阶段: ${status.phase}")
-            appendLine("  Paper: ${status.paperVersion.ifBlank { "-" }} (build ${status.paperBuild ?: "-"})")
+            appendLine("  平台/版本: ${status.platform.ifBlank { "PAPER" }} ${status.gameVersion.ifBlank { status.paperVersion }.ifBlank { "-" }}" +
+                status.loaderVersion.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty())
             appendLine("  安装目录: ${status.serverDir.ifBlank { "-" }}")
             appendLine("  服务端运行: ${status.serverRunning}")
             appendLine("  RCON 已接管: ${status.rconConnected}")

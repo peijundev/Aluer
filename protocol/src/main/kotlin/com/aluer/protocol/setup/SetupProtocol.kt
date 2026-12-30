@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 object SetupPhases {
     const val NOT_CONFIGURED = "NOT_CONFIGURED"
     const val DOWNLOADING = "DOWNLOADING"
+    const val INSTALLING = "INSTALLING"
     const val EULA_PENDING = "EULA_PENDING"
     const val INITIALIZING = "INITIALIZING"
     const val STARTING_SERVER = "STARTING_SERVER"
@@ -22,6 +23,7 @@ object SetupPhases {
     val ALL: List<String> = listOf(
         NOT_CONFIGURED,
         DOWNLOADING,
+        INSTALLING,
         EULA_PENDING,
         INITIALIZING,
         STARTING_SERVER,
@@ -125,6 +127,8 @@ data class DownloadRequestDto(
     val serverPort: Int = 25565,
     val rconPort: Int = 25575,
     val javaPath: String? = null,
+    val platform: String = "PAPER",
+    val loaderVersion: String = "",
 )
 
 /**
@@ -224,6 +228,9 @@ data class SetupStatusDto(
     val agentTokenConfigured: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    val platform: String = "PAPER",
+    val gameVersion: String = "",
+    val loaderVersion: String = "",
 )
 
 /** 协议 JSON 编解码配置。 */

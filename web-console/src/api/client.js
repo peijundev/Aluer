@@ -189,3 +189,35 @@ export async function apiFetch(path, options = {}) {
     clearTimeout(timer);
   }
 }
+
+
+/**
+ * 以原始字节上传（插件/模组 JAR）。与 apiFetch 共用鉴权与地址解析。
+ */
+export async function apiUploadBytes(path, fileOrBlob, options = {}) {
+  const { method = "POST", query = {}, timeout = 120000, filename } = options;
+  const search = buildQuery({ ...query, ...(filename ? { filename } : {}) });
+  const url = resolveUrl(`${path}${search}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, timeout));
+  const headers = { Accept: "application/json", "Content-Type": "application/octet-stream" };
+  const authToken = getToken();
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  try {
+    const response = await fetch(url, { method, headers, body: fileOrBlob, signal: controller.signal });
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch { data = text; }
+    }
+    if (!response.ok) {
+      const error = new Error(extractErrorMessage(data, response));
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}

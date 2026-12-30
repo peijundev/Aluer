@@ -53,8 +53,13 @@ import com.aluer.desktop.data.PaperBuildSummary
 import com.aluer.desktop.data.PaperVersionSummary
 import com.aluer.desktop.data.ServerConfigEntryInfo
 import com.aluer.desktop.data.ServerConfigInfo
+import com.aluer.desktop.data.ServerAddonInfo
+import com.aluer.desktop.data.ServerAddonsInfo
 import com.aluer.desktop.data.ServerConfigSaveResult
 import com.aluer.desktop.data.ServerInstanceInfo
+import com.aluer.desktop.data.PlatformLoaderOption
+import com.aluer.desktop.data.PlatformVersionOption
+import com.aluer.protocol.server.ServerPlatform
 import com.aluer.desktop.state.AppState
 import com.aluer.desktop.state.DataState
 import com.aluer.desktop.ui.AluerSpacing
@@ -70,7 +75,7 @@ import com.aluer.desktop.ui.setup.InstallerConsole
 import com.aluer.protocol.log.LogSources
 
 /**
- * 服务器管理页：多实例 Paper 实例列表、安装/版本选择、启停重启、实时控制台、广播与玩家原生控制。
+ * 服务器管理页：多平台实例列表、安装/版本选择、插件/模组、启停重启、实时控制台、广播与玩家原生控制。
  */
 @Composable
 fun ServerPage(appState: AppState) {
@@ -86,6 +91,9 @@ fun ServerPage(appState: AppState) {
     val javaRuntimesState by appState.serverJavaRuntimes.collectAsState()
     val configState by appState.serverConfig.collectAsState()
     val configSaveResult by appState.serverConfigSaveResult.collectAsState()
+    val addonsState by appState.serverAddons.collectAsState()
+    val platformVersionsState by appState.platformVersions.collectAsState()
+    val platformLoadersState by appState.platformLoaders.collectAsState()
 
     val payload = instancesState.data
     val instances = payload?.items.orEmpty()
@@ -105,7 +113,16 @@ fun ServerPage(appState: AppState) {
         if (versionsState.data == null && !versionsState.loading) appState.loadPaperVersions(false)
     }
     LaunchedEffect(selected?.id, selected?.isInitialized) {
-        if (selected != null && selected.isInitialized) appState.loadServerConfig(selected.id)
+        if (selected != null && selected.isInitialized) {
+            appState.loadServerConfig(selected.id)
+            appState.loadServerAddons(selected.id)
+        }
+    }
+    LaunchedEffect(selected?.id, selected?.phase) {
+        // 无 EULA 平台（Velocity）下载完成后直接初始化，不展示 EULA 页面
+        if (selected != null && !selected.requiresEula && selected.phase.equals("EULA_PENDING", true)) {
+            appState.initializeServerInstance(selected.id)
+        }
     }
 
     Column(
@@ -118,7 +135,7 @@ fun ServerPage(appState: AppState) {
             horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
         ) {
             Text(
-                "共 ${instances.size} 个 Paper 实例 · 默认：${instances.firstOrNull { it.default }?.name ?: "-"}",
+                "共 ${instances.size} 个服务端实例 · 默认：${instances.firstOrNull { it.default }?.name ?: "-"}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -143,8 +160,8 @@ fun ServerPage(appState: AppState) {
         when {
             instances.isEmpty() && instancesState.loading -> LoadingState(text = "正在加载服务器实例…", modifier = Modifier.fillMaxWidth())
             instances.isEmpty() -> EmptyState(
-                title = "还没有 Paper 实例",
-                description = "点击“新建实例”创建第一个实例，然后选择 Paper 1.17+ 版本下载并托管",
+                title = "还没有服务端实例",
+                description = "点击“新建实例”选择 Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge，再下载并托管",
             )
             else -> Row(
                 modifier = Modifier.fillMaxSize(),
@@ -179,27 +196,47 @@ fun ServerPage(appState: AppState) {
                             buildsState = buildsState,
                             eulaState = eulaState,
                             javaRuntimesState = javaRuntimesState,
+                            platformVersionsState = platformVersionsState,
+                            platformLoadersState = platformLoadersState,
                             busy = busyActions,
                         )
                         if (selected.isInitialized) {
                             if (showSwitchVersion) {
-                                SwitchVersionPanel(
-                                    appState = appState,
-                                    instance = selected,
-                                    versionsState = versionsState,
-                                    buildsState = buildsState,
-                                    javaRuntimesState = javaRuntimesState,
-                                    busy = busyActions,
-                                    onClose = { showSwitchVersion = false },
-                                )
+                                if (selected.platform == "PAPER") {
+                                    SwitchVersionPanel(
+                                        appState = appState,
+                                        instance = selected,
+                                        versionsState = versionsState,
+                                        buildsState = buildsState,
+                                        javaRuntimesState = javaRuntimesState,
+                                        busy = busyActions,
+                                        onClose = { showSwitchVersion = false },
+                                    )
+                                } else {
+                                    PlatformInstallPanel(
+                                        appState = appState,
+                                        instance = selected,
+                                        versionsState = platformVersionsState,
+                                        loadersState = platformLoadersState,
+                                        busy = busyActions,
+                                    )
+                                    TextButton(onClick = { showSwitchVersion = false }) { Text("收起版本切换") }
+                                }
                             } else {
-                                TextButton(onClick = { showSwitchVersion = true }) { Text("切换 Paper 版本 / 构建") }
+                                val platformName = ServerPlatform.fromIdOrDefault(selected.platform).displayName
+                                TextButton(onClick = { showSwitchVersion = true }) { Text("切换 $platformName 版本 / 构建") }
                             }
                             ServerConfigCard(
                                 appState = appState,
                                 instance = selected,
                                 state = configState,
                                 saveResult = configSaveResult,
+                                busy = busyActions,
+                            )
+                            ServerAddonsCard(
+                                appState = appState,
+                                instance = selected,
+                                state = addonsState,
                                 busy = busyActions,
                             )
                             ConsoleCard(
@@ -432,7 +469,12 @@ private fun InstanceHeaderCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             KeyValueRow("阶段", instance.phase)
-            KeyValueRow("Paper 版本", "${instance.paperVersion.ifBlank { "-" }}${instance.paperBuild?.let { " (build $it)" }.orEmpty()}")
+            KeyValueRow(
+                "服务端版本",
+                "${ServerPlatform.fromIdOrDefault(instance.platform).displayName} " +
+                    instance.gameVersion.ifBlank { instance.paperVersion }.ifBlank { "-" } +
+                    instance.loaderVersion.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty(),
+            )
             KeyValueRow("服务端 / RCON / Agent", "running=${instance.serverRunning} · rcon=${instance.rconConnected} · agent=${instance.agentConnected}")
             KeyValueRow("端口", "Game ${instance.serverPort} / RCON ${instance.rconPort}")
             KeyValueRow("内存", "${instance.memoryMb} MB")
@@ -463,28 +505,42 @@ private fun InstallOrEulaPanel(
     buildsState: DataState<List<PaperBuildSummary>>,
     eulaState: DataState<com.aluer.desktop.data.EulaDocument>,
     javaRuntimesState: DataState<List<JavaRuntime>>,
+    platformVersionsState: DataState<com.aluer.desktop.data.PlatformVersionCatalog>,
+    platformLoadersState: DataState<com.aluer.desktop.data.PlatformLoaderCatalog>,
     busy: Set<String>,
 ) {
     val phase = instance.phase.uppercase()
     if (phase == "EULA_PENDING") {
-        EulaPanel(appState, instance, eulaState, busy)
+        if (instance.requiresEula) EulaPanel(appState, instance, eulaState, busy)
+        else LoadingState(text = "正在初始化 ${instance.platform}…", modifier = Modifier.fillMaxWidth())
         return
     }
-    if (phase == "DOWNLOADING" || phase == "INITIALIZING" || phase == "STARTING_SERVER" || phase == "CONNECTING_RCON") {
+    if (phase == "DOWNLOADING" || phase == "INSTALLING" || phase == "INITIALIZING" || phase == "STARTING_SERVER" || phase == "CONNECTING_RCON") {
         SectionCard(
             title = "安装进度 · ${instance.name}",
-            subtitle = "Paper ${instance.paperVersion.ifBlank { "-" }} · ${instance.serverDir}",
+            subtitle = "${ServerPlatform.fromIdOrDefault(instance.platform).displayName} " +
+                "${instance.gameVersion.ifBlank { instance.paperVersion }.ifBlank { "-" }} · ${instance.serverDir}",
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("当前阶段：$phase · 任务：${instance.activeJob?.message ?: "-"} ${instance.activeJob?.progressPercent ?: 0}%")
-                if (phase == "DOWNLOADING") {
-                    OutlinedButton(onClick = { appState.cancelServerDownload(instance.id) }) { Text("取消下载") }
+                if (phase == "DOWNLOADING" || phase == "INSTALLING") {
+                    TextButton(onClick = { appState.cancelServerDownload(instance.id) }) { Text("取消任务") }
                 }
             }
         }
         return
     }
     if (instance.isInitialized) return
+    if (instance.platform != "PAPER") {
+        PlatformInstallPanel(
+            appState = appState,
+            instance = instance,
+            versionsState = platformVersionsState,
+            loadersState = platformLoadersState,
+            busy = busy,
+        )
+        return
+    }
 
     // NOT_CONFIGURED / FAILED：展示版本选择与安装参数
     var includePrereleases by remember { mutableStateOf(false) }
@@ -1095,13 +1151,30 @@ private fun CreateInstanceDialog(
     var serverPortText by remember { mutableStateOf("") }
     var rconPortText by remember { mutableStateOf("") }
     var autoStart by remember { mutableStateOf(true) }
+    var platform by remember { mutableStateOf(ServerPlatform.PAPER.id) }
+    var platformMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val busy = "server-create" in appState.busyActions.collectAsState().value
+    val selectedPlatform = ServerPlatform.fromIdOrDefault(platform)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新建 Paper 实例") },
+        title = { Text("新建服务器实例") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("服务器平台", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    OutlinedButton(onClick = { platformMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${selectedPlatform.displayName} · ${selectedPlatform.description.take(28)}", maxLines = 1)
+                    }
+                    DropdownMenu(expanded = platformMenu, onDismissRequest = { platformMenu = false }) {
+                        ServerPlatform.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text("${option.displayName} — ${option.addonKind} · ${if (option.supportsAgent) "Agent ${option.agentKind}" else "无 Agent"}") },
+                                onClick = { platform = option.id; platformMenu = false },
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; error = null },
@@ -1138,7 +1211,7 @@ private fun CreateInstanceDialog(
                     Text("启动 Aluer 时自动启动该实例", style = MaterialTheme.typography.bodySmall)
                 }
                 Text(
-                    "实例目录将创建在 <Aluer目录>/server/<实例ID>；创建后选择 Paper 1.17+ 版本并下载安装。",
+                    "实例目录将创建在 <Aluer目录>/server/<实例ID>；创建后选择 ${selectedPlatform.displayName} 版本并下载安装。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1159,7 +1232,7 @@ private fun CreateInstanceDialog(
                         rconPortText.isNotBlank() && (rp == null || rp !in 1..65535) -> error = "RCON 端口无效"
                         else -> {
                             error = null
-                            appState.createServerInstance(name.trim(), memory, sp, rp, autoStart)
+                            appState.createServerInstance(name.trim(), memory, sp, rp, autoStart, "", platform)
                             onCreated()
                         }
                     }
@@ -1412,6 +1485,296 @@ private fun decodeServerIcon(dataUrl: String): ImageBitmap? {
         val bytes = java.util.Base64.getDecoder().decode(encoded)
         org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
     }.getOrNull()
+}
+
+@Composable
+private fun PlatformInstallPanel(
+    appState: AppState,
+    instance: ServerInstanceInfo,
+    versionsState: DataState<com.aluer.desktop.data.PlatformVersionCatalog>,
+    loadersState: DataState<com.aluer.desktop.data.PlatformLoaderCatalog>,
+    busy: Set<String>,
+) {
+    val platform = ServerPlatform.fromIdOrDefault(instance.platform)
+    var includePrereleases by remember(instance.id) { mutableStateOf(false) }
+    var selectedVersion by remember(instance.id) { mutableStateOf(instance.gameVersion) }
+    var selectedLoader by remember(instance.id) { mutableStateOf(instance.loaderVersion) }
+    var memoryText by remember { mutableStateOf(instance.memoryMb.toString()) }
+    var serverPortText by remember { mutableStateOf(instance.serverPort.toString()) }
+    var rconPortText by remember { mutableStateOf(instance.rconPort.toString()) }
+    var javaPath by remember { mutableStateOf(instance.javaPath) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(platform.id, includePrereleases) {
+        appState.loadPlatformVersions(platform.id, includePrereleases)
+    }
+    LaunchedEffect(platform.id, selectedVersion, includePrereleases) {
+        if (selectedVersion.isNotBlank()) appState.loadPlatformLoaders(platform.id, selectedVersion, includePrereleases)
+    }
+    LaunchedEffect(versionsState.data?.recommendedVersion, selectedVersion) {
+        if (selectedVersion.isBlank()) {
+            selectedVersion = versionsState.data?.recommendedVersion
+                ?: versionsState.data?.versions?.firstOrNull { it.recommended }?.version
+                ?: versionsState.data?.versions?.firstOrNull()?.version.orEmpty()
+        }
+    }
+    LaunchedEffect(loadersState.data?.recommendedLoaderVersion, selectedLoader, selectedVersion) {
+        if (selectedVersion.isNotBlank()) {
+            val data = loadersState.data
+            if (data != null && data.gameVersion == selectedVersion && selectedLoader.isBlank()) {
+                selectedLoader = data.recommendedLoaderVersion ?: data.loaders.firstOrNull()?.id.orEmpty()
+            }
+        }
+    }
+
+    SectionCard(
+        title = if (instance.isInitialized) "切换 ${platform.displayName} 版本" else "安装 ${platform.displayName}",
+        subtitle = platform.description,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+                Text("显示预发布版本", style = MaterialTheme.typography.bodySmall)
+                Switch(checked = includePrereleases, onCheckedChange = {
+                    includePrereleases = it
+                    appState.loadPlatformVersions(platform.id, it)
+                })
+                TextButton(onClick = { appState.loadPlatformVersions(platform.id, includePrereleases) }) { Text("刷新版本目录") }
+            }
+            when {
+                versionsState.loading && versionsState.data == null -> LoadingState(text = "正在加载 ${platform.displayName} 版本目录…")
+                versionsState.error != null && versionsState.data == null -> InlineErrorBanner(
+                    message = "加载版本目录失败：${versionsState.error}",
+                    onRetry = { appState.loadPlatformVersions(platform.id, includePrereleases) },
+                )
+                else -> {
+                    val versions = versionsState.data?.versions.orEmpty()
+                    Text("选择版本", style = MaterialTheme.typography.titleSmall)
+                    Box(Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            versions.forEach { version ->
+                                PlatformVersionRow(
+                                    version = version,
+                                    selected = version.version == selectedVersion,
+                                    onClick = {
+                                        selectedVersion = version.version
+                                        selectedLoader = ""
+                                        localError = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (selectedVersion.isNotBlank()) {
+                        Text("选择构建 / 加载器", style = MaterialTheme.typography.titleSmall)
+                        when {
+                            loadersState.loading && loadersState.data == null -> Text("正在加载构建/加载器…", style = MaterialTheme.typography.bodySmall)
+                            loadersState.error != null -> Text("加载构建失败：${loadersState.error}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            else -> {
+                                val loaders = loadersState.data?.loaders.orEmpty()
+                                Box(Modifier.fillMaxWidth().heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        loaders.take(40).forEach { loader ->
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth().clickable { selectedLoader = loader.id },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (loader.id == selectedLoader) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                                            ) {
+                                                Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        "${loader.id} · ${loader.channel}${if (loader.recommended) " · 推荐" else ""}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    if (loader.id == selectedLoader) Text("✓", color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                loadersState.data?.recommendedJvmFlags?.takeIf { it.isNotEmpty() }?.let { flags ->
+                                    Text("推荐 JVM 参数：${flags.joinToString(" ").take(160)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = memoryText,
+                    onValueChange = { memoryText = it.filter(Char::isDigit) },
+                    label = { Text("内存 MB") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = serverPortText,
+                    onValueChange = { serverPortText = it.filter(Char::isDigit) },
+                    label = { Text("游戏端口") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = rconPortText,
+                    onValueChange = { rconPortText = it.filter(Char::isDigit) },
+                    label = { Text("RCON 端口") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            OutlinedTextField(
+                value = javaPath,
+                onValueChange = { javaPath = it },
+                label = { Text("Java 路径（留空自动选择/托管下载）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            localError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            val downloading = "server-download-${instance.id}" in busy
+            Button(
+                enabled = !downloading && selectedVersion.isNotBlank(),
+                onClick = {
+                    val memory = memoryText.toIntOrNull()
+                    val sp = serverPortText.toIntOrNull()
+                    val rp = rconPortText.toIntOrNull()
+                    when {
+                        memory == null || memory < 128 -> localError = "内存至少 128 MB"
+                        sp == null || sp !in 1..65535 -> localError = "游戏端口无效"
+                        rp == null || rp !in 1..65535 -> localError = "RCON 端口无效"
+                        else -> {
+                            localError = null
+                            if (instance.isInitialized) {
+                                appState.switchServerVersion(
+                                    instance.id, selectedVersion, null, memory, sp, rp,
+                                    javaPath.trim().takeIf { it.isNotEmpty() }, selectedLoader,
+                                )
+                            } else {
+                                appState.downloadToServerInstance(
+                                    instance.id, selectedVersion, null, memory, sp, rp,
+                                    javaPath.trim().takeIf { it.isNotEmpty() }, selectedLoader,
+                                )
+                            }
+                        }
+                    }
+                },
+            ) {
+                Text(
+                    if (downloading) "正在提交…"
+                    else if (instance.isInitialized) "切换并安装 ${platform.displayName} ${selectedVersion.ifBlank { "" }}"
+                    else "下载并安装 ${platform.displayName} ${selectedVersion.ifBlank { "" }}",
+                )
+            }
+            if (!platform.requiresEula) {
+                Text("该平台无需 Mojang EULA，下载完成后将自动初始化并启动（控制台模式）。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlatformVersionRow(version: PlatformVersionOption, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(version.version, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (version.recommended) Text("推荐", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            version.javaMinimum?.let { Text("Java $it+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (version.prerelease) Text("预发布", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+        }
+    }
+}
+
+@Composable
+private fun ServerAddonsCard(
+    appState: AppState,
+    instance: ServerInstanceInfo,
+    state: DataState<ServerAddonsInfo>,
+    busy: Set<String>,
+) {
+    val data = state.data?.takeIf { it.instanceId == instance.id }
+    var uploadPath by remember(instance.id) { mutableStateOf("") }
+    val kindLabel = if (instance.addonKind == "mod") "模组" else "插件"
+    SectionCard(
+        title = "插件 / 模组（${data?.kind ?: instance.addonKind}）",
+        subtitle = "${instance.addonDirectory}/ · 支持上传 .jar、启用/禁用与删除；运行中修改需重启生效",
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
+                OutlinedTextField(
+                    value = uploadPath,
+                    onValueChange = { uploadPath = it },
+                    label = { Text("本地 .jar 文件路径") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    enabled = uploadPath.isNotBlank() && "server-addon-upload-${instance.id}" !in busy,
+                    onClick = { appState.uploadServerAddon(instance.id, uploadPath) },
+                ) { Text(if ("server-addon-upload-${instance.id}" in busy) "上传中…" else "上传${kindLabel}") }
+            }
+            when {
+                data == null && state.loading -> LoadingState(text = "正在读取${kindLabel}目录…", modifier = Modifier.fillMaxWidth())
+                data == null && state.error != null -> InlineErrorBanner(
+                    message = "读取${kindLabel}失败：${state.error}",
+                    onRetry = { appState.loadServerAddons(instance.id) },
+                )
+                data == null || data.items.isEmpty() -> Text(
+                    "暂无${kindLabel}；上传 .jar 到 ${instance.addonDirectory}/ 后将在下次启动加载。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    data.items.forEach { addon ->
+                        AddonRow(appState, instance, addon, busy)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddonRow(appState: AppState, instance: ServerInstanceInfo, addon: ServerAddonInfo, busy: Set<String>) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = addon.name + if (addon.version.isNotBlank()) " v${addon.version}" else "",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = buildString {
+                    append(addon.fileName)
+                    append(" · ${addon.sizeBytes / 1024} KB")
+                    if (addon.loader.isNotBlank()) append(" · ${addon.loader}")
+                    if (addon.authors.isNotEmpty()) append(" · ${addon.authors.joinToString(",")}")
+                    if (addon.protected) append(" · Aluer 托管受保护")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+            )
+        }
+        Switch(
+            checked = addon.enabled,
+            onCheckedChange = { appState.toggleServerAddon(instance.id, addon.fileName) },
+            enabled = !addon.protected && "server-addon-toggle-${instance.id}-${addon.fileName}" !in busy,
+        )
+        TextButton(
+            enabled = !addon.protected && "server-addon-delete-${instance.id}-${addon.fileName}" !in busy,
+            onClick = { appState.deleteServerAddon(instance.id, addon.fileName) },
+        ) { Text("删除") }
+    }
 }
 
 private fun targetJavaFeature(required: Int): Int = when {

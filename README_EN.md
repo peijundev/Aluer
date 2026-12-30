@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo.png" alt="Aluer ServerGuard" width="180">
+  <img src="logo.png" alt="Aluer ServerUtility" width="180">
 </p>
 
-<h1 align="center">Aluer ServerGuard V5.2.0</h1>
+<h1 align="center">Aluer ServerUtility V5.2.0</h1>
 
 <p align="center">
   <b>AI-Powered Multi-Platform Minecraft Server Protection System</b><br>
@@ -40,16 +40,16 @@
 
 ## Overview
 
-Aluer ServerGuard is a **next-generation intelligent security system** for Minecraft servers. The repository is organized as a **Gradle 8.14.3 multi-module build (20 subprojects)** using **Kotlin 2.5.0 + Java 21**:
+Aluer ServerUtility is a **next-generation intelligent security system** for Minecraft servers. The repository is organized as a **Gradle 8.14.3 multi-module build (20 subprojects)** using **Kotlin 2.5.0 + Java 21**:
 
 - **Engine** (`:engine-server`, Spring Boot 3.2.0): REST API, SSE, Agent WebSocket v2, Spring Shell CLI, ACP Hooks, Environment Manager integration.
 - **Minecraft Agent** (`:agent-plugin`, standalone `serverguard-agent.jar`): a Kotlin-rewritten Bukkit/Paper plugin with 8 event listeners, 7 in-game commands, `BukkitCommandBridge`, and `AgentClient` speaking Agent Protocol v2.
 - **ACP runtime** (`:agent-acp` + `:env-manager`): launches local ACP Agents (`claude-code-acp`, `codex-acp`, or custom commands) configured by Environment Profiles via stdio JSON-RPC 2.0. Built-in LLM API calls have been removed.
 - **Console**: Material 3 **web-console/** (Vite 6 + React 19, built into the engine's static resources) and a **Compose Multiplatform GUI merged into the single `serverguard.jar`** (runs CLI + GUI in the same process).
 
-Through the platform abstraction layer (`com.aluer.platform`), the same Agent plugin runs across the Bukkit family — **Spigot / Paper / Purpur / Pufferfish / Folia** — covering **Minecraft 1.12.2 through today**.
+Through the platform abstraction layer (`com.aluer.platform`), the same Agent plugin runs across the Bukkit family — **Spigot / Paper / Purpur / Pufferfish / Folia / Leaves / Leaf** — covering **Minecraft 1.12.2 through today**.
 
-### Why Aluer ServerGuard?
+### Why Aluer ServerUtility?
 
 | Problem | Aluer Solution |
 |---------|---------------|
@@ -179,7 +179,7 @@ java -jar dist/serverguard.jar --spring.profiles.active=server
 
 ```
 +--------------------------------------------------------------------------------------+
-|                          Aluer ServerGuard V5.2 Architecture                         |
+|                          Aluer ServerUtility V5.2 Architecture                         |
 +--------------------------------------------------------------------------------------+
 |                                                                                      |
 |   +----------------------------------+        WebSocket v2        +-------------------------------+
@@ -342,9 +342,10 @@ Via the `com.aluer.platform` abstraction layer, the same Agent plugin runs acros
 
 | Family | Platforms | Notes |
 |--------|-----------|-------|
-| Bukkit | Vanilla (CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Glowstone | Runs directly (`plugin.yml`, `api-version: '1.12'` + `folia-supported: true`) |
+| Bukkit | Vanilla (CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Leaves / Leaf / Glowstone | Runs directly (`plugin.yml`, `api-version: '1.12'` + `folia-supported: true`) |
 | Proxy | BungeeCord / Waterfall / Velocity | Requires a separate adapter (engine has type recognition) |
-| Mod loader | Forge / NeoForge / Fabric / Sponge | Requires a separate adapter (engine has type recognition) |
+| Mod loader | Fabric / Forge / NeoForge | Native Agent Mods (`agent-fabric` / `agent-forge` / `agent-neoforge`, currently built for MC 1.21.1); other versions fall back to RCON |
+| Other | Sponge | Requires a separate adapter |
 
 **Key types:** `MinecraftVersion` (version parsing/comparison) · `PlatformType` (enum) · `PlatformDetector` (runtime reflection) · `BukkitCompat` (cross-version reflection compat layer for `getPing` / `kick` / `broadcast` / `getTps`).
 
@@ -402,7 +403,7 @@ serverguard:
 
 ## Cheat Coverage Matrix
 
-Aluer ServerGuard covers all major Minecraft cheat client hack categories.
+Aluer ServerUtility covers all major Minecraft cheat client hack categories.
 
 | Category | Common Hacks | Aluer Counter-Modules |
 |----------|-------------|----------------------|
@@ -615,7 +616,7 @@ JDK 21. Spring Boot 3.2.0, Paper 1.21.1 API and the Gradle build target Java 21.
 <details>
 <summary><b>Supported Minecraft versions?</b></summary>
 
-Full Agent support across the Bukkit family — Vanilla (CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Glowstone, Minecraft **1.12.2+**. Compiled against Paper 1.21.1, cross-version via a reflection compatibility layer. Proxy (BungeeCord/Velocity) and mod-loader (Forge/Fabric) platforms require separate adapters. Legacy `/agent` protocol v1 plugins are rejected with an upgrade hint.
+Full Agent support across the Bukkit family — Vanilla (CraftBukkit) / Spigot / Paper / Purpur / Pufferfish / Folia / Glowstone, Minecraft **1.12.2+**. Compiled against Paper 1.21.1, cross-version via a reflection compatibility layer. Proxy (BungeeCord) requires a separate adapter; Velocity is managed via console/plugins; Fabric/Forge/NeoForge have native Agent Mods (currently MC 1.21.1). Legacy `/agent` protocol v1 plugins are rejected with an upgrade hint.
 </details>
 
 <details>
@@ -653,6 +654,6 @@ See `docs/DEVELOPER.md`: create a Service under `security/anticheat/src/main/jav
 
 <p align="center">
   <br>
-  <b>Aluer ServerGuard V5.2.0</b><br>
+  <b>Aluer ServerUtility V5.2.0</b><br>
   <sub>Protecting Every Minecraft Server</sub>
 </p>

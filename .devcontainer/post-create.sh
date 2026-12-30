@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Aluer ServerGuard — Dev Container 首次启动脚本（postCreateCommand）
+# Aluer ServerUtility — Dev Container 首次启动脚本（postCreateCommand）
 #
 #   由 devcontainer.json 在容器创建完成后执行。
 #   负责：安装 Web 控制台依赖（React + Vite）、输出环境与常用命令提示。
@@ -14,7 +14,7 @@ cd ..
 
 echo ""
 echo "=============================================================="
-echo "  Aluer ServerGuard 开发环境已就绪"
+echo "  Aluer ServerUtility 开发环境已就绪"
 echo "=============================================================="
 echo "  Java    $(java -version 2>&1 | head -1)"
 echo "  Gradle  $(./gradlew --version | grep '^Gradle' | head -1)"

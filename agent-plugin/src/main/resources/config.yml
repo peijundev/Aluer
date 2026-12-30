@@ -1,4 +1,4 @@
-# Aluer ServerGuard Agent 插件默认配置（协议 v2）
+# Aluer ServerUtility Agent 插件默认配置（协议 v2）
 # 首次加载时 saveDefaultConfig() 会将其复制到游戏服务器 plugins/AluerServerGuard/config.yml，
 # 之后可编辑该文件覆盖默认值，无需重新打包 Agent JAR。
 

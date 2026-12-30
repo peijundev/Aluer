@@ -1,6 +1,6 @@
-# Aluer ServerGuard 架构说明
+# Aluer ServerUtility 架构说明
 
-本文档描述 Gradle 多模块重构后的 Aluer ServerGuard 整体架构。内容基于仓库实际代码与已通过的构建/测试结果。
+本文档描述 Gradle 多模块重构后的 Aluer ServerUtility 整体架构。内容基于仓库实际代码与已通过的构建/测试结果。
 
 ## 1. 总体形态
 

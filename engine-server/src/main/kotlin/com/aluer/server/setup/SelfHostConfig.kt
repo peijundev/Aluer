@@ -16,6 +16,7 @@ import com.aluer.selfhost.SelfHostedSetupService
 import com.aluer.selfhost.ServerInstanceManager
 import com.aluer.selfhost.ServerInstanceStore
 import com.aluer.selfhost.ServerPropertiesStore
+import com.aluer.selfhost.platform.PlatformCatalogService
 import com.aluer.server.MinecraftAgentGateway
 import com.aluer.server.logs.LogHub
 import com.aluer.server.logs.LogSecretRedactor
@@ -77,6 +78,12 @@ class SelfHostConfig {
     )
 
     @Bean
+    fun platformCatalogService(config: ServerGuardConfig): PlatformCatalogService = PlatformCatalogService(
+        fillBaseUrl = config.selfhost.paper.apiBaseUrl.ifBlank { "https://fill.papermc.io/v3" },
+        cacheTtlSeconds = config.selfhost.apiCacheSeconds.toLong().coerceAtLeast(0),
+    )
+
+    @Bean
     fun paperDownloadService(): PaperDownloadService = PaperDownloadService()
 
     @Bean
@@ -117,6 +124,7 @@ class SelfHostConfig {
         logSecretRedactor: LogSecretRedactor,
         auditProvider: ObjectProvider<SecurityAuditService>,
         managedJavaManager: ManagedJavaRuntimeManager,
+        platformCatalog: PlatformCatalogService,
         properties: AluerProperties,
     ): ServerInstanceManager = ServerInstanceManager(
         store = store,
@@ -134,6 +142,7 @@ class SelfHostConfig {
             auditProvider.ifAvailable?.logEvent(category, player, action, details)
         },
         managedJavaManager = managedJavaManager,
+        platformCatalog = platformCatalog,
     )
 
     /** 旧单实例 API/Bean 兼容：委托默认实例。 */

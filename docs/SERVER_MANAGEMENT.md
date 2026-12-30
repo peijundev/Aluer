@@ -78,3 +78,10 @@
 - `MinecraftAgentGateway` 优先按 `agentId` 从实例注册表校验独立 `agentToken`，未匹配时回退全局 `minecraft.agentToken` 以兼容外部 Agent。
 - 非默认实例的全部实例级遥测（TPS/资源独立聚合）为后续增强；当前总览仍以默认实例为主。
 - 监控时机：`serverguard.selfhost.enabled=true` 且没有任何托管实例进程运行时，`ServerGuardService` 跳过资源采集、阈值告警与健康报告 Hook，`ResourceMonitor` 不再输出进程缺失告警；任意托管实例启动后自动恢复采集。外部模式下若未找到 Minecraft 进程，指标采集标记进程不可用并跳过阈值告警，避免 TPS 0.0 误报。
+
+
+## 6. 多平台与插件/模组管理
+
+- 支持平台：Paper、Purpur、Folia、Leaves、Leaf、Velocity（无 Agent 的跨服入口端）、Fabric、Forge、NeoForge；平台目录接口 `/api/server/platforms`、`/api/server/platforms/{platform}/versions` 与 `.../loaders`，CLI `server platforms/versions/loaders`。
+- 插件/模组管理：`GET/POST /api/server/instances/{id}/addons`、`POST .../addons/{fileName}/toggle`、`DELETE .../addons/{fileName}`、`GET .../addons/{fileName}/download`；GUI/Web 服务器页提供上传/列表/启停/删除；CLI `server addon list|upload|toggle|remove`。
+- 详细能力矩阵、安全约束、多端 Agent 支持状态与 TODO 见 `docs/PLATFORMS.md`。

@@ -1,6 +1,12 @@
 package com.aluer.selfhost
 
 import com.aluer.deploy.AgentDeployService
+import com.aluer.protocol.server.ServerPlatform
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -62,7 +68,7 @@ open class AgentPluginProvisioner(
             KEY_QUEUE_CAPACITY to Defaults.QUEUE_CAPACITY.toString(),
         )
         val header = buildString {
-            appendLine("# Aluer ServerGuard Agent 插件配置（由自托管安装向导写入）")
+            appendLine("# Aluer ServerUtility Agent 插件配置（由自托管安装向导写入）")
             appendLine("# 引擎地址与 agent-id 由 Aluer 管理；其余键可在服务端首次启动前自行调整。")
         }
         val merged = mergeFlatYaml(existing, required, defaults, header)
@@ -77,6 +83,71 @@ open class AgentPluginProvisioner(
     }
 
     /**
+     * 向 Fabric/Forge/NeoForge 实例注入原生 Agent Mod 与 JSON 配置。
+     *
+     * 产物查找由 [AgentDeployService.resolvePlatformAgentJar] 按平台与游戏版本完成；
+     * 找不到匹配产物时返回 null（由调用方记录降级告警并继续通过 RCON/控制台托管）。
+     * 配置写入 `config/aluer-serverutility-agent.json`，权限 0600，日志不输出令牌明文。
+     */
+    open fun provisionPlatform(
+        serverDir: Path,
+        platform: ServerPlatform,
+        gameVersion: String,
+        loaderVersion: String,
+        agentId: String,
+        agentToken: String,
+        serverUrl: String,
+    ): ProvisionResult? {
+        if (!platform.supportsAgent || platform.agentKind == "BUKKIT") return null
+        val safeDir = ServerPropertiesStore.validateServerDirPath(serverDir)
+        Files.createDirectories(safeDir)
+        val sourceJar = deployService.resolvePlatformAgentJar(platform.id, gameVersion) ?: return null
+        val deployResult = deployService.deployPlatformTo(safeDir, platform.id, gameVersion, sourceJar)
+        if (!deployResult.isSuccess) {
+            throw SetupException("注入 ${platform.displayName} Agent Mod 失败: ${deployResult.message}", 500)
+        }
+        val configPath = safeDir.resolve("config").resolve(PLATFORM_CONFIG_FILE)
+        Files.createDirectories(configPath.parent)
+        val existing = readJsonObject(configPath)
+        val merged = buildJsonObject {
+            existing.forEach { (key, value) -> if (key !in platformRequiredKeys()) put(key, value) }
+            put(KEY_SERVER_URL, serverUrl)
+            put(KEY_TOKEN, agentToken)
+            put(KEY_AGENT_ID, agentId)
+            put(KEY_LOG_OUTBOUND, Defaults.LOG_OUTBOUND.toBoolean())
+            put(KEY_HEARTBEAT_SECONDS, Defaults.HEARTBEAT_SECONDS)
+            put(KEY_RECONNECT_MIN_SECONDS, Defaults.RECONNECT_MIN_SECONDS)
+            put(KEY_RECONNECT_MAX_SECONDS, Defaults.RECONNECT_MAX_SECONDS)
+            put(KEY_QUEUE_CAPACITY, Defaults.QUEUE_CAPACITY)
+            put("platform", platform.id)
+            put("game-version", gameVersion)
+            if (loaderVersion.isNotBlank()) put("loader-version", loaderVersion)
+        }
+        val json = Json { prettyPrint = true }
+        atomicWrite(configPath, json.encodeToString(JsonObject.serializer(), merged) + "\n", restrictPermissions = true)
+        val jarPath = Path.of(deployResult.targetPath ?: safeDir.resolve("mods").toString())
+        return ProvisionResult(
+            configPath = configPath,
+            agentJarPath = jarPath,
+            message = "${platform.displayName} Agent Mod 已部署到 $jarPath，配置已写入 $configPath",
+        )
+    }
+
+    private fun platformRequiredKeys(): Set<String> = setOf(
+        KEY_SERVER_URL, KEY_TOKEN, KEY_AGENT_ID, KEY_LOG_OUTBOUND, KEY_HEARTBEAT_SECONDS,
+        KEY_RECONNECT_MIN_SECONDS, KEY_RECONNECT_MAX_SECONDS, KEY_QUEUE_CAPACITY,
+        "platform", "game-version", "loader-version",
+    )
+
+    private fun readJsonObject(path: Path): JsonObject {
+        if (!Files.isRegularFile(path)) return JsonObject(emptyMap())
+        return runCatching {
+            val element = Json.parseToJsonElement(Files.readString(path))
+            element as? JsonObject ?: JsonObject(emptyMap())
+        }.getOrDefault(JsonObject(emptyMap()))
+    }
+
+    /**
      * 仅同步已有 config.yml 中的 server-url（例如引擎端口变化时）。
      * 配置文件不存在时返回 false，不主动创建。
      */
@@ -84,16 +155,33 @@ open class AgentPluginProvisioner(
         val safeDir = runCatching { ServerPropertiesStore.validateServerDirPath(serverDir) }.getOrNull()
             ?: return false
         val configPath = safeDir.resolve("plugins").resolve(PLUGIN_NAME).resolve("config.yml")
-        if (!Files.isRegularFile(configPath)) return false
-        return try {
-            val existing = Files.readString(configPath)
-            val merged = mergeFlatYaml(existing, linkedMapOf(KEY_SERVER_URL to serverUrl), emptyMap(), "")
-            if (merged == existing) return false
-            atomicWrite(configPath, merged, restrictPermissions = true)
-            true
-        } catch (_: Exception) {
-            false
+        val platformConfigPath = safeDir.resolve("config").resolve(PLATFORM_CONFIG_FILE)
+        var changed = false
+        if (Files.isRegularFile(configPath)) {
+            runCatching {
+                val existing = Files.readString(configPath)
+                val merged = mergeFlatYaml(existing, linkedMapOf(KEY_SERVER_URL to serverUrl), emptyMap(), "")
+                if (merged != existing) {
+                    atomicWrite(configPath, merged, restrictPermissions = true)
+                    changed = true
+                }
+            }
         }
+        if (Files.isRegularFile(platformConfigPath)) {
+            runCatching {
+                val existing = readJsonObject(platformConfigPath)
+                val merged = buildJsonObject {
+                    existing.forEach { (key, value) -> if (key != KEY_SERVER_URL) put(key, value) }
+                    put(KEY_SERVER_URL, serverUrl)
+                }
+                val content = Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), merged) + "\n"
+                if (content != Files.readString(platformConfigPath)) {
+                    atomicWrite(platformConfigPath, content, restrictPermissions = true)
+                    changed = true
+                }
+            }
+        }
+        return changed
     }
 
     internal fun mergeFlatYaml(
@@ -206,7 +294,8 @@ open class AgentPluginProvisioner(
 
     companion object {
         const val PLUGIN_NAME = "AluerServerGuard"
-        const val DEFAULT_AGENT_JAR_NAME = "serverguard-agent.jar"
+        const val DEFAULT_AGENT_JAR_NAME = "aluer-serverutility-agent-bukkit.jar"
+        const val PLATFORM_CONFIG_FILE = "aluer-serverutility-agent.json"
         const val KEY_SERVER_URL = "server-url"
         const val KEY_TOKEN = "token"
         const val KEY_AGENT_ID = "agent-id"

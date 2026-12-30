@@ -33,8 +33,14 @@ import com.aluer.desktop.data.PaperBuildSummary
 import com.aluer.desktop.data.PaperVersionCatalog
 import com.aluer.desktop.data.ProfileInfo
 import com.aluer.desktop.data.PromptResult
+import com.aluer.desktop.data.ServerAddonInfo
+import com.aluer.desktop.data.ServerAddonsInfo
+import com.aluer.desktop.data.ServerAddonSaveResult
 import com.aluer.desktop.data.ServerCommandResult
 import com.aluer.desktop.data.ServerConfigInfo
+import com.aluer.desktop.data.ServerPlatformOption
+import com.aluer.desktop.data.PlatformLoaderCatalog
+import com.aluer.desktop.data.PlatformVersionCatalog
 import com.aluer.desktop.data.ServerConfigSaveResult
 import com.aluer.desktop.data.ServerInstanceInfo
 import com.aluer.desktop.data.ServerInstancesPayload
@@ -99,7 +105,7 @@ enum class AppPage(val title: String, val subtitle: String) {
     MODULES("模块", "Mirage Shield、内核与协同模块目录"),
     NETWORK("网络", "风险 IP、网络事件、查询与隔离释放"),
     AUDIT("审计", "审计事件、网络事件、护盾切换与告警过滤"),
-    SERVER("服务器", "多实例 Paper 管理、控制台、广播与玩家原生控制"),
+    SERVER("服务器", "多平台实例管理、控制台、广播与玩家原生控制"),
     LOGS("日志", "全量引擎、Minecraft、安装器、ACP 与桌面日志（Debug/Verbose）"),
     SETTINGS("设置", "连接、主题、刷新与全量配置"),
 }
@@ -286,6 +292,18 @@ class AppState(
 
     private val _serverConfigSaveResult = MutableStateFlow<ServerConfigSaveResult?>(null)
     val serverConfigSaveResult: StateFlow<ServerConfigSaveResult?> = _serverConfigSaveResult.asStateFlow()
+
+    private val _serverAddons = MutableStateFlow(DataState<ServerAddonsInfo>())
+    val serverAddons: StateFlow<DataState<ServerAddonsInfo>> = _serverAddons.asStateFlow()
+
+    private val _serverPlatforms = MutableStateFlow(DataState<List<ServerPlatformOption>>())
+    val serverPlatforms: StateFlow<DataState<List<ServerPlatformOption>>> = _serverPlatforms.asStateFlow()
+
+    private val _platformVersions = MutableStateFlow(DataState<PlatformVersionCatalog>())
+    val platformVersions: StateFlow<DataState<PlatformVersionCatalog>> = _platformVersions.asStateFlow()
+
+    private val _platformLoaders = MutableStateFlow(DataState<PlatformLoaderCatalog>())
+    val platformLoaders: StateFlow<DataState<PlatformLoaderCatalog>> = _platformLoaders.asStateFlow()
 
     private val _busyActions = MutableStateFlow<Set<String>>(emptySet())
     val busyActions: StateFlow<Set<String>> = _busyActions.asStateFlow()
@@ -508,6 +526,10 @@ class AppState(
         _serverPlayers.value = DataState()
         _serverConfig.value = DataState()
         _serverConfigSaveResult.value = null
+        _serverAddons.value = DataState()
+        _serverPlatforms.value = DataState()
+        _platformVersions.value = DataState()
+        _platformLoaders.value = DataState()
         _selectedServerId.value = null
         _configSnapshot.value = DataState()
     }
@@ -1156,6 +1178,7 @@ class AppState(
             if (current != selected) {
                 _serverConfig.value = DataState()
                 _serverConfigSaveResult.value = null
+                _serverAddons.value = DataState()
             }
             _selectedServerId.value = selected
             _serverJavaRuntimes.value = DataState(data = payload.javaRuntimes, loading = false, error = null)
@@ -1174,6 +1197,7 @@ class AppState(
         _lastServerCommand.value = null
         _serverConfig.value = DataState()
         _serverConfigSaveResult.value = null
+        _serverAddons.value = DataState()
         scope.launch { refreshServerPlayersInternal(notifyError = false) }
     }
 
@@ -1356,6 +1380,9 @@ class AppState(
         rconPort: Int?,
         autoStart: Boolean = true,
         paperVersion: String = "",
+        platform: String = "PAPER",
+        gameVersion: String = "",
+        loaderVersion: String = "",
     ) {
         val key = "server-create"
         if (key in _busyActions.value) return
@@ -1369,6 +1396,9 @@ class AppState(
                     if (rconPort != null) put("rconPort", rconPort)
                     put("autoStart", autoStart)
                     if (paperVersion.isNotBlank()) put("paperVersion", paperVersion)
+                    put("platform", platform)
+                    if (gameVersion.isNotBlank()) put("gameVersion", gameVersion)
+                    if (loaderVersion.isNotBlank()) put("loaderVersion", loaderVersion)
                 }
                 val result = api().post("/api/server/instances", body)
                 val obj = result as? JsonObject
@@ -1464,9 +1494,12 @@ class AppState(
         serverPort: Int?,
         rconPort: Int?,
         javaPath: String?,
+        loaderVersion: String = "",
     ) {
         val body = buildJsonObject {
             put("version", version)
+            put("gameVersion", version)
+            if (loaderVersion.isNotBlank()) put("loaderVersion", loaderVersion)
             buildId?.let { put("buildId", it) }
             memoryMb?.let { put("memoryMb", it) }
             serverPort?.let { put("serverPort", it) }
@@ -1477,7 +1510,7 @@ class AppState(
             "server-download-$id",
             "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/download",
             body,
-            "已开始下载 Paper $version",
+            "已开始下载服务端 $version",
         )
     }
 
@@ -1489,9 +1522,12 @@ class AppState(
         serverPort: Int?,
         rconPort: Int?,
         javaPath: String?,
+        loaderVersion: String = "",
     ) {
         val body = buildJsonObject {
             put("version", version)
+            put("gameVersion", version)
+            if (loaderVersion.isNotBlank()) put("loaderVersion", loaderVersion)
             buildId?.let { put("buildId", it) }
             memoryMb?.let { put("memoryMb", it) }
             serverPort?.let { put("serverPort", it) }
@@ -1502,7 +1538,7 @@ class AppState(
             "server-version-$id",
             "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/version",
             body,
-            "已开始切换到 Paper $version",
+            "已开始切换版本 $version",
         )
     }
 
@@ -1659,6 +1695,165 @@ class AppState(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             // 仅刷新列表失败时不打扰用户
+        }
+    }
+
+    // ─── 插件/模组与平台目录 ───────────────────────────
+
+    fun loadServerAddons(id: String) {
+        scope.launch { loadServerAddonsInternal(id, notifyError = true) }
+    }
+
+    private suspend fun loadServerAddonsInternal(id: String, notifyError: Boolean) {
+        val existing = _serverAddons.value.data
+        _serverAddons.beginLoading(existing == null || existing.instanceId != id)
+        try {
+            val element = api().get("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/addons")
+            _serverAddons.value = DataState(data = ServerModels.parseAddons(element), loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _serverAddons.failWith(e.readable())
+            if (notifyError) notify("加载插件/模组失败：${e.readable()}", "warning")
+        }
+    }
+
+    private fun applyAddonResult(element: JsonElement) {
+        val parsed = ServerModels.parseAddonOperation(element)
+        _serverAddons.value = DataState(data = parsed.addons, loading = false, error = null)
+        val message = when {
+            parsed.message.isNotBlank() -> parsed.message
+            parsed.changedFiles.isEmpty() -> "未变化"
+            parsed.restarting -> "已保存并提交重启任务"
+            parsed.restartRequired -> "已保存；实例正在运行，需要重启后生效"
+            else -> "已保存，将在下次启动时生效"
+        }
+        notify(message, "success")
+        if (parsed.restarting) scope.launch { refreshServerInstancesInternal(false, false) }
+    }
+
+    fun uploadServerAddon(id: String, filePath: String, replace: Boolean = false, restart: Boolean = false) {
+        val path = filePath.trim()
+        if (path.isEmpty()) {
+            notify("请输入插件/模组 .jar 文件路径", "warning")
+            return
+        }
+        val key = "server-addon-upload-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { java.nio.file.Files.readAllBytes(java.nio.file.Path.of(path)) }
+                if (bytes.isEmpty()) throw IllegalArgumentException("文件为空")
+                val fileName = java.nio.file.Path.of(path).fileName.toString()
+                val result = api().postBytes(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/addons",
+                    bytes,
+                    mapOf("filename" to fileName, "replace" to replace.toString(), "restart" to restart.toString()),
+                )
+                applyAddonResult(result)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("上传插件/模组失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun toggleServerAddon(id: String, fileName: String, restart: Boolean = false) {
+        val key = "server-addon-toggle-$id-$fileName"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().post(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/addons/" +
+                        "${EngineApiClient.encodePathSegment(fileName)}/toggle",
+                    query = mapOf("restart" to restart.toString()),
+                )
+                applyAddonResult(result)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("切换插件/模组状态失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun deleteServerAddon(id: String, fileName: String, restart: Boolean = false) {
+        val key = "server-addon-delete-$id-$fileName"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().delete(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/addons/" +
+                        EngineApiClient.encodePathSegment(fileName),
+                    mapOf("restart" to restart.toString()),
+                )
+                applyAddonResult(result)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("删除插件/模组失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun loadServerPlatforms() {
+        scope.launch {
+            if (_serverPlatforms.value.loading) return@launch
+            _serverPlatforms.beginLoading(_serverPlatforms.value.data == null)
+            try {
+                val element = api().get("/api/server/platforms")
+                _serverPlatforms.value = DataState(data = ServerModels.parsePlatforms(element), loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _serverPlatforms.failWith(e.readable())
+            }
+        }
+    }
+
+    fun loadPlatformVersions(platform: String, prerelease: Boolean = false) {
+        scope.launch {
+            _platformVersions.beginLoading(_platformVersions.value.data == null)
+            try {
+                val element = api().get(
+                    "/api/server/platforms/${EngineApiClient.encodePathSegment(platform)}/versions",
+                    mapOf("includePrereleases" to prerelease.toString()),
+                )
+                _platformVersions.value = DataState(data = ServerModels.parsePlatformVersions(element), loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _platformVersions.failWith(e.readable())
+            }
+        }
+    }
+
+    fun loadPlatformLoaders(platform: String, gameVersion: String, prerelease: Boolean = false) {
+        if (gameVersion.isBlank()) return
+        scope.launch {
+            _platformLoaders.beginLoading(_platformLoaders.value.data == null)
+            try {
+                val element = api().get(
+                    "/api/server/platforms/${EngineApiClient.encodePathSegment(platform)}/versions/" +
+                        "${EngineApiClient.encodePathSegment(gameVersion)}/loaders",
+                    mapOf("includePrereleases" to prerelease.toString()),
+                )
+                _platformLoaders.value = DataState(data = ServerModels.parsePlatformLoaders(element), loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _platformLoaders.failWith(e.readable())
+            }
         }
     }
 
@@ -2171,7 +2366,7 @@ class AppState(
         }
     }
 
-    // ─── 首次启动配置向导 / 自托管 ─────────────────────
+    // ─── 首次启动部署向导 / 自托管 ─────────────────────
 
     /** 开始轮询 /api/setup/status；仅向导显示期间调用。 */
     fun startSetupPolling() {
@@ -2278,6 +2473,8 @@ class AppState(
         serverPort: Int,
         rconPort: Int,
         javaPath: String = "",
+        platform: String = "PAPER",
+        loaderVersion: String = "",
     ) {
         val key = "setup-download"
         if (key in _busyActions.value) return
@@ -2286,6 +2483,9 @@ class AppState(
             try {
                 val body = buildJsonObject {
                     put("version", version)
+                    put("gameVersion", version)
+                    put("platform", platform)
+                    if (loaderVersion.isNotBlank()) put("loaderVersion", loaderVersion)
                     put("serverDir", serverDir)
                     put("memoryMb", memoryMb)
                     put("serverPort", serverPort)
@@ -2306,12 +2506,12 @@ class AppState(
                     }
                     DataState(data = merged, loading = false, error = null)
                 }
-                appendDesktopLog("INFO", "已提交 Paper $version 下载任务", "setup")
+                appendDesktopLog("INFO", "已提交 $platform $version 部署任务", "setup")
                 startSetupPolling()
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                notify("启动 Paper 下载失败：${e.readable()}", "critical")
+                notify("启动 $platform 部署任务失败：${e.readable()}", "critical")
                 _setupStatus.update { it.copy(error = e.readable()) }
             } finally {
                 _busyActions.update { it - key }
@@ -2363,7 +2563,7 @@ class AppState(
     fun declineEulaAndExit(onExit: () -> Unit) {
         scope.launch {
             runCatching { api().post("/api/setup/eula/decline") }
-            appendDesktopLog("INFO", "用户拒绝 EULA，退出配置向导", "setup")
+            appendDesktopLog("INFO", "用户拒绝 EULA，退出部署", "setup")
             onExit()
         }
     }
@@ -2405,7 +2605,7 @@ class AppState(
         maybeAutoCompleteFromStatus(status)
     }
 
-    /** 标记向导完成并进入主界面（自托管成功或用户选择连接已有引擎）。 */
+    /** 标记部署向导完成并进入主界面（自托管成功或用户选择连接已有引擎）。 */
     fun completeOnboarding(mode: String = "selfhosted", silent: Boolean = false) {
         runCatching { onboardingStore.markCompleted(mode) }
         _onboarding.value = onboardingStore.load()
@@ -2413,11 +2613,11 @@ class AppState(
         setupPollJob?.cancel()
         setupPollJob = null
         _currentPage.value = AppPage.OVERVIEW
-        if (!silent) notify("配置向导已完成，欢迎使用 Aluer ServerGuard", "success")
+        if (!silent) notify("部署已完成，欢迎使用 Aluer ServerUtility", "success")
         refreshCurrent()
     }
 
-    /** 设置页“重新运行配置向导”：清除本地完成标记并回到向导；不删除已有服务端。 */
+    /** 设置页“打开部署”：清除本地完成标记并回到部署向导；不删除已有服务端。 */
     fun restartSetupWizard() {
         runCatching { onboardingStore.reset() }
         _onboarding.value = onboardingStore.load()
@@ -2444,7 +2644,7 @@ class AppState(
             setupPollJob?.cancel()
             setupPollJob = null
             _currentPage.value = AppPage.OVERVIEW
-            notify("已连接引擎并完成配置向导", "success")
+            notify("已连接引擎并完成部署向导", "success")
         }
         return ok
     }

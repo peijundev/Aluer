@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * Environment Profile 数据模型。
  *
- * WHY：Aluer ServerGuard 的 M3 阶段把「引擎地址、工作区、环境变量、MCP 服务器、ACP Agent、
+ * WHY：Aluer ServerUtility 的 M3 阶段把「引擎地址、工作区、环境变量、MCP 服务器、ACP Agent、
  * Minecraft 服务端、Hook 与 UI 偏好」收敛为一份可序列化、可版本化、可在引擎与桌面端之间共享的
  * 环境档案。所有模型字段都给出合理默认值，使得：
  * 1. 配置文件可以只写关心的一部分字段，其余沿用默认值（降低手写出错概率）；

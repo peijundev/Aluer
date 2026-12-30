@@ -193,7 +193,7 @@ class AluerCommandExecutor(
 
     /** 展示插件版本与连接状态 */
     private fun handleInfo(sender: CommandSender): Boolean {
-        sender.sendMessage("$prefix${ChatColor.GOLD}Aluer ServerGuard Agent v${plugin.getAgentVersion()}")
+        sender.sendMessage("$prefix${ChatColor.GOLD}Aluer ServerUtility Agent v${plugin.getAgentVersion()}")
         sender.sendMessage("$prefix${ChatColor.GRAY}轻量数据采集前端 — 连接外部 ServerGuard 引擎")
         sender.sendMessage(
             "$prefix Server: ${

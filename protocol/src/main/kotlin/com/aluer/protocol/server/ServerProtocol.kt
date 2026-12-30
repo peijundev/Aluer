@@ -31,6 +31,16 @@ data class ServerInstanceDto(
     val updatedAt: Long = 0L,
     val default: Boolean = false,
     val enabled: Boolean = false,
+    val platform: String = "PAPER",
+    val gameVersion: String = "",
+    val loaderVersion: String = "",
+    val supportsRcon: Boolean = true,
+    val supportsAgent: Boolean = true,
+    val requiresEula: Boolean = true,
+    val configFormat: String = "properties",
+    val addonKind: String = "plugin",
+    val addonDirectory: String = "plugins",
+    val proxy: Boolean = false,
 )
 
 @Serializable
@@ -50,6 +60,9 @@ data class ServerCreateInstanceRequest(
     val rconPort: Int? = null,
     val autoStart: Boolean = true,
     val paperVersion: String = "",
+    val platform: String = "PAPER",
+    val gameVersion: String = "",
+    val loaderVersion: String = "",
 )
 
 @Serializable
@@ -70,6 +83,9 @@ data class ServerDownloadRequest(
     val serverPort: Int? = null,
     val rconPort: Int? = null,
     val javaPath: String? = null,
+    val platform: String? = null,
+    val gameVersion: String? = null,
+    val loaderVersion: String? = null,
 )
 
 @Serializable
@@ -200,4 +216,121 @@ data class ServerConfigUpdateResponse(
     val restarting: Boolean = false,
     val changedKeys: List<String> = emptyList(),
     val config: ServerConfigDto = ServerConfigDto(),
+)
+
+/** 平台能力描述（GET /api/server/platforms）。 */
+@Serializable
+data class ServerPlatformDto(
+    val id: String = "",
+    val displayName: String = "",
+    val description: String = "",
+    val supportsRcon: Boolean = true,
+    val supportsAgent: Boolean = true,
+    val agentKind: String? = null,
+    val requiresEula: Boolean = true,
+    val addonKind: String = "plugin",
+    val addonDirectory: String = "plugins",
+    val configFormat: String = "properties",
+    val proxy: Boolean = false,
+    val playerActions: List<String> = emptyList(),
+)
+
+@Serializable
+data class ServerPlatformsResponse(
+    val items: List<ServerPlatformDto> = emptyList(),
+)
+
+@Serializable
+data class ServerPlatformVersionDto(
+    val version: String = "",
+    val displayName: String = "",
+    val recommended: Boolean = false,
+    val prerelease: Boolean = false,
+    val javaMinimum: Int? = null,
+    val supportStatus: String? = null,
+    val latestLoaderVersion: String? = null,
+)
+
+@Serializable
+data class ServerPlatformVersionsResponse(
+    val platform: String = "",
+    val versions: List<ServerPlatformVersionDto> = emptyList(),
+    val recommendedVersion: String? = null,
+    val includePrereleases: Boolean = false,
+)
+
+@Serializable
+data class ServerPlatformLoaderDto(
+    val id: String = "",
+    val version: String = "",
+    val channel: String = "STABLE",
+    val time: String? = null,
+    val name: String = "",
+    val sizeBytes: Long = 0L,
+    val sha256: String = "",
+    val url: String = "",
+    val recommended: Boolean = false,
+)
+
+@Serializable
+data class ServerPlatformLoadersResponse(
+    val platform: String = "",
+    val gameVersion: String = "",
+    val javaMinimum: Int? = null,
+    val supportStatus: String? = null,
+    val recommendedLoaderVersion: String? = null,
+    val recommendedJvmFlags: List<String> = emptyList(),
+    val includePrereleases: Boolean = false,
+    val loaders: List<ServerPlatformLoaderDto> = emptyList(),
+)
+
+/** 插件/模组元数据（从 JAR 元数据文件只读解析）。 */
+@Serializable
+data class ServerAddonMetadataDto(
+    val name: String = "",
+    val version: String = "",
+    val description: String = "",
+    val authors: List<String> = emptyList(),
+    val loader: String = "",
+    val main: String = "",
+    val entrypoints: List<String> = emptyList(),
+)
+
+@Serializable
+data class ServerAddonDto(
+    val fileName: String = "",
+    val name: String = "",
+    val version: String = "",
+    val description: String = "",
+    val authors: List<String> = emptyList(),
+    val sizeBytes: Long = 0L,
+    val sha256: String = "",
+    val enabled: Boolean = true,
+    val managed: Boolean = false,
+    val protected: Boolean = false,
+    val isMod: Boolean = false,
+    val modifiedAt: Long = 0L,
+    val metadata: ServerAddonMetadataDto = ServerAddonMetadataDto(),
+)
+
+@Serializable
+data class ServerAddonsResponse(
+    val instanceId: String = "",
+    val platform: String = "PAPER",
+    val kind: String = "plugin",
+    val directory: String = "plugins",
+    val disabledDirectory: String = "plugins-disabled",
+    val maxUploadBytes: Long = 104857600L,
+    val running: Boolean = false,
+    val items: List<ServerAddonDto> = emptyList(),
+)
+
+@Serializable
+data class ServerAddonOperationResponse(
+    val status: String = "ok",
+    val message: String = "",
+    val restartRequired: Boolean = false,
+    val restarting: Boolean = false,
+    val changedFiles: List<String> = emptyList(),
+    val addons: ServerAddonsResponse = ServerAddonsResponse(),
 )

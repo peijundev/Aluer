@@ -40,6 +40,9 @@ data class JavaRuntime(
 data class SetupStatus(
     val enabled: Boolean = false,
     val phase: String = "NOT_CONFIGURED",
+    val platform: String = "PAPER",
+    val gameVersion: String = "",
+    val loaderVersion: String = "",
     val paperVersion: String = "",
     val paperBuild: Int? = null,
     val serverDir: String = "",
@@ -133,6 +136,9 @@ object SetupModels {
         return SetupStatus(
             enabled = root.boolOr("enabled", true),
             phase = phase.ifBlank { "NOT_CONFIGURED" },
+            platform = nested.str("platform").ifBlank { "PAPER" },
+            gameVersion = nested.str("gameVersion").ifBlank { version },
+            loaderVersion = nested.str("loaderVersion"),
             paperVersion = version,
             paperBuild = build,
             serverDir = nested.str("serverDir").ifBlank { defaultsObj?.str("serverDir").orEmpty() },

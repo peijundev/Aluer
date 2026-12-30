@@ -1,6 +1,6 @@
-# Aluer ServerGuard V5.2 -- 项目总览与模块拆解
+# Aluer ServerUtility V5.2 -- 项目总览与模块拆解
 
-> 本文档提供 Aluer ServerGuard 项目的宏观总览，包括 Gradle 多模块结构、技术栈、源码统计、安全能力清单和覆盖矩阵。内容以当前仓库代码为准。
+> 本文档提供 Aluer ServerUtility 项目的宏观总览，包括 Gradle 多模块结构、技术栈、源码统计、安全能力清单和覆盖矩阵。内容以当前仓库代码为准。
 
 ---
 
@@ -8,7 +8,7 @@
 
 | 属性 | 值 |
 |------|-----|
-| 项目名称 | Aluer ServerGuard |
+| 项目名称 | Aluer ServerUtility |
 | 当前版本 | V5.2.0 |
 | 构建体系 | Gradle 8.14.3（Wrapper）+ Kotlin DSL，20 个 Gradle 子项目；Maven 构建（`pom.xml`、`apache-maven-3.9.6`）已移除 |
 | 依赖仓库 | 阿里云 Maven 镜像优先，Maven Central / Google / PaperMC / CodeMC 兜底 |
@@ -273,7 +273,7 @@ java -jar dist/serverguard.jar --headless
 
 ## Meteor Client 安全覆盖矩阵
 
-本矩阵展示 Aluer ServerGuard 对 Meteor Client 各 hack 模块的检测覆盖情况。
+本矩阵展示 Aluer ServerUtility 对 Meteor Client 各 hack 模块的检测覆盖情况。
 
 ### Combat 类别
 
@@ -345,7 +345,7 @@ java -jar dist/serverguard.jar --headless
 
 ## 与同类解决方案对比
 
-| 特性 | Aluer ServerGuard | GrimAC | AntiAura | Vulcan | Themis |
+| 特性 | Aluer ServerUtility | GrimAC | AntiAura | Vulcan | Themis |
 |------|------------------|--------|----------|--------|--------|
 | 部署方式 | 双模式 (Agent Plugin v2 + External) | Plugin | Plugin | Plugin | Plugin |
 | AI 行为分析 | 是 (Isolation Forest / 预测 / 行为画像) | 否 | 否 | 否 | 否 |

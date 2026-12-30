@@ -8,12 +8,17 @@ import com.aluer.protocol.setup.PaperBuildDto
 import com.aluer.protocol.setup.PaperVersionDto
 import com.aluer.protocol.setup.SetupJobDto
 import com.aluer.protocol.setup.SetupPhases
+import com.aluer.protocol.server.ServerPlatform
 import com.aluer.protocol.setup.SetupStatusDto
 import com.aluer.selfhost.EulaService
 import com.aluer.selfhost.MinecraftServerProcessManager
 import com.aluer.selfhost.PaperApiClient
 import com.aluer.selfhost.SelfHostedSetupService
 import com.aluer.selfhost.ServerInstanceStore
+import com.aluer.selfhost.platform.PlatformCatalogService
+import com.aluer.selfhost.platform.PlatformVersionRules
+import com.aluer.protocol.server.ServerPlatformLoaderDto
+import com.aluer.protocol.server.ServerPlatformVersionDto
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,9 +45,10 @@ import java.util.Locale
 /**
  * 无 GUI 环境（无 X11/Wayland 显示或设置 `GUI=0`）下的 CLI 初始化向导。
  *
- * <p>与桌面端 `SetupWizard` 等价：自托管启用 → 选择 Paper 版本/build → 下载并显示进度 →
- * 展示 Minecraft EULA 并要求明确 agree/decline → 同意后自动初始化、注入 Agent 插件、启动 Paper
- * 并接管 RCON → 写入 `onboarding.json` 完成标记。同时提供 `selfhost install` 的非交互流程。</p>
+ * <p>与桌面端部署向导 `SetupWizard` 等价：自托管启用 → 选择服务端品牌（Paper/Purpur/Folia/Leaves/Leaf/Velocity/Fabric/Forge/NeoForge）
+ * → 选择版本与构建/加载器 → 下载/安装并显示进度 → 需要 Mojang EULA 的平台展示正文并要求明确 agree/decline
+ * → 同意后自动初始化、注入 Agent、启动服务端并接管 RCON 或进入控制台模式 → 写入 `onboarding.json` 完成标记。
+ * 同时提供 `selfhost install` 的非交互流程。</p>
  *
  * <p>所有业务操作复用 [SelfHostedSetupService] 状态机；本类只负责终端交互与等待任务完成。
  * 首次启动时由 [CliSetupWizardAutoRunner] 在 cli Profile 下自动触发。</p>
@@ -55,6 +61,7 @@ class CliSetupWizard(
     private val eulaService: EulaService,
     private val configService: AluerConfigService,
     private val store: ServerInstanceStore,
+    private val platformCatalog: PlatformCatalogService,
     @Value("\${aluer.cli.wizard:auto}") private val mode: String = "auto",
 ) {
     private val logger = LoggerFactory.getLogger(CliSetupWizard::class.java)
@@ -122,12 +129,12 @@ class CliSetupWizard(
     ): String {
         out.println()
         out.println("============================================================")
-        out.println("  Aluer ServerGuard 终端初始化向导")
+        out.println("  Aluer ServerUtility 终端初始化向导")
         out.println("  （未检测到图形界面或已设置 GUI=0，由 CLI 负责初始化）")
         out.println("============================================================")
         out.println("数据目录: ${AluerPaths.dataDirPath()}")
         out.println("服务端目录: ${AluerPaths.serverRoot()}")
-        out.println("正在获取 Paper 版本目录…")
+        out.println("正在准备服务端品牌与版本目录…")
 
         val defaults = setupService.buildDefaults()
         try {
@@ -138,17 +145,20 @@ class CliSetupWizard(
             return message
         }
 
-        val version = runCatching { selectVersion(input, out) }.getOrElse { error ->
-            val message = "获取 Paper 版本目录失败: ${error.message ?: error.javaClass.simpleName}"
+        val platform = selectPlatform(input, out) ?: return cancel(out)
+        val version = runCatching { selectPlatformVersion(input, out, platform) }.getOrElse { error ->
+            val message = "获取 ${platform.displayName} 版本目录失败: ${error.message ?: error.javaClass.simpleName}"
             out.println(message)
             return message
         } ?: return cancel(out)
 
-        val buildId = runCatching { selectBuild(input, out, version) }.getOrElse { error ->
-            val message = "获取 Paper $version 构建列表失败: ${error.message ?: error.javaClass.simpleName}"
+        val loader = runCatching { selectPlatformLoader(input, out, platform, version) }.getOrElse { error ->
+            val message = "获取 ${platform.displayName} $version 构建/加载器列表失败: ${error.message ?: error.javaClass.simpleName}"
             out.println(message)
             return message
         } ?: return cancel(out)
+        val loaderVersion = loader.id.ifBlank { loader.version }
+        val buildId = loaderVersion.toIntOrNull()
 
         val memoryMb = askIntInRange(
             input, out,
@@ -157,11 +167,15 @@ class CliSetupWizard(
             min = MinecraftServerProcessManager.MIN_MEMORY_MB,
             max = MinecraftServerProcessManager.MAX_MEMORY_MB,
         ) ?: return cancel(out)
-        val serverPort = askIntInRange(input, out, "服务端端口", defaults.serverPort, 1, 65535)
+        val serverPort = askIntInRange(input, out, if (platform.proxy) "代理端口" else "服务端端口", defaults.serverPort, 1, 65535)
             ?: return cancel(out)
-        val rconPort = askIntInRange(input, out, "RCON 端口", defaults.rconPort.takeIf { it != serverPort } ?: 25575, 1, 65535)
-            ?: return cancel(out)
-        if (serverPort == rconPort) {
+        val rconPort = if (platform.supportsRcon) {
+            askIntInRange(input, out, "RCON 端口", defaults.rconPort.takeIf { it != serverPort } ?: 25575, 1, 65535)
+                ?: return cancel(out)
+        } else {
+            defaults.rconPort.takeIf { it != serverPort } ?: 25575
+        }
+        if (platform.supportsRcon && serverPort == rconPort) {
             out.println("服务端端口与 RCON 端口不能相同（$serverPort），请重新运行向导。")
             return "端口冲突，已取消初始化向导"
         }
@@ -183,10 +197,12 @@ class CliSetupWizard(
         val javaPath = javaAnswer.ifBlank { null }
 
         out.println()
-        out.println("即将安装：")
-        out.println("  Paper 版本: $version (build $buildId)")
+        out.println("即将部署：")
+        out.println("  服务端品牌: ${platform.displayName}")
+        out.println("  游戏版本: $version")
+        out.println("  构建 / 加载器: $loaderVersion")
         out.println("  内存: $memoryMb MB")
-        out.println("  端口: server=$serverPort, rcon=$rconPort")
+        out.println("  端口: server=$serverPort" + if (platform.supportsRcon) ", rcon=$rconPort" else "（代理控制台模式）")
         out.println("  目录: $serverDir")
         out.println("  Java: ${javaPath ?: "自动选择 / 托管下载"}")
         val confirm = ask(input, out, "开始下载并初始化? [Y/n]: ")
@@ -199,12 +215,14 @@ class CliSetupWizard(
             setupService.startDownload(
                 DownloadRequestDto(
                     version = version,
-                    buildId = buildId,
+                    buildId = if (platform == ServerPlatform.PAPER) buildId else null,
                     serverDir = serverDir,
                     memoryMb = memoryMb,
                     serverPort = serverPort,
                     rconPort = rconPort,
                     javaPath = javaPath,
+                    platform = platform.id,
+                    loaderVersion = loaderVersion,
                 ),
             )
         } catch (e: Exception) {
@@ -212,29 +230,33 @@ class CliSetupWizard(
             out.println(message)
             return message
         }
-        out.println(start.message ?: "已开始下载 Paper $version")
+        out.println(start.message ?: "已开始部署 ${platform.displayName} $version")
         if (!awaitDownload(out)) {
-            val message = "下载失败: ${setupService.status().lastError ?: "未知错误"}"
+            val message = "部署失败: ${setupService.status().lastError ?: "未知错误"}"
             out.println(message)
-            out.println("修复后可在终端运行 `selfhost download --version $version` 或 `wizard` 重试。")
+            out.println("修复后可在终端运行 `selfhost install --platform ${platform.id} --version $version` 或 `wizard` 重试。")
             return message
         }
 
-        val agreement = synchronizeEula(input, out) ?: return cancel(out)
-        if (!agreement) {
-            runCatching { setupService.declineEula() }
-            val message = "您已拒绝 Minecraft EULA，未写入 eula.txt，服务端未初始化。"
-            out.println(message)
-            out.println("之后可运行 `wizard` 或 `selfhost agree` 重新同意。")
-            return message
+        if (platform.requiresEula) {
+            val agreement = synchronizeEula(input, out) ?: return cancel(out)
+            if (!agreement) {
+                runCatching { setupService.declineEula() }
+                val message = "您已拒绝 Minecraft EULA，未写入 eula.txt，服务端未初始化。"
+                out.println(message)
+                out.println("之后可运行 `wizard` 或 `selfhost agree` 重新同意。")
+                return message
+            }
+        } else {
+            out.println("${platform.displayName} 无需 Minecraft EULA，继续初始化并启动（控制台模式）。")
         }
 
         val agreeResult = runCatching { setupService.agreeEula() }.getOrElse { error ->
-            val message = "同意 EULA 失败: ${error.message ?: error.javaClass.simpleName}"
+            val message = "开始初始化失败: ${error.message ?: error.javaClass.simpleName}"
             out.println(message)
             return message
         }
-        out.println(agreeResult.message ?: "已同意 Minecraft EULA，开始初始化服务端并注入 Agent 插件")
+        out.println(agreeResult.message ?: "开始初始化服务端并注入 Agent")
 
         val finalStatus = awaitInitialization(out)
         if (finalStatus.phase == SetupPhases.READY) {
@@ -264,6 +286,8 @@ class CliSetupWizard(
         serverDir: String? = null,
         javaPath: String? = null,
         acceptEula: Boolean = false,
+        platform: String = "PAPER",
+        loaderVersion: String = "",
         out: PrintStream = System.out,
     ): String {
         if (version.isBlank()) return "缺少 --version 参数（例如 selfhost install --version 1.21.1 --accept-eula）"
@@ -279,16 +303,19 @@ class CliSetupWizard(
                     serverPort = serverPort ?: defaults.serverPort,
                     rconPort = rconPort ?: defaults.rconPort,
                     javaPath = javaPath?.trim()?.takeIf { it.isNotEmpty() },
+                    platform = platform,
+                    loaderVersion = loaderVersion,
                 ),
             )
-            out.println(start.message ?: "已开始下载 Paper ${version.trim()}")
+            out.println(start.message ?: "已开始下载 $platform ${version.trim()}")
         } catch (e: Exception) {
             return "开始安装失败: ${e.message ?: e.javaClass.simpleName}"
         }
         if (!awaitDownload(out)) {
             return "下载失败: ${setupService.status().lastError ?: "未知错误"}"
         }
-        val eula = runCatching { eulaService.getEula() }.getOrNull()
+        val resolvedPlatform = ServerPlatform.fromIdOrDefault(platform)
+        val eula = if (resolvedPlatform.requiresEula) runCatching { eulaService.getEula() }.getOrNull() else null
         if (eula != null) {
             out.println("Minecraft EULA 来源: ${eula.sourceUrl}")
             if (acceptEula) {
@@ -299,16 +326,25 @@ class CliSetupWizard(
                 out.println("（正文可通过 `selfhost eula` 查看）")
             }
         }
-        if (!acceptEula) {
+        if (resolvedPlatform.requiresEula && !acceptEula) {
             return "下载完成，当前等待 EULA 同意。请运行 `selfhost eula` 查看正文后执行 `selfhost agree`，" +
                 "或使用 `selfhost install --version $version --accept-eula` 表示明确同意。"
         }
-        val agree = try {
-            setupService.agreeEula()
-        } catch (e: Exception) {
-            return "同意 EULA 失败: ${e.message ?: e.javaClass.simpleName}"
+        if (resolvedPlatform.requiresEula) {
+            val agree = try {
+                setupService.agreeEula()
+            } catch (e: Exception) {
+                return "同意 EULA 失败: ${e.message ?: e.javaClass.simpleName}"
+            }
+            out.println(agree.message ?: "已同意 Minecraft EULA，开始初始化服务端")
+        } else {
+            val init = try {
+                setupService.initialize()
+            } catch (e: Exception) {
+                return "启动初始化失败: ${e.message ?: e.javaClass.simpleName}"
+            }
+            out.println(init.message ?: "开始初始化 ${resolvedPlatform.displayName}")
         }
-        out.println(agree.message ?: "已同意 Minecraft EULA，开始初始化服务端")
         val status = awaitInitialization(out)
         if (status.phase == SetupPhases.READY) {
             markOnboardingCompleted("selfhosted")
@@ -328,15 +364,15 @@ class CliSetupWizard(
             when (status.phase) {
                 SetupPhases.EULA_PENDING -> {
                     out.println()
-                    out.println("  Paper 下载完成并已通过校验，等待 EULA 同意")
+                    out.println("  服务端下载/安装完成并已通过校验，等待 EULA 同意")
                     return true
                 }
                 SetupPhases.FAILED -> {
                     out.println()
-                    out.println("  下载失败: ${status.lastError ?: job?.error ?: "未知错误"}")
+                    out.println("  下载/安装失败: ${status.lastError ?: job?.error ?: "未知错误"}")
                     return false
                 }
-                SetupPhases.DOWNLOADING -> {
+                SetupPhases.DOWNLOADING, SetupPhases.INSTALLING -> {
                     val percent = job?.progressPercent ?: -1
                     val message = job?.message.orEmpty()
                     if (percent >= 0 && (lastPercent < 0 || percent == 100 || percent - lastPercent >= 5)) {
@@ -442,6 +478,128 @@ class CliSetupWizard(
     }
 
     // ─── 交互辅助 ─────────────────────────────────────
+
+    private fun selectPlatform(input: BufferedReader, out: PrintStream): ServerPlatform? {
+        val platforms = ServerPlatform.entries
+        out.println()
+        out.println("请选择服务端品牌：")
+        platforms.forEachIndexed { index, platform ->
+            val tags = buildList {
+                if (platform.proxy) add("跨服代理")
+                if (platform.supportsRcon) add("RCON")
+                if (platform.supportsAgent) add("Agent:${platform.agentKind ?: "-"}")
+                if (!platform.requiresEula) add("无 EULA")
+                add("${platform.addonDirectory}/")
+            }.joinToString(", ")
+            out.println("  [${index + 1}] ${platform.displayName}  ($tags) — ${platform.description}")
+        }
+        out.println("提示：直接回车选择 Paper；输入序号、平台 ID 或 q 取消")
+        while (true) {
+            val answer = ask(input, out, "请选择服务端品牌: ") ?: return null
+            when (answer.lowercase(Locale.ROOT)) {
+                "" -> return ServerPlatform.PAPER
+                "q", "quit", "exit" -> return null
+                else -> {
+                    val byIndex = answer.toIntOrNull()?.takeIf { it in 1..platforms.size }?.let { platforms[it - 1] }
+                    val byId = ServerPlatform.fromId(answer)
+                    val chosen = byIndex ?: byId
+                    if (chosen != null) return chosen
+                    out.println("无效的平台：$answer")
+                }
+            }
+        }
+    }
+
+    private fun selectPlatformVersion(input: BufferedReader, out: PrintStream, platform: ServerPlatform): String? {
+        var includePrerelease = false
+        var catalog = platformCatalog.listVersions(platform, includePrerelease)
+        while (true) {
+            val versions: List<ServerPlatformVersionDto> = catalog.versions
+            if (versions.isEmpty()) {
+                out.println("未获取到可用 ${platform.displayName} 版本，请检查网络连接。")
+                return null
+            }
+            out.println()
+            out.println(
+                "可用 ${platform.displayName} 版本（当前${if (includePrerelease) "包含" else "不包含"}预发布版本，共 ${versions.size} 个）：",
+            )
+            versions.take(30).forEachIndexed { index, version ->
+                val tags = ArrayList<String>()
+                if (version.recommended) tags.add("推荐")
+                if (version.prerelease) tags.add("预发布")
+                version.javaMinimum?.let { tags.add("Java ${it}+") }
+                val suffix = if (tags.isEmpty()) "" else "  (${tags.joinToString(", ")})"
+                out.println("  [${index + 1}] ${version.version}$suffix")
+            }
+            if (versions.size > 30) out.println("  ... 其余 ${versions.size - 30} 个版本可输入版本号直接选择")
+            val recommended = catalog.recommendedVersion ?: versions.first().version
+            out.println("提示：直接回车使用推荐版本 $recommended；输入 p 切换预发布显示；输入 q 取消")
+            val answer = ask(input, out, "请选择版本序号或版本号: ") ?: return null
+            when (answer.lowercase(Locale.ROOT)) {
+                "" -> return recommended
+                "q", "quit", "exit" -> return null
+                "p", "pre", "prerelease" -> {
+                    includePrerelease = !includePrerelease
+                    catalog = platformCatalog.listVersions(platform, includePrerelease)
+                    continue
+                }
+                else -> {
+                    val byIndex = answer.toIntOrNull()?.takeIf { it in versions.indices }?.let { versions[it].version }
+                    val candidate = byIndex ?: answer
+                    if (!PlatformVersionRules.isValidGameVersion(platform, candidate)) {
+                        out.println("${platform.displayName} 不支持版本：$candidate")
+                        continue
+                    }
+                    if (versions.none { it.version == candidate } && !includePrerelease) {
+                        out.println("版本不在当前目录列表中：$candidate（可输入 p 查看预发布版本）")
+                        continue
+                    }
+                    return candidate
+                }
+            }
+        }
+    }
+
+    private fun selectPlatformLoader(
+        input: BufferedReader,
+        out: PrintStream,
+        platform: ServerPlatform,
+        gameVersion: String,
+    ): ServerPlatformLoaderDto? {
+        val response = platformCatalog.listLoaders(platform, gameVersion, false).let { catalog ->
+            if (catalog.loaders.isNotEmpty()) catalog
+            else platformCatalog.listLoaders(platform, gameVersion, true)
+        }
+        val loaders = response.loaders
+        if (loaders.isEmpty()) {
+            out.println("${platform.displayName} $gameVersion 没有可用构建/加载器")
+            return null
+        }
+        val recommendedId = response.recommendedLoaderVersion
+            ?: loaders.firstOrNull { it.recommended }?.id
+            ?: loaders.first().id
+        val recommended = loaders.firstOrNull { it.id == recommendedId } ?: loaders.first()
+        val label = if (platform.id in setOf("PAPER", "PURPUR", "FOLIA", "VELOCITY")) "构建" else "加载器/构建"
+        out.println()
+        out.println("${platform.displayName} $gameVersion 可用${label}（显示最近 ${minOf(loaders.size, 20)} 个）：")
+        loaders.take(20).forEach { loader ->
+            val mark = if (loader.id == recommended.id) " [推荐]" else ""
+            out.println("  ${loader.id}  ${loader.channel}  ${loader.name.take(80)}$mark")
+        }
+        out.println("提示：直接回车使用推荐 ${recommended.id}；输入 q 取消")
+        while (true) {
+            val answer = ask(input, out, "请选择 ${label} ID/版本: ") ?: return null
+            when (answer.lowercase(Locale.ROOT)) {
+                "" -> return recommended
+                "q", "quit", "exit" -> return null
+                else -> {
+                    val match = loaders.firstOrNull { it.id == answer || it.version == answer }
+                    if (match != null) return match
+                    out.println("无效的 ${label}：$answer")
+                }
+            }
+        }
+    }
 
     private fun selectVersion(input: BufferedReader, out: PrintStream): String? {
         var includePrerelease = false
@@ -603,12 +761,14 @@ class CliSetupWizard(
     private fun readySummary(status: SetupStatusDto): String = buildString {
         appendLine()
         appendLine("============================================================")
-        appendLine("  Aluer 自托管服务端初始化完成")
-        appendLine("  Paper: ${status.paperVersion.ifBlank { "-" }} (build ${status.paperBuild ?: "-"})")
+        val platform = ServerPlatform.fromIdOrDefault(status.platform)
+        appendLine("  Aluer 自托管服务端部署完成")
+        appendLine("  平台: ${platform.displayName} ${status.gameVersion.ifBlank { status.paperVersion }.ifBlank { "-" }}" +
+            status.loaderVersion.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty())
         appendLine("  目录: ${status.serverDir}")
         appendLine("  端口: server=${status.serverPort}, rcon=${status.rconPort ?: "-"}")
-        appendLine("  服务端运行: ${status.serverRunning}   RCON 已接管: ${status.rconConnected}")
-        appendLine("  Agent 在线: ${status.agentConnected}（Agent 首次连接可能稍后完成）")
+        appendLine("  服务端运行: ${status.serverRunning}   " + if (platform.supportsRcon) "RCON 已接管: ${status.rconConnected}" else "控制台模式就绪")
+        appendLine("  Agent 在线: ${status.agentConnected}" + if (platform.supportsAgent) "（Agent 首次连接可能稍后完成）" else "（该平台不启用 Agent）")
         appendLine("------------------------------------------------------------")
         appendLine("  已可进入 Spring Shell 管理：")
         appendLine("    server list / server console default list / server broadcast default <消息>")

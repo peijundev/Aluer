@@ -1,4 +1,4 @@
-# Aluer ServerGuard V5.2 -- 用户手册
+# Aluer ServerUtility V5.2 -- 用户手册
 
 ## 目录
 
@@ -17,7 +17,7 @@
 
 ## 系统简介
 
-Aluer ServerGuard 是一款面向 Minecraft PaperMC 服务器的全方位安全防护系统。当前版本采用 Gradle 多模块架构，核心由 Kotlin 与 Java 21 混编实现，提供两种运行模式：
+Aluer ServerUtility 是一款面向 Minecraft PaperMC 服务器的全方位安全防护系统。当前版本采用 Gradle 多模块架构，核心由 Kotlin 与 Java 21 混编实现，提供两种运行模式：
 
 - **Agent Plugin 模式（推荐）**：Minecraft 服务端加载独立插件 `serverguard-agent.jar`（Kotlin 重写，含 8 个事件监听器、`AgentClient`、`BukkitCommandBridge` 与 7 个游戏内命令），经协议 v2 WebSocket（`/agent/v2`）与外部分析引擎双向通信。插件负责事件采集、即时拦截与命令执行，引擎负责检测、分析、自动处置与界面展示。
 - **External 外部监控模式**：引擎以独立进程运行，通过 RCON 和日志监控进行外部防护，无需安装插件。
@@ -148,7 +148,7 @@ java -Xms4G -Xmx4G -jar paper-1.21.1.jar nogui
 
 **验证安装成功：**
 
-查看 Minecraft 控制台输出，应看到 Agent 插件启动日志（Aluer ServerGuard Agent v5.2.0，协议 v2）以及连接/握手结果。
+查看 Minecraft 控制台输出，应看到 Agent 插件启动日志（Aluer ServerUtility Agent v5.2.0，协议 v2）以及连接/握手结果。
 
 查看 ServerGuard 引擎日志，或调用 Agent 管理接口（配置了 API 令牌时需携带 `Authorization: Bearer <token>`）：
 
@@ -203,12 +203,12 @@ Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产
   - 有图形显示环境时默认 `desktop`；无 X11/Wayland 显示环境（`DISPLAY` 与 `WAYLAND_DISPLAY` 均为空）或设置环境变量 `GUI=0`（也支持 `GUI=false` / `ALUER_GUI=0`）时禁用 GUI，由 CLI 负责首次初始化：无显示且有 TTY 时选 `cli`，无 TTY 时选 `server`；`GUI=0` 明确强制 `cli`；旧的 `--headless` / `--no-gui` / `--cli` / `--gui` 参数仍兼容并映射到对应 Profile（显式 `--spring.profiles.active` 仍最高优先）；
   - `cli` Profile 首次启动（onboarding 未完成且实例未初始化）时，在 Spring Shell 之前自动运行终端初始化向导（与 GUI 向导等价：启用自托管 → 选择 Paper 1.17+ 版本/build → 下载进度 → 展示 EULA 并要求输入 `agree`/`decline` → 自动初始化/注入 Agent/启动/RCON 接管 → 写入 `data/onboarding.json`）。非交互终端会跳过并提示改用 `wizard` 或 `selfhost install --version <版本> --accept-eula`；`ALUER_CLI_WIZARD=always|never` 可覆盖自动策略；
   - 关闭 GUI 窗口后关闭 Spring 上下文（含受管 Paper 服务端）并退出；
-- **首次启动配置向导**：欢迎页提供“自托管”和“连接已有引擎”入口。所有 Aluer 数据位于 `<Aluer所在目录>/data`（配置/状态/日志/缓存/环境 Profile/托管 Java/npm 缓存/报告），Paper 实例位于 `<Aluer所在目录>/server/<实例ID>`（默认实例 `default`）；旧 `~/.aluer` 会自动迁移。自托管流程：
-  1. 选择 Paper 1.17+ 服务端版本（Fill v3 实时目录，支持预发布开关与任意 build；缺少兼容 Java 时自动下载 Temurin 到 `data/java`；推荐由配置或最新兼容稳定版决定）；
-  2. 下载 Paper 并校验 SHA-256（GUI 内黑色安装终端小窗实时显示全量日志与进度）；
-  3. 展示官方 EULA 正文，用户勾选同意后写入 `eula.txt`；选择“退出”不写 `eula.txt`、不初始化并关闭应用；
-  4. 自动初始化服务端：写入 `server.properties`（开启 RCON、端口与随机强密码）→ 注入 `serverguard-agent.jar` 与插件配置 → 启动 Paper → 等待 `Done` → RCON 认证并执行 `list` 接管 → 等待 Agent 上线；
-  5. 完成后标记写入 `<Aluer目录>/data/onboarding.json`，后续启动自动恢复并拉起全部 `autoStart` 实例；在“服务器”页可管理多个实例、启动/重启/停止、实时控制台、广播与玩家原生控制，并切换 Paper 版本。
+- **首次启动部署向导**：欢迎页提供“部署本地服务端”和“连接已有引擎”入口，进入部署后先选择服务端品牌（Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge），再选择版本与构建/加载器。所有 Aluer 数据位于 `<Aluer所在目录>/data`（配置/状态/日志/缓存/环境 Profile/托管 Java/npm 缓存/报告），服务端实例位于 `<Aluer所在目录>/server/<实例ID>`（默认实例 `default`）；旧 `~/.aluer` 会自动迁移。部署流程：
+  1. 选择平台后加载上游目录（Paper/Folia/Velocity Fill v3、Purpur API、Fabric Meta、Forge/NeoForge Maven；支持预发布开关；缺少兼容 Java 时自动下载 Temurin 到 `data/java`）；
+  2. 下载服务端/安装器并校验完整性（Forge/NeoForge 进入 `INSTALLING` 执行 `--installServer`），GUI 黑色安装终端实时显示安装日志与进度；
+  3. 需要 Mojang EULA 的平台展示官方 EULA 正文，用户勾选同意后写入 `eula.txt`；选择“退出”不写 `eula.txt`、不初始化并关闭应用；Velocity 无需 EULA 自动跳过；
+  4. 自动初始化服务端：写入 `server.properties`（开启 RCON、端口与随机强密码）或 `velocity.toml` → 注入对应 Agent（Bukkit 插件或平台原生 Agent Mod；缺少匹配产物时降级为 RCON/控制台托管）→ 启动服务端 → 等待就绪 → RCON 认证并执行 `list` 接管或控制台模式就绪（Velocity）；
+  5. 完成后标记写入 `<Aluer目录>/data/onboarding.json`，后续启动自动恢复并拉起全部 `autoStart` 实例；在“服务器”页可管理多个平台实例、启动/重启/停止、实时控制台、广播、玩家原生控制、切换同平台版本以及上传/启停/删除插件或模组。
 - **日志页**：导航栏“日志”实时展示引擎、Minecraft 服务端、安装器、ACP 与桌面日志；支持级别/来源筛选、搜索高亮、暂停/恢复、复制、Verbose（DEBUG/TRACE）开关；详见 `docs/LOGGING.md`。
 
 ```bash
@@ -515,13 +515,13 @@ npm run dev   # 0.0.0.0:4173，/api 代理到 http://localhost:8080
 
 ### Aluer GUI（合并于 `serverguard.jar`）
 
-GUI 使用 Compose Multiplatform + Material 3，界面参考 **Android 系统设置** 重新设计为平板双栏布局：左侧为设置首页式导航（`logo.png` 与“设置 / Aluer ServerGuard”标题、引擎连接状态卡、圆角搜索框、按“设备与运行 / 安全与网络 / 系统”分组的图标列表与选中 pill），右侧为大标题详情区（页面标题与说明、连接状态胶囊、刷新与溢出菜单：深浅主题 / 自动刷新 / 刷新间隔），内容采用 24dp 圆角分组卡片与设置行；页面包括：总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
+GUI 使用 Compose Multiplatform + Material 3，界面参考 **Android 系统设置** 重新设计为平板双栏布局：左侧为设置首页式导航（`logo.png` 与“设置 / Aluer ServerUtility”标题、引擎连接状态卡、圆角搜索框、按“设备与运行 / 安全与网络 / 系统”分组的图标列表与选中 pill），右侧为大标题详情区（页面标题与说明、连接状态胶囊、刷新与溢出菜单：深浅主题 / 自动刷新 / 刷新间隔），内容采用 24dp 圆角分组卡片与设置行；页面包括：总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
 
 - `java -jar dist/serverguard.jar` / `./aluer`：标准 Spring Boot 入口按 Profile 运行——有显示环境默认 `desktop`（终端 Spring Shell + GUI）；无显示环境有 TTY 默认 `cli`、否则 `server`。也可用 `--spring.profiles.active=desktop|cli|server` 显式指定（`dev` 可组合，如 `dev,desktop`）；旧 `--headless`/`--gui`/`--cli` 开关继续兼容；
 - 所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`；支持多实例 Paper 1.17+、自动托管 Java、服务器启停/重启/控制台/广播/玩家原生控制、全量设置中心与 ACP 一键连接；
-- 首次启动配置向导（自托管 / 连接已有引擎）与全量日志页（来源/级别筛选、高亮、Verbose）；详见 `docs/SELF_HOSTED_SETUP.md` 与 `docs/LOGGING.md`；
+- 首次启动部署向导（选择服务端品牌 / 连接已有引擎）与全量日志页（来源/级别筛选、高亮、Verbose）；详见 `docs/SELF_HOSTED_SETUP.md`、`docs/PLATFORMS.md` 与 `docs/LOGGING.md`；
 - 左侧“搜索设置”框可按页面名、摘要与关键词（如 `motd`、`claude`、`verbose`、`令牌`）过滤导航项；右上角溢出菜单可切换深浅主题、自动刷新与刷新间隔；
-- 设置保存于 `<Aluer目录>/data/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、自托管状态查看、全量引擎配置与“重新运行配置向导”；
+- 设置保存于 `<Aluer目录>/data/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、部署状态查看、全量引擎配置与“打开部署”；
 - 最终产物只有两个：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）。
 
 ### SSH 网关

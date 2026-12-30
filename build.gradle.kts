@@ -1,4 +1,4 @@
-// Aluer ServerGuard 根构建脚本
+// Aluer ServerUtility 根构建脚本
 //
 // 版本统一在 gradle/libs.versions.toml 中维护，各子模块通过 version catalog 引用依赖与插件。
 // Kotlin 插件在根项目以 apply false 声明，避免各子模块重复加载同一插件版本导致
@@ -40,9 +40,34 @@ tasks.register<Exec>("buildWebConsole") {
 // 发布任务不能清理这些用户数据或托管 Java 目录中的符号链接。
 tasks.register<Copy>("dist") {
     group = "distribution"
-    description = "生成两个发布产物到 dist/：serverguard.jar（Aluer 本体：CLI + GUI）与 serverguard-agent.jar（Agent 插件）"
-    dependsOn(":engine-server:bootJar", ":agent-plugin:jar")
+    description = "生成发布产物到 dist/：Aluer 本体、Bukkit Agent 与 Fabric/Forge/NeoForge 原生 Agent Mod，并保留旧名兼容副本"
+    dependsOn(
+        ":engine-server:bootJar",
+        ":agent-plugin:jar",
+        ":agent-fabric:remapJar",
+        ":agent-neoforge:jar",
+        ":agent-forge:jar",
+    )
     into(layout.projectDirectory.dir("dist"))
-    from(layout.projectDirectory.file("engine-server/build/libs/serverguard.jar"))
-    from(layout.projectDirectory.file("agent-plugin/build/libs/serverguard-agent.jar"))
+    from(layout.projectDirectory.file("engine-server/build/libs/aluer-serverutility.jar"))
+    into("agents/bukkit") {
+        from(layout.projectDirectory.file("agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar"))
+    }
+    into("agents/fabric/1.21.1") {
+        from(layout.projectDirectory.file("agent-fabric/build/libs/aluer-serverutility-agent-fabric-1.21.1.jar"))
+    }
+    into("agents/neoforge/1.21.1") {
+        from(layout.projectDirectory.file("agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar"))
+    }
+    into("agents/forge/1.21.1") {
+        from(layout.projectDirectory.file("agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar"))
+    }
+    doLast {
+        // 旧名兼容副本（deprecated）：保留一段时间避免破坏既有部署脚本
+        val dist = layout.projectDirectory.dir("dist").asFile
+        val mainJar = dist.resolve("aluer-serverutility.jar")
+        val agentJar = dist.resolve("agents/bukkit/aluer-serverutility-agent-bukkit.jar")
+        if (mainJar.isFile) mainJar.copyTo(dist.resolve("serverguard.jar"), overwrite = true)
+        if (agentJar.isFile) agentJar.copyTo(dist.resolve("serverguard-agent.jar"), overwrite = true)
+    }
 }

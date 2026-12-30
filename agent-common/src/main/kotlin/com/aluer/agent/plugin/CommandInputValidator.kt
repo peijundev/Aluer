@@ -39,10 +39,10 @@ object CommandInputValidator {
     const val MAX_SPAWN_RATE: Int = 100
 
     /** 默认封禁理由 */
-    const val DEFAULT_BAN_REASON: String = "Banned by Aluer ServerGuard"
+    const val DEFAULT_BAN_REASON: String = "Banned by Aluer ServerUtility"
 
     /** 默认踢出理由 */
-    const val DEFAULT_KICK_REASON: String = "Kicked by Aluer ServerGuard"
+    const val DEFAULT_KICK_REASON: String = "Kicked by Aluer ServerUtility"
 
     /** EXECUTE 命令校验结果：Valid 携带归一化后的可执行命令，Invalid 携带拒绝原因 */
     sealed interface ExecuteValidation {

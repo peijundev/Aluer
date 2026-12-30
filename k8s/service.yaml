@@ -1,4 +1,4 @@
-# Aluer ServerGuard — Service
+# Aluer ServerUtility — Service
 # 对外暴露 Web 控制台（8080），同时承载 Agent WebSocket 端点 /agent。
 # 用法：kubectl apply -f k8s/service.yaml
 #

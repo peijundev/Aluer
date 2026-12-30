@@ -412,15 +412,17 @@ fun SettingsPage(appState: AppState) {
         }
 
         SectionCard(
-            title = "自托管服务端与配置向导",
-            subtitle = "首次启动向导完成标记、Paper 安装与 RCON 接管状态",
+            title = "部署",
+            subtitle = "服务端部署向导、平台安装与接管状态",
         ) {
             val status = setupState.data
-            KeyValueRow("向导状态", if (onboarding.completed) "已完成（${onboarding.mode}）" else "未完成")
+            KeyValueRow("部署状态", if (onboarding.completed) "已完成（${onboarding.mode}）" else "未完成")
             KeyValueRow("自托管功能", if (status?.enabled == true) "已启用" else "未启用（远程模式或未开启 SERVERGUARD_SELFHOST_ENABLED）")
             if (status != null) {
                 KeyValueRow("阶段", status.phase)
-                if (status.paperVersion.isNotBlank()) KeyValueRow("Paper 版本", status.paperVersion, mono = true)
+                if (status.platform.isNotBlank()) KeyValueRow("服务端品牌", status.platform, mono = true)
+                if (status.gameVersion.isNotBlank()) KeyValueRow("游戏版本", status.gameVersion, mono = true)
+                if (status.loaderVersion.isNotBlank()) KeyValueRow("构建 / 加载器", status.loaderVersion, mono = true)
                 if (status.serverDir.isNotBlank()) KeyValueRow("服务端目录", status.serverDir, mono = true)
                 KeyValueRow("服务端 / RCON / Agent", "运行=${status.serverRunning} · RCON=${status.rconConnected} · Agent=${status.agentConnected}")
                 if (status.lastError.isNotBlank()) KeyValueRow("最近错误", status.lastError)
@@ -429,11 +431,11 @@ fun SettingsPage(appState: AppState) {
             }
             Spacer(Modifier.height(AluerSpacing.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { appState.restartSetupWizard() }) { Text("重新运行配置向导") }
+                OutlinedButton(onClick = { appState.restartSetupWizard() }) { Text("打开部署") }
                 OutlinedButton(onClick = { appState.refreshSetupStatus() }) { Text("刷新状态") }
             }
             Text(
-                text = "重新运行向导不会删除已有服务端文件；在向导中可重新安装或选择连接其他引擎。",
+                text = "重新打开部署向导不会删除已有服务端文件；在向导中可选择服务端品牌、重新安装或连接其他引擎。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

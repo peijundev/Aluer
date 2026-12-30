@@ -1,4 +1,4 @@
-// agent-plugin：Bukkit/Paper 采集与执行 Agent（协议 v2），独立打包为 serverguard-agent.jar
+// agent-plugin：Bukkit/Paper 采集与执行 Agent（协议 v2），独立打包为 aluer-serverutility-agent-bukkit.jar
 //
 // 运行形态说明：
 // - 本模块作为一个 Bukkit/Paper 插件 JAR 被 Minecraft 服务端直接加载，不是 Spring Boot 应用，
@@ -38,6 +38,7 @@ kotlin {
 dependencies {
     // 协议 v2 与平台兼容层以 api 暴露：它们既是编译依赖，也需要被打入最终插件 JAR
     api(project(":protocol"))
+    api(project(":agent-common"))
     api(project(":core"))
 
     // protocol 内部以 implementation 引入 kotlinx-serialization-json，但其公开 API（JsonObject 等）
@@ -65,12 +66,12 @@ dependencies {
 val bundleRuntimeClasspath = configurations.runtimeClasspath
 
 tasks.jar {
-    archiveFileName.set("serverguard-agent.jar")
+    archiveFileName.set("aluer-serverutility-agent-bukkit.jar")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
     manifest {
         attributes(
-            "Implementation-Title" to "Aluer ServerGuard Agent",
+            "Implementation-Title" to "Aluer ServerUtility Agent",
             "Implementation-Version" to project.version
         )
     }

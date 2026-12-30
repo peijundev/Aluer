@@ -9,7 +9,10 @@ import com.aluer.protocol.server.ServerCommandResponse
 import com.aluer.protocol.server.ServerConfigDto
 import com.aluer.protocol.server.ServerConfigUpdateRequest
 import com.aluer.protocol.server.ServerConfigUpdateResponse
+import com.aluer.protocol.server.ServerConfigEntryDto
 import com.aluer.protocol.server.ServerCreateInstanceRequest
+import com.aluer.protocol.server.ServerAddonOperationResponse
+import com.aluer.protocol.server.ServerAddonsResponse
 import com.aluer.protocol.server.ServerDownloadRequest
 import com.aluer.protocol.server.ServerIconInfoDto
 import com.aluer.protocol.server.ServerInstanceDto
@@ -17,6 +20,7 @@ import com.aluer.protocol.server.ServerOperationResponse
 import com.aluer.protocol.server.ServerPlayerActionRequest
 import com.aluer.protocol.server.ServerPlayerActionResponse
 import com.aluer.protocol.server.ServerPlayersResponse
+import com.aluer.protocol.server.ServerPlatform
 import com.aluer.protocol.server.ServerUpdateInstanceRequest
 import com.aluer.protocol.setup.DownloadRequestDto
 import com.aluer.protocol.setup.SetupPhases
@@ -50,10 +54,12 @@ open class ServerInstanceManager(
     private val secretRegistrar: (String) -> Unit = {},
     private val auditHook: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     private val managedJavaManager: ManagedJavaRuntimeManager? = null,
+    private val platformCatalog: com.aluer.selfhost.platform.PlatformCatalogService? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     private val logger = LoggerFactory.getLogger(ServerInstanceManager::class.java)
     private val iconStore = ServerIconStore()
+    private val addonManager = ServerAddonManager()
     private val instances = ConcurrentHashMap<String, ManagedInstance>()
     private val restarting = ConcurrentHashMap<String, AtomicBoolean>()
     private val restartExecutor = Executors.newCachedThreadPool { runnable ->
@@ -107,6 +113,7 @@ open class ServerInstanceManager(
                     ?: store.serverRoot.resolve(id).toAbsolutePath().normalize().toString()
             },
             managedJavaManager = managedJavaManager,
+            platformCatalog = platformCatalog,
         )
 
         fun shutdown() {
@@ -142,11 +149,13 @@ open class ServerInstanceManager(
         val status = managed.setupService.status()
         val hasProcess = managed.processManager.isRunning()
         val rconConnected = managed.rconTakeover.isConnected() || status.rconConnected
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        val gameVersion = instance.state.gameVersion.ifBlank { instance.state.paperVersion }
         return ServerInstanceDto(
             id = instance.id,
             name = instance.name,
             phase = status.phase,
-            paperVersion = status.paperVersion.ifBlank { instance.state.paperVersion },
+            paperVersion = gameVersion,
             paperBuild = status.paperBuild ?: instance.state.paperBuild,
             serverDir = status.serverDir.ifBlank { instance.state.serverDir },
             serverRunning = hasProcess || status.serverRunning,
@@ -168,6 +177,16 @@ open class ServerInstanceManager(
             updatedAt = instance.updatedAt,
             default = store.defaultInstanceId() == instance.id,
             enabled = config.selfhost.isEnabled(),
+            platform = platform.id,
+            gameVersion = gameVersion,
+            loaderVersion = instance.state.loaderVersion,
+            supportsRcon = platform.supportsRcon,
+            supportsAgent = platform.supportsAgent,
+            requiresEula = platform.requiresEula,
+            configFormat = platform.configFormat,
+            addonKind = platform.addonKind,
+            addonDirectory = platform.addonDirectory,
+            proxy = platform.proxy,
         )
     }
 
@@ -193,16 +212,21 @@ open class ServerInstanceManager(
             val rp = request.rconPort ?: suggested.second
             store.validatePorts(sp, rp)
         }
-        val version = request.paperVersion.trim()
-        if (version.isNotEmpty()) validateSupportedVersion(version)
+        val platform = ServerPlatform.fromIdOrDefault(request.platform)
+        val version = request.gameVersion.trim().ifEmpty { request.paperVersion.trim() }
+        if (version.isNotEmpty()) validateSupportedVersion(platform, version)
+        val loaderVersion = request.loaderVersion.trim()
         val created = store.create(
-            name = request.name.ifBlank { request.id.ifBlank { "Paper 实例" } },
+            name = request.name.ifBlank { request.id.ifBlank { "${platform.displayName} 实例" } },
             id = requestedId,
             memoryMb = memory,
             serverPort = request.serverPort,
             rconPort = request.rconPort,
             autoStart = request.autoStart,
             paperVersion = version,
+            platform = platform.id,
+            gameVersion = version,
+            loaderVersion = loaderVersion,
         )
         return created
     }
@@ -275,9 +299,15 @@ open class ServerInstanceManager(
         if (managed.processManager.isRunning()) {
             throw SetupConflictException("服务端正在运行，请先停止服务端再下载新版本")
         }
-        val version = request.version.trim()
-        if (version.isEmpty()) throw SetupValidationException("缺少 Paper 版本 (version)")
-        validateSupportedVersion(version)
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        if (!request.platform.isNullOrBlank()) {
+            val requested = ServerPlatform.fromId(request.platform)
+                ?: throw SetupValidationException("不支持的平台: ${request.platform}")
+            if (requested != platform) throw SetupValidationException("不支持原地切换平台，请新建实例")
+        }
+        val version = (request.gameVersion ?: request.version).trim().ifEmpty { request.version.trim() }
+        if (version.isEmpty()) throw SetupValidationException("缺少服务端版本 (gameVersion/version)")
+        validateSupportedVersion(platform, version)
         val sp = request.serverPort ?: instance.state.serverPort
         val rp = request.rconPort ?: instance.state.rconPort
         store.validatePorts(sp, rp, excludeId = id)
@@ -292,11 +322,13 @@ open class ServerInstanceManager(
                 serverPort = sp,
                 rconPort = rp,
                 javaPath = request.javaPath,
+                platform = platform.id,
+                loaderVersion = request.loaderVersion.orEmpty(),
             ),
         )
         return ServerOperationResponse(
             status = "ok",
-            message = result.message ?: "已开始下载 Paper $version",
+            message = result.message ?: "已开始下载 ${platform.displayName} $version",
             instance = store.get(id)?.let { instanceDto(it) },
             jobId = result.job?.id,
         )
@@ -308,9 +340,15 @@ open class ServerInstanceManager(
     fun switchVersion(id: String, request: ServerDownloadRequest): ServerOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
         val managed = managed(id)
-        val version = request.version.trim()
-        if (version.isEmpty()) throw SetupValidationException("缺少 Paper 版本 (version)")
-        validateSupportedVersion(version)
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        if (!request.platform.isNullOrBlank()) {
+            val requested = ServerPlatform.fromId(request.platform)
+                ?: throw SetupValidationException("不支持的平台: ${request.platform}")
+            if (requested != platform) throw SetupValidationException("不支持原地切换平台，请新建实例")
+        }
+        val version = (request.gameVersion ?: request.version).trim().ifEmpty { request.version.trim() }
+        if (version.isEmpty()) throw SetupValidationException("缺少服务端版本 (gameVersion/version)")
+        validateSupportedVersion(platform, version)
         val currentStatus = managed.setupService.status()
         if (currentStatus.activeJob != null) throw SetupConflictException("已有任务正在进行")
         if (instance.state.jarName.isBlank() || instance.state.eulaAcceptedAt == null) {
@@ -334,13 +372,15 @@ open class ServerInstanceManager(
                 serverPort = sp,
                 rconPort = rp,
                 javaPath = request.javaPath,
+                platform = platform.id,
+                loaderVersion = request.loaderVersion.orEmpty(),
             ),
             preserveEula = oldState.eulaAcceptedAt != null,
             rollbackOnFailure = oldState,
         )
         return ServerOperationResponse(
             status = "ok",
-            message = result.message ?: "已开始切换到 Paper $version",
+            message = result.message ?: "已开始切换到 ${platform.displayName} $version",
             instance = store.get(id)?.let { instanceDto(it) },
             jobId = result.job?.id,
         )
@@ -547,14 +587,29 @@ open class ServerInstanceManager(
 
     // ─── 服务器配置（server.properties）与图标（server-icon.png） ───
 
-    /** 读取实例 server.properties（不包含 RCON/端口等受保护键）与服务器图标信息。 */
+    /** 读取实例平台配置（server.properties 或 velocity.toml，不包含 RCON/密钥受保护键）与服务器图标信息。 */
     fun getServerConfig(id: String): ServerConfigDto {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
         val serverDir = resolveServerDir(instance)
-        val rawProperties = serverPropertiesStore.read(serverDir)
-        val safeProperties = rawProperties.filterKeys { it !in ServerPropertiesSchema.PROTECTED_KEYS }
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
         val icon = iconStore.read(serverDir)?.toDto() ?: ServerIconInfoDto()
         val running = instances[id]?.processManager?.isRunning() == true
+        if (platform.configFormat == "toml") {
+            val raw = VelocityConfigStore.read(serverDir)
+            val safe = raw.filterKeys { it !in VELOCITY_PROTECTED_KEYS }
+            return ServerConfigDto(
+                instanceId = id,
+                serverDir = serverDir.toString(),
+                running = running,
+                serverPort = instance.state.serverPort,
+                rconPort = instance.state.rconPort,
+                properties = safe,
+                entries = velocityEntries(safe),
+                icon = icon,
+            )
+        }
+        val rawProperties = serverPropertiesStore.read(serverDir)
+        val safeProperties = rawProperties.filterKeys { it !in ServerPropertiesSchema.PROTECTED_KEYS }
         return ServerConfigDto(
             instanceId = id,
             serverDir = serverDir.toString(),
@@ -565,6 +620,49 @@ open class ServerInstanceManager(
             entries = ServerPropertiesSchema.entries(safeProperties),
             icon = icon,
         )
+    }
+
+    private fun velocityEntries(props: Map<String, String>): List<ServerConfigEntryDto> {
+        val defs = listOf(
+            Triple("motd", "string", "代理 MOTD（服务器简介）"),
+            Triple("online-mode", "boolean", "正版验证"),
+            Triple("show-max-players", "int", "服务器列表显示最大玩家数"),
+            Triple("player-info-forwarding-mode", "enum", "玩家信息转发模式"),
+        )
+        val result = ArrayList<ServerConfigEntryDto>()
+        for ((key, type, label) in defs) {
+            val value = props[key] ?: when (key) {
+                "motd" -> "A Velocity Server"
+                "online-mode" -> "true"
+                "show-max-players" -> "500"
+                "player-info-forwarding-mode" -> "none"
+                else -> ""
+            }
+            result.add(
+                ServerConfigEntryDto(
+                    key = key,
+                    value = value,
+                    type = type,
+                    label = label,
+                    description = "",
+                    group = "velocity",
+                    groupTitle = "Velocity 代理设置",
+                    options = if (key == "player-info-forwarding-mode") listOf("none", "legacy", "bungeecord", "modern") else emptyList(),
+                    minValue = if (key == "show-max-players") 1 else null,
+                    maxValue = if (key == "show-max-players") 100000 else null,
+                ),
+            )
+        }
+        for ((key, value) in props) {
+            if (defs.any { it.first == key }) continue
+            result.add(
+                ServerConfigEntryDto(
+                    key = key, value = value, type = "string", label = key,
+                    description = "velocity.toml 其他属性", group = "custom", groupTitle = "其他属性",
+                ),
+            )
+        }
+        return result
     }
 
     /**
@@ -579,17 +677,27 @@ open class ServerInstanceManager(
             throw SetupConflictException("实例有任务进行中，无法修改服务器配置")
         }
         val serverDir = resolveServerDir(instance)
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
         val normalized = LinkedHashMap<String, String>()
-        for ((key, value) in request.properties) {
-            normalized[key.trim()] = ServerPropertiesSchema.normalizeProperty(key, value)
+        if (platform.configFormat == "toml") {
+            for ((key, value) in request.properties) {
+                val k = key.trim()
+                if (k in VELOCITY_PROTECTED_KEYS) throw SetupValidationException("$k 由 Aluer 实例管理维护，不能通过通用配置修改")
+                val v = normalizeVelocityProperty(k, value)
+                normalized[k] = v
+            }
+        } else {
+            for ((key, value) in request.properties) {
+                normalized[key.trim()] = ServerPropertiesSchema.normalizeProperty(key, value)
+            }
         }
-        val existing = serverPropertiesStore.read(serverDir)
+        val existing = if (platform.configFormat == "toml") VelocityConfigStore.read(serverDir) else serverPropertiesStore.read(serverDir)
         val changed = LinkedHashMap<String, String>()
         for ((key, value) in normalized) {
             if (existing[key] != value) changed[key] = value
         }
         if (changed.isNotEmpty()) {
-            serverPropertiesStore.write(serverDir, changed)
+            if (platform.configFormat == "toml") VelocityConfigStore.write(serverDir, changed) else serverPropertiesStore.write(serverDir, changed)
             audit("console", "UPDATE_SERVER_CONFIG", "instance=$id keys=${changed.keys.joinToString(",")}")
         }
         val running = managed?.processManager?.isRunning() == true
@@ -646,6 +754,131 @@ open class ServerInstanceManager(
         val deleted = iconStore.delete(serverDir)
         if (deleted) audit("console", "DELETE_SERVER_ICON", "instance=$id")
         return finishIconUpdate(id, deleted, restart)
+    }
+
+    // ─── 插件/模组管理 ────────────────────────────────
+
+    // 受保护 Agent 文件名：Bukkit 插件名 + 各平台原生 Agent Mod 命名约定均在 ServerAddonManager 内按前缀保护。
+    private fun protectedAddonNames(): Set<String> = setOf(
+        config.minecraft.agentJarName.trim().ifEmpty { "aluer-serverutility-agent-bukkit.jar" },
+        AgentPluginProvisioner.DEFAULT_AGENT_JAR_NAME,
+        "aluer-serverutility-agent-bukkit.jar",
+        "serverguard-agent.jar",
+    )
+
+    fun listAddons(id: String): ServerAddonsResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        return addonManager.list(
+            resolveServerDir(instance), platform,
+            instances[id]?.processManager?.isRunning() == true,
+            protectedAddonNames(),
+        )
+    }
+
+    fun uploadAddon(
+        id: String,
+        fileName: String,
+        input: java.io.InputStream,
+        replace: Boolean = false,
+        restart: Boolean = false,
+    ): ServerAddonOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        if (instances[id]?.setupService?.status()?.activeJob != null) {
+            throw SetupConflictException("实例有任务进行中，无法修改插件/模组")
+        }
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        val serverDir = resolveServerDir(instance)
+        val running = instances[id]?.processManager?.isRunning() == true
+        val change = addonManager.upload(serverDir, platform, fileName, input, replace, protectedAddonNames())
+        audit("console", "ADDON_UPLOAD", "instance=$id file=$fileName")
+        return finishAddonChange(id, platform, serverDir, running, change, restart)
+    }
+
+    fun toggleAddon(id: String, fileName: String, restart: Boolean = false): ServerAddonOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        if (instances[id]?.setupService?.status()?.activeJob != null) {
+            throw SetupConflictException("实例有任务进行中，无法修改插件/模组")
+        }
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        val serverDir = resolveServerDir(instance)
+        val running = instances[id]?.processManager?.isRunning() == true
+        val change = addonManager.toggle(serverDir, platform, fileName, protectedAddonNames())
+        audit("console", "ADDON_TOGGLE", "instance=$id file=$fileName enabled=${change.enabled}")
+        return finishAddonChange(id, platform, serverDir, running, change, restart)
+    }
+
+    fun deleteAddon(id: String, fileName: String, restart: Boolean = false): ServerAddonOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        if (instances[id]?.setupService?.status()?.activeJob != null) {
+            throw SetupConflictException("实例有任务进行中，无法修改插件/模组")
+        }
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        val serverDir = resolveServerDir(instance)
+        val running = instances[id]?.processManager?.isRunning() == true
+        val change = addonManager.delete(serverDir, platform, fileName, protectedAddonNames())
+        audit("console", "ADDON_DELETE", "instance=$id file=$fileName")
+        return finishAddonChange(id, platform, serverDir, running, change, restart)
+    }
+
+    fun addonFile(id: String, fileName: String): Path {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        return addonManager.readFile(resolveServerDir(instance), platform, fileName)
+    }
+
+    private fun finishAddonChange(
+        id: String,
+        platform: ServerPlatform,
+        serverDir: Path,
+        running: Boolean,
+        change: ServerAddonManager.AddonChange,
+        restart: Boolean,
+    ): ServerAddonOperationResponse {
+        val changed = change.changedFiles.isNotEmpty()
+        val shouldRestart = restart && changed && running
+        if (shouldRestart) {
+            runCatching { restartServer(id) }
+                .onFailure { logger.warn("修改插件/模组后自动重启实例 {} 失败: {}", id, it.message) }
+        }
+        return ServerAddonOperationResponse(
+            status = if (!changed) "unchanged" else "saved",
+            message = change.message,
+            restartRequired = running && changed,
+            restarting = shouldRestart,
+            changedFiles = change.changedFiles,
+            addons = addonManager.list(serverDir, platform, running, protectedAddonNames()),
+        )
+    }
+
+    private fun normalizeVelocityProperty(key: String, raw: String): String = when (key) {
+        "online-mode" -> when (raw.trim().lowercase()) {
+            "true" -> "true"
+            "false" -> "false"
+            else -> throw SetupValidationException("online-mode 必须为 true/false")
+        }
+        "show-max-players" -> {
+            val n = raw.trim().toIntOrNull() ?: throw SetupValidationException("show-max-players 必须为整数")
+            if (n !in 1..100000) throw SetupValidationException("show-max-players 超出范围（1..100000）")
+            n.toString()
+        }
+        "player-info-forwarding-mode" -> {
+            val v = raw.trim().lowercase()
+            if (v !in setOf("none", "legacy", "bungeecord", "modern")) {
+                throw SetupValidationException("player-info-forwarding-mode 仅支持 none/legacy/bungeecord/modern")
+            }
+            v
+        }
+        "motd" -> {
+            val v = raw.replace("\r\n", "\n").replace("\r", "\n")
+            if (v.length > 1024) throw SetupValidationException("motd 过长（最多 1024 字符）")
+            v
+        }
+        else -> {
+            if (!Regex("^[A-Za-z0-9_.-]{1,128}$").matches(key)) throw SetupValidationException("非法配置键: $key")
+            if (raw.length > 2048) throw SetupValidationException("$key 值过长")
+            raw
+        }
     }
 
     /** 读取 server-icon.png 原始字节（供 GET 图标接口）。 */
@@ -717,9 +950,10 @@ open class ServerInstanceManager(
         runCatching { auditHook("SERVER_MANAGEMENT", player, action, details) }
     }
 
-    private fun validateSupportedVersion(version: String) {
-        if (!PaperApiClient.isModernPaperVersion(version)) {
-            throw SetupValidationException("仅支持 Paper 1.17 及以上版本: $version")
+    private fun validateSupportedVersion(platform: ServerPlatform, version: String) {
+        if (!com.aluer.selfhost.platform.PlatformVersionRules.isValidGameVersion(platform, version)) {
+            if (platform.proxy) throw SetupValidationException("无效的 ${platform.displayName} 版本: $version")
+            throw SetupValidationException("仅支持 Minecraft 1.17 及以上版本: $version")
         }
     }
 
@@ -763,6 +997,8 @@ open class ServerInstanceManager(
     }
 
     companion object {
+        private val VELOCITY_PROTECTED_KEYS = setOf("bind", "forwarding-secret-file")
+
         private val PLAYER_LIST_PATTERNS = listOf(
             Regex("(?i)There are (\\d+) of a max(?: of)? (\\d+) players online:?\\s*(.*)"),
             Regex("(?i)There are (\\d+)/(\\d+) players online:?\\s*(.*)"),

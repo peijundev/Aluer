@@ -1,5 +1,5 @@
 [Unit]
-Description=Aluer ServerGuard Protection System
+Description=Aluer ServerUtility Protection System
 After=network.target minecraft.service
 Requires=minecraft.service
 
@@ -7,7 +7,7 @@ Requires=minecraft.service
 Type=simple
 User=root
 WorkingDirectory=/opt/serverguard
-ExecStart=/usr/bin/java -jar serverguard.jar --spring.profiles.active=server
+ExecStart=/usr/bin/java -jar aluer-serverutility.jar --spring.profiles.active=server
 Restart=always
 RestartSec=5
 

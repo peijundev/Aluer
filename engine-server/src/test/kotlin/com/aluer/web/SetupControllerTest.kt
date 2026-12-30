@@ -102,6 +102,9 @@ class SetupControllerTest {
             timeoutSeconds: Long,
             jobId: String?,
             jvmFlags: List<String>,
+            platform: String,
+            loaderVersion: String,
+            gameVersion: String,
         ): ServerStartResult {
             running = true
             return ServerStartResult(true, false, 1L, "ok")
@@ -164,6 +167,9 @@ class SetupControllerTest {
         val agentToken = "agent-secret-value-456"
         val state = SelfHostedState(
             phase = SetupPhases.EULA_PENDING,
+            platform = "FABRIC",
+            gameVersion = "1.21.1",
+            loaderVersion = "0.16.10",
             paperVersion = "1.21.1",
             paperBuild = 133,
             paperChannel = "STABLE",
@@ -189,6 +195,9 @@ class SetupControllerTest {
                 .andExpect(status().isOk)
                 .andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.phase").value("EULA_PENDING"))
+                .andExpect(jsonPath("$.platform").value("FABRIC"))
+                .andExpect(jsonPath("$.gameVersion").value("1.21.1"))
+                .andExpect(jsonPath("$.loaderVersion").value("0.16.10"))
                 .andExpect(jsonPath("$.paperVersion").value("1.21.1"))
                 .andExpect(jsonPath("$.paperBuild").value(133))
                 .andExpect(jsonPath("$.serverRunning").value(false))
@@ -297,6 +306,25 @@ class SetupControllerTest {
             mvc.perform(get("/api/minecraft/server/status"))
                 .andExpect(status().isOk)
                 .andExpect(jsonPath("$.enabled").value(true))
+        } finally {
+            service.shutdown()
+        }
+    }
+
+    @Test
+    fun `download request accepts platform and loader fields`(@TempDir tempDir: Path) {
+        val (controller, service) = buildController(tempDir, enabled = true)
+        try {
+            mockMvc(controller).perform(
+                post("/api/setup/selfhost/download")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """{"platform":"UNKNOWN","gameVersion":"1.21.1","serverDir":"${tempDir.resolve("server")}"}""",
+                    ),
+            )
+                .andExpect(status().isBadRequest)
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.message").isString)
         } finally {
             service.shutdown()
         }

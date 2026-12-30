@@ -1,4 +1,4 @@
-# Aluer ServerGuard — 非敏感配置（ConfigMap）
+# Aluer ServerUtility — 非敏感配置（ConfigMap）
 # 通过环境变量注入，覆盖 engine-server/src/main/resources/application.yml 中的默认值。
 # 用法：kubectl apply -f k8s/configmap.yaml
 apiVersion: v1
@@ -19,9 +19,9 @@ data:
   # 系统服务名（用于进程保活/自动重启逻辑，容器内通常留空）
   SERVERGUARD_MINECRAFT_SERVICE_NAME: ""
 
-  # Agent 插件 JAR 路径（容器内镜像已内置 /opt/serverguard/serverguard-agent.jar；
+  # Agent 插件 JAR 路径（容器内镜像已内置 /opt/serverguard/agents/bukkit/aluer-serverutility-agent-bukkit.jar；
   # 如需自动注入到 Minecraft 服务端，可挂载服务端 plugins 目录并设置 working-dir）
-  SERVERGUARD_AGENT_JAR_PATH: "/opt/serverguard/serverguard-agent.jar"
+  SERVERGUARD_AGENT_JAR_PATH: "/opt/serverguard/agents/bukkit/aluer-serverutility-agent-bukkit.jar"
 
   # AI 能力（ACP Hooks）：需在容器内安装 ACP Agent CLI（如 claude-code-acp / codex-acp）
   # 并通过 Web 控制台的 Hooks 与环境页面配置；密钥通过 Secret 注入 ACP 子进程环境变量。

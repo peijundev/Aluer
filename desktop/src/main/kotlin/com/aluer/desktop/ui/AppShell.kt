@@ -115,7 +115,7 @@ fun settingsNavEntries(): List<SettingsNavEntry> = listOf(
     SettingsNavEntry(
         page = AppPage.SERVER,
         label = "服务器",
-        summary = "Paper 实例、控制台与玩家管理",
+        summary = "多平台实例、控制台与玩家管理",
         keywords = listOf("server", "paper", "minecraft", "控制台", "广播", "实例", "motd", "图标", "玩家"),
     ),
     SettingsNavEntry(
@@ -377,7 +377,7 @@ private fun SettingsSidePane(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Aluer ServerGuard",
+                        text = "Aluer ServerUtility",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -493,7 +493,7 @@ private fun SettingsSidePane(
                 }
                 item(key = "about") {
                     Text(
-                        text = "Aluer ServerGuard · 版本 5.2.0",
+                        text = "Aluer ServerUtility · 版本 5.2.0",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 28.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),

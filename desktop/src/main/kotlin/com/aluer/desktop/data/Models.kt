@@ -126,7 +126,7 @@ data class AuditFeed(
 
 /** 总览接口完整视图。 */
 data class OverviewData(
-    val title: String = "Aluer Nebula Console",
+    val title: String = "Aluer ServerUtility",
     val subtitle: String = "",
     val timestamp: Long = 0L,
     val refreshIntervalSeconds: Int = 5,
@@ -402,7 +402,7 @@ object ModelsJson {
         val kernelObj = obj.obj("kernel")
         val backupsObj = obj.obj("backups")
         return OverviewData(
-            title = obj.strOr("title", "Aluer Nebula Console"),
+            title = obj.strOr("title", "Aluer ServerUtility"),
             subtitle = obj.text("subtitle") ?: "",
             timestamp = obj.longOr("timestamp"),
             refreshIntervalSeconds = obj.intOr("refreshIntervalSeconds", 5),

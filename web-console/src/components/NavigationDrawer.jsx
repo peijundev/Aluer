@@ -28,7 +28,7 @@ export function NavigationDrawer({ currentPage, onNavigate }) {
           <Icon name="shield" size={24} />
         </span>
         <div className="nav-brand__text">
-          <strong className="nav-brand__title">Aluer ServerGuard</strong>
+          <strong className="nav-brand__title">Aluer ServerUtility</strong>
           <span className="nav-brand__subtitle">Console · Material 3</span>
         </div>
       </div>
@@ -59,7 +59,7 @@ export function NavigationDrawer({ currentPage, onNavigate }) {
 
       <div className="nav-footer">
         <span className="nav-footer__dot" aria-hidden="true" />
-        <span className="nav-footer__text">Aluer ServerGuard Console</span>
+        <span className="nav-footer__text">Aluer ServerUtility Console</span>
       </div>
     </aside>
   );

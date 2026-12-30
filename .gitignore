@@ -59,3 +59,13 @@ local.properties
 # Aluer 运行期数据（<Aluer目录>/data 与 server/，IDE/开发模式位于仓库根）
 /data/
 /server/
+
+# Model memory / project conventions (local-only, never commit)
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+
+# JVM crash dumps
+*.hprof
+hs_err_pid*.log
+replay_pid*.log

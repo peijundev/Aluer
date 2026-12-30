@@ -3,6 +3,8 @@ package com.aluer.web
 import com.aluer.config.ServerGuardConfig
 import com.aluer.paths.AluerPaths
 import com.aluer.protocol.log.LogProtocolJson
+import com.aluer.protocol.server.ServerAddonOperationResponse
+import com.aluer.protocol.server.ServerAddonsResponse
 import com.aluer.protocol.server.ServerBroadcastRequest
 import com.aluer.protocol.server.ServerCommandRequest
 import com.aluer.protocol.server.ServerCommandResponse
@@ -26,8 +28,12 @@ import com.aluer.selfhost.SetupConflictException
 import com.aluer.selfhost.SetupDisabledException
 import com.aluer.selfhost.SetupException
 import com.aluer.selfhost.SetupValidationException
+import com.aluer.protocol.server.ServerPlatformsResponse
+import com.aluer.protocol.server.ServerPlatformLoadersResponse
+import com.aluer.protocol.server.ServerPlatformVersionsResponse
 import com.aluer.selfhost.ServerInstanceManager
 import com.aluer.selfhost.ServerInstanceStore
+import com.aluer.selfhost.platform.PlatformCatalogService
 import com.aluer.server.logs.LogHub
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -44,6 +50,7 @@ import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -64,9 +71,38 @@ class ServerController(
     private val store: ServerInstanceStore,
     private val logHub: LogHub,
     private val javaRuntimeManager: ManagedJavaRuntimeManager,
+    private val platformCatalog: PlatformCatalogService,
 ) {
     private val streamExecutor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "aluer-server-console-stream").apply { isDaemon = true }
+    }
+
+    // ─── 平台目录 ─────────────────────────────────────
+
+    @GetMapping("/platforms")
+    fun platforms(): ServerPlatformsResponse = ServerPlatformsResponse(
+        items = com.aluer.protocol.server.ServerPlatform.entries.map { it.toDto() },
+    )
+
+    @GetMapping("/platforms/{platform}/versions")
+    fun platformVersions(
+        @PathVariable platform: String,
+        @RequestParam(defaultValue = "false") includePrereleases: Boolean,
+    ): ServerPlatformVersionsResponse {
+        val resolved = com.aluer.protocol.server.ServerPlatform.fromId(platform)
+            ?: throw SetupValidationException("不支持的平台: $platform")
+        return platformCatalog.listVersions(resolved, includePrereleases)
+    }
+
+    @GetMapping("/platforms/{platform}/versions/{gameVersion}/loaders")
+    fun platformLoaders(
+        @PathVariable platform: String,
+        @PathVariable gameVersion: String,
+        @RequestParam(defaultValue = "false") includePrereleases: Boolean,
+    ): ServerPlatformLoadersResponse {
+        val resolved = com.aluer.protocol.server.ServerPlatform.fromId(platform)
+            ?: throw SetupValidationException("不支持的平台: $platform")
+        return platformCatalog.listLoaders(resolved, gameVersion, includePrereleases)
     }
 
     // ─── 实例列表与 CRUD ─────────────────────────────
@@ -340,6 +376,56 @@ class ServerController(
     ): ServerConfigUpdateResponse {
         requireEnabled()
         return manager.deleteServerIcon(id, restart)
+    }
+
+    // ─── 插件 / 模组管理 ────────────────────────────
+
+    @GetMapping("/instances/{id}/addons")
+    fun listAddons(@PathVariable id: String): ServerAddonsResponse = manager.listAddons(id)
+
+    @PostMapping("/instances/{id}/addons")
+    fun uploadAddon(
+        @PathVariable id: String,
+        @RequestParam filename: String,
+        @RequestParam(defaultValue = "false") replace: Boolean,
+        @RequestParam(defaultValue = "false") restart: Boolean,
+        request: HttpServletRequest,
+    ): ServerAddonOperationResponse {
+        requireEnabled()
+        return request.inputStream.use { input ->
+            manager.uploadAddon(id, filename, input, replace, restart)
+        }
+    }
+
+    @PostMapping("/instances/{id}/addons/{fileName}/toggle")
+    fun toggleAddon(
+        @PathVariable id: String,
+        @PathVariable fileName: String,
+        @RequestParam(defaultValue = "false") restart: Boolean,
+    ): ServerAddonOperationResponse {
+        requireEnabled()
+        return manager.toggleAddon(id, fileName, restart)
+    }
+
+    @DeleteMapping("/instances/{id}/addons/{fileName}")
+    fun deleteAddon(
+        @PathVariable id: String,
+        @PathVariable fileName: String,
+        @RequestParam(defaultValue = "false") restart: Boolean,
+    ): ServerAddonOperationResponse {
+        requireEnabled()
+        return manager.deleteAddon(id, fileName, restart)
+    }
+
+    @GetMapping("/instances/{id}/addons/{fileName}/download")
+    fun downloadAddon(
+        @PathVariable id: String,
+        @PathVariable fileName: String,
+    ): ResponseEntity<ByteArray> {
+        val path = manager.addonFile(id, fileName)
+        return ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType("application/java-archive"))
+            .body(java.nio.file.Files.readAllBytes(path))
     }
 
     // ─── 托管 Java ────────────────────────────────────
