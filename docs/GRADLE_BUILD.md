@@ -58,8 +58,7 @@
 
 # 生成发布产物到产物目录 dist/（IDE 配置「Aluer - 生成产物（dist）」等价于此任务）
 ./gradlew dist --console=plain
-# 产物：dist/serverguard.jar（引擎可执行 JAR）
-#       dist/serverguard-agent.jar（Agent 插件 JAR）
+# 产物：dist/aluer-serverutility.jar（唯一产物，内嵌全部平台 Agent；启动/部署释放到 tools/）
 
 # Web 控制台（需 Node 20+ / npm）
 cd web-console && npm ci && npm run build
@@ -68,12 +67,12 @@ cd web-console && npm ci && npm run build
 
 # Aluer 本体（GUI + CLI 合一，单一 JAR）
 ./aluer                                                      # 构建 dist/ 并在当前终端启动（自动选择 Profile）
-java -jar dist/serverguard.jar                               # 直接启动 Aluer 本体（自动选择 Profile）
-java -jar dist/serverguard.jar --spring.profiles.active=desktop # GUI + Spring Shell 终端
-java -jar dist/serverguard.jar --spring.profiles.active=cli     # 仅 Spring Shell 终端
-java -jar dist/serverguard.jar --spring.profiles.active=server  # 无头服务端（容器/systemd）
-java -jar dist/serverguard.jar --spring.profiles.active=dev,desktop # IDE 调试等价参数
-java -jar dist/serverguard.jar --headless                    # 兼容旧开关：非 TTY 映射为 server
+java -jar dist/aluer-serverutility.jar                               # 直接启动 Aluer 本体（自动选择 Profile）
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=desktop # GUI + Spring Shell 终端
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli     # 仅 Spring Shell 终端
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=server  # 无头服务端（容器/systemd）
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=dev,desktop # IDE 调试等价参数
+java -jar dist/aluer-serverutility.jar --headless                    # 兼容旧开关：非 TTY 映射为 server
 ./gradlew :engine-server:bootRun --args="--spring.profiles.active=dev,desktop"  # Gradle 本地调试
 ./gradlew :desktop:test --console=plain                      # 仅 GUI 代码库单元测试
 ```
@@ -87,7 +86,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
 ## 4. 各阶段实现与验证状态
 
 ### P1–P5：本机启动体验、自托管向导与统一日志（2026-12-27 增量）
-- **GUI 与 CLI 合并（单一 Aluer 本体 JAR）+ Spring 原生重构**：`engine-server` 以运行时依赖方式打包 `desktop` GUI 库；`serverguard.jar` 入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`，通过 `AluerStartupProfiles` 将显式 profile 或旧开关/显示环境/TTY 映射为 `desktop`/`cli`/`server`（可与 `dev` 组合）。`desktop` Profile 下 `DesktopGuiLauncher` 作为高优先级 `ApplicationRunner` 在独立线程启动 Compose GUI 并连接同进程引擎（实际端口与 API 令牌）；`ServerGuardService` 与 `SelfHostedBootstrap` 改为负 `@Order` 的 `ApplicationRunner`，在交互式 Spring Shell（`DefaultShellApplicationRunner`，`@Order(0)`）之前执行启动监控与自托管恢复；关闭 GUI 后关闭 Spring 上下文并退出。`dist` 任务仅输出两个产物：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）；`desktop` 模块不再配置 nativeDistributions/独立安装包，`release.yml` 移除桌面打包矩阵。`aluer`/`aluer.cmd` 构建 `dist` 后用当前 Java 启动 `dist/serverguard.jar`；容器/systemd 使用 `--spring.profiles.active=server`。
+- **GUI 与 CLI 合并（单一 Aluer 本体 JAR）+ Spring 原生重构**：`engine-server` 以运行时依赖方式打包 `desktop` GUI 库；`serverguard.jar` 入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`，通过 `AluerStartupProfiles` 将显式 profile 或旧开关/显示环境/TTY 映射为 `desktop`/`cli`/`server`（可与 `dev` 组合）。`desktop` Profile 下 `DesktopGuiLauncher` 作为高优先级 `ApplicationRunner` 在独立线程启动 Compose GUI 并连接同进程引擎（实际端口与 API 令牌）；`ServerGuardService` 与 `SelfHostedBootstrap` 改为负 `@Order` 的 `ApplicationRunner`，在交互式 Spring Shell（`DefaultShellApplicationRunner`，`@Order(0)`）之前执行启动监控与自托管恢复；关闭 GUI 后关闭 Spring 上下文并退出。`dist` 任务仅输出唯一产物 `dist/aluer-serverutility.jar`（GUI + CLI + 内嵌全部平台 Agent，启动/部署时释放到 `<AluerDir>/tools/`）；`desktop` 模块不再配置 nativeDistributions/独立安装包，`release.yml` 移除桌面打包矩阵。`aluer`/`aluer.cmd` 构建 `dist` 后用当前 Java 启动 `dist/aluer-serverutility.jar`；容器/systemd 使用 `--spring.profiles.active=server`。
 - **首次部署向导**：`desktop/.../config/OnboardingStore.kt`（`~/.aluer/onboarding.json`）、`ui/setup/SetupWizard.kt`、`ui/setup/InstallerConsole.kt` 与 `AppState` 的 setup 状态/动作实现入口选择（自托管 / 连接已有引擎）、Paper 版本选择、下载黑色安装终端、EULA 展示/同意/退出、初始化步骤清单与完成摘要；状态由引擎 `/api/setup/status` 轮询驱动。设置页新增自托管状态卡片与“打开部署”。
 - **自托管后端与指标**：新增 `:operations:selfhost`（无 Spring 依赖）+ `engine-server` 的 `SelfHostConfig`/`SelfHostedBootstrap`/`SetupController`。实现 PaperMC Fill v3 版本/构建目录（Java 最低版本兼容筛选、推荐 1.21.1）、流式下载与 SHA-256/size 校验、EULA 抓取缓存与 `eula.txt` 显式同意写入、`server.properties` 合并写入、Agent 插件复制与 `plugins/AluerServerGuard/config.yml` 生成、受管 Paper 进程启动/停止/日志采集、RCON 重试接管与周期探活、状态文件（`~/.aluer/selfhost.json`，0600）与启动恢复/autoStart；`RconClient` 重写为线程安全的 Socket 实现（配置变更自动重连），`ResourceMonitor`/`ConnectionMonitor` 优先使用内置 RCON；自托管启用时跳过 `ProcessMonitor` 的 `systemctl` 保活，修正 `ResourceMonitor` 内存占比为 Minecraft 进程 RSS 相对宿主机总内存（0–100%）并限制 CPU 显示上限 100%。
 - **统一日志**：`protocol/log/LogEvent.kt`、`engine-server/.../logs/`（`EngineLogHub` 环 10k + 订阅者有界队列 + 脱敏 + `LogStreamAppender` 挂载 Logback + `LogLevelService` 持久化 Verbose 开关）、`LogController`（`/api/logs/history`、`/api/logs/stream` SSE、`/api/logs/settings`）；ACP stderr 经 `StdioJsonRpcTransport` 回调进入日志总线。桌面新增“日志”导航页（`LogsPage`、`LogRow`、`LogHighlighter`、`LogStreamClient`）：级别/来源筛选、搜索高亮、ANSI 去除与关键词/异常栈配色、暂停/恢复、复制、Verbose（DEBUG/TRACE）切换、SSE 断线续传与 overflow 回补。Logback 控制台改为 ANSI 彩色并统一日志目录为 `${SERVERGUARD_LOG_DIR:-~/.aluer/logs}`。
@@ -179,4 +178,4 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
 - `agent-forge`：Forge 1.21.1 原生 Agent Mod（ForgeGradle 6.0.54），构建任务 `:agent-forge:jar`，产物 `build/libs/aluer-serverutility-agent-forge-1.21.1.jar`。
 - `agent-neoforge`：NeoForge 1.21.1 原生 Agent Mod（ModDevGradle 2.0.152），构建任务 `:agent-neoforge:jar`，产物 `build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar`。
 - 首次配置 Mod 工具链需要访问 Fabric Maven、Minecraft Forge Maven、NeoForge Maven 与 Mojang 资源；网络受限时可配置系统代理（Gradle `-Dhttps.proxyHost/-Dhttps.proxyPort`）。
-- `./gradlew dist` 会将三端产物复制到 `dist/agents/<fabric|forge|neoforge>/1.21.1/`，引擎按平台与版本自动查找并注入。
+- `./gradlew dist` 只生成自包含的 `dist/aluer-serverutility.jar`：构建时通过 `engine-server:prepareEmbeddedAgents` 将三端 Agent 与 Bukkit Agent 内嵌到 `BOOT-INF/classes/aluer/tools/`，程序启动/部署时由 `EmbeddedAgentExtractor` 释放到 `<AluerDir>/tools/`，引擎按平台与版本自动查找并注入。

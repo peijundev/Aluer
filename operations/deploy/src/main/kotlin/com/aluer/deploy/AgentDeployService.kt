@@ -167,6 +167,7 @@ class AgentDeployService(
      * 返回第一个存在的普通文件；全部不存在返回 null。</p>
      */
     fun resolveAgentJar(): Path? {
+        val toolsDir = EmbeddedAgentExtractor.ensureExtracted().toolsDir
         val configured = config.minecraft.agentJarPath.trim()
         val candidates = mutableListOf<Path>()
         if (configured.isNotEmpty()) {
@@ -183,8 +184,10 @@ class AgentDeployService(
         if (envPath.isNotEmpty()) {
             candidates.add(Path.of(envPath))
         }
+        candidates.add(toolsDir.resolve(DEFAULT_AGENT_JAR_NAME))
         engineJarDirectory()?.let { dir ->
             candidates.add(dir.resolve(DEFAULT_AGENT_JAR_NAME))
+            candidates.add(dir.resolve("tools").resolve(DEFAULT_AGENT_JAR_NAME))
             candidates.add(dir.resolve("agents").resolve("bukkit").resolve(DEFAULT_AGENT_JAR_NAME))
             // 旧产物名兼容（deprecated）
             candidates.add(dir.resolve(LEGACY_AGENT_JAR_NAME))
@@ -214,7 +217,13 @@ class AgentDeployService(
         val customDir = System.getenv("ALUER_AGENT_DIR")?.trim().orEmpty()
             .ifEmpty { System.getProperty("aluer.agent.dir")?.trim().orEmpty() }
         if (customDir.isNotEmpty()) roots.add(Path.of(customDir))
-        engineJarDirectory()?.resolve("agents")?.let { roots.add(it) }
+        val toolsDir = EmbeddedAgentExtractor.ensureExtracted().toolsDir
+        roots.add(toolsDir)
+        engineJarDirectory()?.let { dir ->
+            roots.add(dir.resolve("tools"))
+            roots.add(dir.resolve("agents"))
+        }
+        roots.add(Path.of("tools"))
         roots.add(Path.of("dist", "agents"))
         roots.add(Path.of("agents"))
         roots.add(Path.of("dist"))
@@ -244,11 +253,16 @@ class AgentDeployService(
                     },
                 )
             }
-            // 兼容直接位于 agent 模块 build/libs 下的产物
+            // 兼容直接位于 tools/ 或 agent 模块 build/libs 下的平铺产物
             candidates.addAll(
                 listJars(root).filter { path ->
                     val name = path.fileName.toString().lowercase()
-                    name.contains(platform) && name.contains(version) && !name.endsWith("-sources.jar")
+                    val platformMatches = if (platform == "forge") {
+                        name.contains("agent-forge-") || (name.contains("-forge-") && !name.contains("neoforge"))
+                    } else {
+                        name.contains("agent-$platform-") || name.contains("-$platform-")
+                    }
+                    platformMatches && name.contains(version) && !name.endsWith("-sources.jar")
                 },
             )
             // 兼容 agents/<platform>/<mc>/ 之外的一层嵌套目录

@@ -69,3 +69,6 @@ AGENTS.md
 *.hprof
 hs_err_pid*.log
 replay_pid*.log
+
+# 主程序在 Aluer 目录释放的内嵌 Agent 工具
+/tools/

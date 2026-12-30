@@ -10,9 +10,9 @@
 | Leaf | 服务端（Paper 分支，性能优化） | MC 1.17+（由 Winds-Studio Releases 实际提供版本决定） | GitHub Releases `Winds-Studio/Leaf`（`ver-<mc>` / `leaf-<mc>-<build>.jar`） | 支持 | `server.properties` | `plugins/` | Bukkit Agent（已支持） |
 | Folia | 服务端（区域线程分支） | MC 1.17+ | PaperMC Fill v3 `folia` 构建 | 支持 | `server.properties` | `plugins/` | Bukkit Agent（已含 Folia AsyncScheduler/GlobalRegionScheduler 反射降级） |
 | Velocity | 跨服代理入口 | Velocity 3.x/4.x 版本线 | PaperMC Fill v3 `velocity` 构建 | 不支持 | `velocity.toml` | `plugins/` | **不提供 Agent**（按产品范围：仅跨服入口端，通过控制台/插件/进程托管） |
-| Fabric | 模组服 | MC 1.17+（Fabric 上游可用） | Fabric Meta loader + server launcher JAR | 支持 | `server.properties` | `mods/` | 原生 Fabric Agent Mod（`agent-fabric`，当前产物 MC 1.21.1：`dist/agents/fabric/1.21.1/`） |
-| Forge | 模组服 | MC 1.17+（Forge 上游可用） | Forge installer JAR `--installServer` + argfile 启动 | 支持 | `server.properties` | `mods/` | 原生 Forge Agent Mod（`agent-forge`，当前产物 MC 1.21.1：`dist/agents/forge/1.21.1/`） |
-| NeoForge | 模组服 | MC 1.17+（NeoForge 上游可用） | NeoForge installer JAR `--installServer` + argfile 启动 | 支持 | `server.properties` | `mods/` | 原生 NeoForge Agent Mod（`agent-neoforge`，当前产物 MC 1.21.1：`dist/agents/neoforge/1.21.1/`） |
+| Fabric | 模组服 | MC 1.17+（Fabric 上游可用） | Fabric Meta loader + server launcher JAR | 支持 | `server.properties` | `mods/` | 原生 Fabric Agent Mod（`agent-fabric`，当前产物 MC 1.21.1：内嵌于 `aluer-serverutility.jar`，启动释放到 `<AluerDir>/tools/`） |
+| Forge | 模组服 | MC 1.17+（Forge 上游可用） | Forge installer JAR `--installServer` + argfile 启动 | 支持 | `server.properties` | `mods/` | 原生 Forge Agent Mod（`agent-forge`，当前产物 MC 1.21.1：内嵌于 `aluer-serverutility.jar`，启动释放到 `<AluerDir>/tools/`） |
+| NeoForge | 模组服 | MC 1.17+（NeoForge 上游可用） | NeoForge installer JAR `--installServer` + argfile 启动 | 支持 | `server.properties` | `mods/` | 原生 NeoForge Agent Mod（`agent-neoforge`，当前产物 MC 1.21.1：内嵌于 `aluer-serverutility.jar`，启动释放到 `<AluerDir>/tools/`） |
 
 - Java 最低版本由 `PlatformVersionRules` 与上游元数据决定（1.17–1.20.4 → 17，1.20.5–1.21.x → 21，26.x → 25；Velocity 4.x → 25）；缺失时继续由 `ManagedJavaRuntimeManager` 下载托管 Temurin 到 `<AluerDir>/data/java`。
 - 仅同平台可选择新版本/构建切换（保留世界、配置、EULA、插件/模组）；跨平台不原地转换，请新建实例。
@@ -45,11 +45,11 @@
 
 ## 4. 多端 Agent 支持状态（如实说明）
 
-- **Bukkit / Paper / Purpur / Folia**：现有 `agent-plugin` 已适配并产出 `aluer-serverutility-agent-bukkit.jar`（旧名 `dist/serverguard-agent.jar` 保留兼容副本）。Folia 模式下 `startMetricsTask` 与 `callOnMain` 对 `BukkitScheduler` 不可用进行捕获并反射使用 `AsyncScheduler`/`GlobalRegionScheduler`，失败时降级执行并记录日志；`plugin.yml` 已声明 `folia-supported: true`。
+- **Bukkit / Paper / Purpur / Folia**：现有 `agent-plugin` 已适配并产出 `aluer-serverutility-agent-bukkit.jar`（内嵌于主程序 JAR，启动/部署时释放到 `<AluerDir>/tools/`）。Folia 模式下 `startMetricsTask` 与 `callOnMain` 对 `BukkitScheduler` 不可用进行捕获并反射使用 `AsyncScheduler`/`GlobalRegionScheduler`，失败时降级执行并记录日志；`plugin.yml` 已声明 `folia-supported: true`。
 - **Velocity**：按确认不做 Agent（跨服入口端），管理通过控制台 stdin、`plugins/` 与 `velocity.toml`。
 - **Fabric / Forge / NeoForge**：已提供原生 Agent Mod 模块 `agent-fabric`、`agent-forge`、`agent-neoforge`（当前构建目标 Minecraft 1.21.1，均复用 `agent-common` 协议客户端/配置/命令分发/事件载荷与告警规则）：
   - `agent-fabric` 使用 Fabric Loader + Fabric API（内嵌 `fabric-api-0.116.0+1.21.1`）+ Mixin，覆盖玩家加入/退出/移动/传送/受伤、战斗、聊天、命令、方块破坏/放置、物品栏、实体生成/拾取/钓鱼、区块，以及游戏内 `/aluer*` 命令。
   - `agent-forge` / `agent-neoforge` 使用 Forge/NeoForge 事件总线，覆盖玩家/战斗/聊天/命令/方块/实体/钓鱼/区块事件与游戏内 `/aluer*` 命令；当前版本未接入物品栏点击/拖拽与告示牌长度拦截事件，后续按事件总线补齐（`TODO(aluer-agent-parity)`）。
-  - 引擎注入链路：`AgentDeployService.resolvePlatformAgentJar` 按平台与游戏版本在 `ALUER_AGENT_DIR`/`aluer.agent.dir`、引擎同级 `agents/<platform>/<mc>/`、`dist/agents/` 与各模块 `build/libs` 查找匹配产物；`AgentPluginProvisioner.provisionPlatform` 原子部署到 `mods/` 并写入 `config/aluer-serverutility-agent.json`（0600）；受保护规则按 `aluer-serverutility-agent-*` 前缀阻止上传覆盖/启停/删除；找不到匹配版本产物时记录告警并降级为 RCON/控制台托管。
-  - 根构建 `dist` 产出：`agents/fabric/1.21.1/aluer-serverutility-agent-fabric-1.21.1.jar`、`agents/forge/1.21.1/aluer-serverutility-agent-forge-1.21.1.jar`、`agents/neoforge/1.21.1/aluer-serverutility-agent-neoforge-1.21.1.jar`。其他 Minecraft 版本在未提供匹配构建时继续通过 RCON/控制台托管。
-- 品牌更名：用户可见名称与发布产物为 **Aluer ServerUtility** / `aluer-serverutility.jar`，`dist/serverguard.jar` 与 `dist/serverguard-agent.jar` 作为旧名兼容副本保留；Java 包、`serverguard.*` 配置键、`SERVERGUARD_*` 环境变量、`/api/**` 与数据目录保持兼容。
+  - 引擎注入链路：`AgentDeployService.resolvePlatformAgentJar` 按平台与游戏版本优先在 `<AluerDir>/tools/`、`ALUER_AGENT_DIR`/`aluer.agent.dir`、引擎同级 `agents/<platform>/<mc>/` 与各模块 `build/libs` 查找匹配产物；`AgentPluginProvisioner.provisionPlatform` 原子部署到 `mods/` 并写入 `config/aluer-serverutility-agent.json`（0600）；受保护规则按 `aluer-serverutility-agent-*` 前缀阻止上传覆盖/启停/删除；找不到匹配版本产物时记录告警并降级为 RCON/控制台托管。
+  - 根构建 `./gradlew dist` 只产出一个自包含发布产物 `dist/aluer-serverutility.jar`；其中内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物及 `aluer/tools/agents.properties` 清单，程序启动或部署时自动释放到 `<AluerDir>/tools/`（默认即当前 Aluer 所在目录旁的 `tools/`，如 `dist/tools/` 或 `/opt/serverguard/tools/`）。其他 Minecraft 版本在未提供匹配构建时继续通过 RCON/控制台托管。
+- 品牌更名：用户可见名称与发布产物为 **Aluer ServerUtility** / `aluer-serverutility.jar`（唯一产物，内嵌全部平台 Agent）；Java 包、`serverguard.*` 配置键、`SERVERGUARD_*` 环境变量、`/api/**` 与数据目录保持兼容。

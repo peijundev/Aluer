@@ -2,12 +2,11 @@
 
 ## 1. 概述
 
-Aluer 的图形界面（Compose Multiplatform Desktop + Material 3）已与 Spring Boot 引擎 / Spring Shell CLI **合并为同一个可执行 JAR**：`serverguard.jar`（Aluer 本体）。发布产物固定只有两个：
+Aluer 的图形界面（Compose Multiplatform Desktop + Material 3）已与 Spring Boot 引擎 / Spring Shell CLI **合并为同一个可执行 JAR**：`aluer-serverutility.jar`（Aluer 本体）。发布产物固定只有一个：
 
 | 产物 | 路径 | 说明 |
 |---|---|---|
-| Aluer 本体 | `dist/serverguard.jar` | 同一进程同时提供 Spring Boot 引擎、终端 Spring Shell CLI、Web 控制台静态资源与 Compose Desktop GUI |
-| Aluer Agent 插件 | `dist/serverguard-agent.jar` | 放入 Minecraft 服务端 `plugins/` 的独立 Bukkit/Paper 插件 |
+| Aluer 本体 | `dist/aluer-serverutility.jar` | 同一进程同时提供 Spring Boot 引擎、终端 Spring Shell CLI、Web 控制台静态资源与 Compose Desktop GUI；内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物，启动/部署时自动释放到 `<AluerDir>/tools/` |
 
 `desktop/` 模块保留为 GUI 代码库（Gradle 模块 `:desktop`，由 `:engine-server` 以运行时依赖方式打包进本体 JAR），不再产出独立的桌面安装包（Deb/Msi/Dmg）或独立可执行发行版。
 
@@ -18,18 +17,18 @@ Aluer 的图形界面（Compose Multiplatform Desktop + Material 3）已与 Spri
 ./aluer
 
 # 已有产物时直接启动
-java -jar dist/serverguard.jar
+java -jar dist/aluer-serverutility.jar
 
 # 显式激活 Spring Profile（desktop=GUI+Spring Shell；cli=仅 Spring Shell；server=无头服务端）
-java -jar dist/serverguard.jar --spring.profiles.active=desktop
-java -jar dist/serverguard.jar --spring.profiles.active=cli
-java -jar dist/serverguard.jar --spring.profiles.active=server
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=desktop
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=server
 
 # 兼容旧开关（映射为对应 Profile）
-java -jar dist/serverguard.jar --headless
+java -jar dist/aluer-serverutility.jar --headless
 
 # 无显示环境但仍希望尝试 GUI（例如需要观察失败信息）
-java -jar dist/serverguard.jar --gui
+java -jar dist/aluer-serverutility.jar --gui
 ```
 
 启动入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`：
@@ -71,10 +70,8 @@ java -jar dist/serverguard.jar --gui
 # 仅运行 GUI 代码库的单元测试（不依赖图形环境）
 ./gradlew :desktop:test --console=plain
 
-# 生成两个发布产物到 dist/
+# 一键生成唯一发布产物 dist/aluer-serverutility.jar（自包含全部平台 Agent）
 ./gradlew dist --console=plain
-# 产物：dist/serverguard.jar（Aluer 本体：GUI + CLI）
-#       dist/serverguard-agent.jar（Agent 插件）
 
 # 生成引擎/Agent 构建产物到各模块 build/libs
 ./gradlew :engine-server:bootJar :agent-plugin:jar --console=plain
@@ -89,7 +86,7 @@ IDE 配置：
 - **`Aluer - 生成产物（dist）`**：Gradle 配置，执行 `dist` 任务，直接生成仅有的两个产物到 `dist/`；
 - **`Aluer - 终端 + GUI（本地）`**：Gradle 配置，执行 `:engine-server:bootRun --args=--spring.profiles.active=dev,desktop`。
 
-所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`（运行 `dist/serverguard.jar` 时为 `dist/data` 与 `dist/server`；部署在 `/opt/serverguard` 时为 `/opt/serverguard/data` 与 `/opt/serverguard/server`；IDE/开发为项目根目录下）。启动时自动迁移旧 `~/.aluer` 与旧默认服务端目录；`aluer.home`/`ALUER_HOME` 可覆盖 Aluer 所在目录。GUI 侧边栏与首次向导徽标使用 `logo.png`。
+所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`（运行 `dist/aluer-serverutility.jar` 时为 `dist/data` 与 `dist/server`；部署在 `/opt/serverguard` 时为 `/opt/serverguard/data` 与 `/opt/serverguard/server`；IDE/开发为项目根目录下）。启动时自动迁移旧 `~/.aluer` 与旧默认服务端目录；`aluer.home`/`ALUER_HOME` 可覆盖 Aluer 所在目录。GUI 侧边栏与首次向导徽标使用 `logo.png`。
 
 ## 5. 迁移说明
 

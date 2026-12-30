@@ -7,6 +7,7 @@
 // - 同时启用 Kotlin JVM 插件，后续新代码可直接放在本模块 src/main/kotlin，并与存量 Java 混编。
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -95,8 +96,58 @@ configurations.configureEach {
     exclude(group = "org.jetbrains.compose.runtime", module = "runtime-saveable-desktop")
 }
 
+// 将 Bukkit/Fabric/Forge/NeoForge Agent 产物内嵌进主程序 JAR，发布时只需一个 aluer-serverutility.jar；
+// 程序启动/部署时由 EmbeddedAgentExtractor 自动释放到 <AluerDir>/tools/。
+val embeddedAgentToolsDir = layout.buildDirectory.dir("generated/embedded-agents/aluer/tools")
+val embeddedAgentSpecs = listOf(
+    Triple("bukkit", "1.21.1", "agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar"),
+    Triple("fabric", "1.21.1", "agent-fabric/build/libs/aluer-serverutility-agent-fabric-1.21.1.jar"),
+    Triple("forge", "1.21.1", "agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar"),
+    Triple("neoforge", "1.21.1", "agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar"),
+)
+val prepareEmbeddedAgents = tasks.register("prepareEmbeddedAgents") {
+    group = "build"
+    description = "收集 Bukkit/Fabric/Forge/NeoForge Agent 产物并生成内嵌清单"
+    dependsOn(":agent-plugin:jar", ":agent-fabric:remapJar", ":agent-forge:jar", ":agent-neoforge:jar")
+    inputs.files(embeddedAgentSpecs.map { (_, _, path) -> rootProject.layout.projectDirectory.file(path) })
+    outputs.dir(embeddedAgentToolsDir)
+    doLast {
+        val outDir = embeddedAgentToolsDir.get().asFile
+        outDir.deleteRecursively()
+        outDir.mkdirs()
+        val lines = ArrayList<String>()
+        lines.add("agents.count=${embeddedAgentSpecs.size}")
+        embeddedAgentSpecs.forEachIndexed { index, (platform, gameVersion, relativePath) ->
+            val source = rootProject.layout.projectDirectory.file(relativePath).asFile
+            check(source.isFile) { "缺少 Agent 产物: ${source.absolutePath}（请先构建对应 Agent 模块）" }
+            val fileName = source.name
+            source.copyTo(outDir.resolve(fileName), overwrite = true)
+            val digest = MessageDigest.getInstance("SHA-256")
+            source.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read > 0) digest.update(buffer, 0, read)
+                }
+            }
+            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            lines.add("agent.$index.platform=$platform")
+            lines.add("agent.$index.gameVersion=$gameVersion")
+            lines.add("agent.$index.fileName=$fileName")
+            lines.add("agent.$index.sha256=$sha256")
+            lines.add("agent.$index.size=${source.length()}")
+        }
+        outDir.resolve("agents.properties").writeText(lines.joinToString("\n") + "\n")
+    }
+}
+
 tasks.bootJar {
     archiveFileName.set("aluer-serverutility.jar")
+    dependsOn(prepareEmbeddedAgents)
+    from(layout.buildDirectory.dir("generated/embedded-agents")) {
+        into("BOOT-INF/classes")
+    }
 }
 
 // IDE / 本地 bootRun：保证 Spring Shell 可从 Gradle 运行控制台读取交互输入

@@ -44,6 +44,7 @@ class AluerPathsTest {
         assertEquals(base.resolve("data").toAbsolutePath().normalize(), AluerPaths.dataDirFor(base))
         assertEquals(base.resolve("server").toAbsolutePath().normalize(), AluerPaths.serverRoot(base))
         assertEquals(base.resolve("server/lobby").toAbsolutePath().normalize(), AluerPaths.instanceDir("lobby", base))
+        assertEquals(base.resolve("tools").toAbsolutePath().normalize(), AluerPaths.toolsDir(base))
         assertEquals(base.resolve("data/logs").toAbsolutePath().normalize(), AluerPaths.logsDir(base.resolve("data")))
         assertEquals(base.resolve("data/java").toAbsolutePath().normalize(), AluerPaths.managedJavaRoot(base.resolve("data")))
         assertEquals(base.resolve("data/npm-cache").toAbsolutePath().normalize(), AluerPaths.npmCacheDir(base.resolve("data")))

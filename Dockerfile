@@ -4,8 +4,8 @@
 # Aluer ServerUtility — 多阶段构建镜像
 #
 #   阶段 1（web-console）：Node 20 构建 Material 3 Web 控制台，产物输出到 engine-server 静态资源目录
-#   阶段 2（builder）    ：Gradle 8.14.3 + JDK 21 打包引擎 fat jar 与独立 Agent 插件 JAR
-#   阶段 3（runtime）    ：eclipse-temurin JRE 21 运行
+#   阶段 2（builder）    ：Gradle 8.14.3 + JDK 21 打包内嵌全部 Agent 产物的一体化 aluer-serverutility.jar
+#   阶段 3（runtime）    ：eclipse-temurin JRE 21 运行（单一产物，Agent 在启动/部署时释放到 tools/）
 #
 #   构建：  docker build -t aluer/serverguard:5.2.0 .
 #   运行：  docker run -p 8080:8080 aluer/serverguard:5.2.0
@@ -25,7 +25,7 @@ RUN npm run build
 FROM gradle:8.14.3-jdk21 AS builder
 WORKDIR /app
 # 先复制构建配置，利用 Gradle 依赖缓存
-COPY settings.gradle.kts build.gradle.kts ./
+COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY gradle ./gradle
 # 复制多模块源码
 COPY core ./core
@@ -35,12 +35,16 @@ COPY agent-acp ./agent-acp
 COPY security ./security
 COPY intelligence ./intelligence
 COPY operations ./operations
+COPY agent-common ./agent-common
 COPY agent-plugin ./agent-plugin
+COPY agent-fabric ./agent-fabric
+COPY agent-forge ./agent-forge
+COPY agent-neoforge ./agent-neoforge
 COPY engine-server ./engine-server
 COPY desktop ./desktop
 # 使用阶段 1 产出的 Web 控制台静态资源覆盖引擎资源目录
 COPY --from=web-console /app/engine-server/src/main/resources/static ./engine-server/src/main/resources/static
-RUN gradle :engine-server:bootJar :agent-plugin:jar --no-daemon --console=plain
+RUN gradle :engine-server:bootJar --no-daemon --console=plain
 
 # ---------- 阶段 3：运行时 ----------
 FROM eclipse-temurin:21-jre
@@ -51,9 +55,6 @@ LABEL org.opencontainers.image.title="Aluer ServerUtility" \
 
 WORKDIR /opt/serverguard
 COPY --from=builder /app/engine-server/build/libs/aluer-serverutility.jar ./aluer-serverutility.jar
-COPY --from=builder /app/agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar ./agents/bukkit/aluer-serverutility-agent-bukkit.jar
-# 旧产物名兼容副本
-RUN cp ./aluer-serverutility.jar ./serverguard.jar && cp ./agents/bukkit/aluer-serverutility-agent-bukkit.jar ./serverguard-agent.jar
 
 # 数据目录：
 #   /opt/serverguard/reports             —— 攻击报告输出（report.dir）

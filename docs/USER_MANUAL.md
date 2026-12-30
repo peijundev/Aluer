@@ -89,7 +89,7 @@ cd ..
 - 引擎：`engine-server/build/libs/serverguard.jar`
 - Agent 插件：`agent-plugin/build/libs/serverguard-agent.jar`
 
-也可从 GitHub Release 下载两个发布产物：`serverguard.jar`（Aluer 本体：GUI + CLI 合一）与 `serverguard-agent.jar`（Agent 插件）。
+也可从 GitHub Release 下载唯一自包含产物 `aluer-serverutility.jar`（内含 GUI、CLI、Web 控制台与全部平台 Agent，启动/部署时自动释放到 `<AluerDir>/tools/`）。
 
 **步骤 2：安装 Agent 插件**
 
@@ -197,7 +197,7 @@ java -jar engine-server/build/libs/serverguard.jar
 
 Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产物仅两个：`dist/serverguard.jar`（Aluer 本体）与 `dist/serverguard-agent.jar`（Agent 插件）。
 
-- 在终端运行 `./aluer`，或先执行 `./gradlew dist` 后运行 `java -jar dist/serverguard.jar`：
+- 在终端运行 `./aluer`，或先执行 `./gradlew dist` 后运行 `java -jar dist/aluer-serverutility.jar`：
   - 入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`，按 Spring Profile 决定形态：`desktop`（Compose GUI + Spring Shell 终端）、`cli`（仅交互式 Spring Shell）、`server`（无头 Web 服务，默认关闭交互式 Shell）；可用 `--spring.profiles.active=...` 显式指定，`dev` 可与三者组合；
   - `desktop` Profile 下，容器内高优先级 `ApplicationRunner` 在独立线程打开 Compose GUI 并自动连接同进程引擎（实际端口与 API 令牌），主线程进入标准 Spring Shell 提示符；监控与自托管恢复在 Shell 之前完成；
   - 有图形显示环境时默认 `desktop`；无 X11/Wayland 显示环境（`DISPLAY` 与 `WAYLAND_DISPLAY` 均为空）或设置环境变量 `GUI=0`（也支持 `GUI=false` / `ALUER_GUI=0`）时禁用 GUI，由 CLI 负责首次初始化：无显示且有 TTY 时选 `cli`，无 TTY 时选 `server`；`GUI=0` 明确强制 `cli`；旧的 `--headless` / `--no-gui` / `--cli` / `--gui` 参数仍兼容并映射到对应 Profile（显式 `--spring.profiles.active` 仍最高优先）；
@@ -219,15 +219,15 @@ Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产
 ./gradlew dist
 
 # 直接启动 Aluer 本体（自动选择 Profile）
-java -jar dist/serverguard.jar
+java -jar dist/aluer-serverutility.jar
 # 显式指定 Spring Profile
-java -jar dist/serverguard.jar --spring.profiles.active=desktop
-java -jar dist/serverguard.jar --spring.profiles.active=cli
-java -jar dist/serverguard.jar --spring.profiles.active=server
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=desktop
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=server
 # 兼容旧开关
-java -jar dist/serverguard.jar --headless
+java -jar dist/aluer-serverutility.jar --headless
 # 强制禁用 GUI（即使存在桌面环境），由 CLI 负责初始化
-GUI=0 java -jar dist/serverguard.jar
+GUI=0 java -jar dist/aluer-serverutility.jar
 ```
 
 设置持久化到 `<Aluer目录>/data/desktop-settings.json`，向导标记 `data/onboarding.json`，多实例状态 `data/state/instances.json`，全量配置 `data/config/aluer.yml`（均为 0600 权限并原子写入；令牌/密码不写日志）。设置页提供全量引擎配置编辑（不再需要猜环境变量）；ACP 页提供 Claude Code/Codex 一键连接（缺失适配器时通过 npx 启动并缓存于 `data/npm-cache`）。详见 `docs/SELF_HOSTED_SETUP.md`、`docs/SERVER_MANAGEMENT.md`、`docs/CONFIGURATION.md`、`docs/DESKTOP_CLIENT.md`。
@@ -517,12 +517,12 @@ npm run dev   # 0.0.0.0:4173，/api 代理到 http://localhost:8080
 
 GUI 使用 Compose Multiplatform + Material 3，界面参考 **Android 系统设置** 重新设计为平板双栏布局：左侧为设置首页式导航（`logo.png` 与“设置 / Aluer ServerUtility”标题、引擎连接状态卡、圆角搜索框、按“设备与运行 / 安全与网络 / 系统”分组的图标列表与选中 pill），右侧为大标题详情区（页面标题与说明、连接状态胶囊、刷新与溢出菜单：深浅主题 / 自动刷新 / 刷新间隔），内容采用 24dp 圆角分组卡片与设置行；页面包括：总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
 
-- `java -jar dist/serverguard.jar` / `./aluer`：标准 Spring Boot 入口按 Profile 运行——有显示环境默认 `desktop`（终端 Spring Shell + GUI）；无显示环境有 TTY 默认 `cli`、否则 `server`。也可用 `--spring.profiles.active=desktop|cli|server` 显式指定（`dev` 可组合，如 `dev,desktop`）；旧 `--headless`/`--gui`/`--cli` 开关继续兼容；
+- `java -jar dist/aluer-serverutility.jar` / `./aluer`：标准 Spring Boot 入口按 Profile 运行——有显示环境默认 `desktop`（终端 Spring Shell + GUI）；无显示环境有 TTY 默认 `cli`、否则 `server`。也可用 `--spring.profiles.active=desktop|cli|server` 显式指定（`dev` 可组合，如 `dev,desktop`）；旧 `--headless`/`--gui`/`--cli` 开关继续兼容；
 - 所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`；支持多实例 Paper 1.17+、自动托管 Java、服务器启停/重启/控制台/广播/玩家原生控制、全量设置中心与 ACP 一键连接；
 - 首次启动部署向导（选择服务端品牌 / 连接已有引擎）与全量日志页（来源/级别筛选、高亮、Verbose）；详见 `docs/SELF_HOSTED_SETUP.md`、`docs/PLATFORMS.md` 与 `docs/LOGGING.md`；
 - 左侧“搜索设置”框可按页面名、摘要与关键词（如 `motd`、`claude`、`verbose`、`令牌`）过滤导航项；右上角溢出菜单可切换深浅主题、自动刷新与刷新间隔；
 - 设置保存于 `<Aluer目录>/data/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、部署状态查看、全量引擎配置与“打开部署”；
-- 最终产物只有两个：`dist/serverguard.jar`（Aluer 本体：GUI + CLI）与 `dist/serverguard-agent.jar`（Agent 插件）。
+- 最终产物只有一个：`dist/aluer-serverutility.jar`（内嵌 GUI、CLI、Web 控制台与全部平台 Agent，启动/部署时自动释放到 `<AluerDir>/tools/`）。
 
 ### SSH 网关
 

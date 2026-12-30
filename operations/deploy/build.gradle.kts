@@ -26,6 +26,7 @@ kotlin {
 dependencies {
     implementation(platform(libs.spring.boot.dependencies))
     api(project(":core"))
+    implementation(project(":protocol"))
     api(project(":operations:monitor"))
     implementation("org.springframework:spring-context")
     implementation(libs.jakarta.annotation.api)

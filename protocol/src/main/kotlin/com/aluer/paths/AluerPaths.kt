@@ -10,7 +10,8 @@ import java.nio.file.Path
  * <p>布局约定（全部位于 Aluer 所在目录内，删除目录即可完全清理）：</p>
  * <pre>
  * &lt;AluerDir&gt;/data/      配置、状态、日志、缓存、环境 Profile、托管 Java、报告等
- * &lt;AluerDir&gt;/server/    每个 Paper 实例一个子目录（&lt;instanceId&gt;/）
+ * &lt;AluerDir&gt;/server/    每个服务端实例一个子目录（&lt;instanceId&gt;/）
+ * &lt;AluerDir&gt;/tools/     从主程序内嵌资源释放的 Agent 产物（Bukkit/Fabric/Forge/NeoForge）
  * </pre>
  *
  * <p>Aluer 所在目录解析优先级：显式 `aluer.home` 系统属性 / `ALUER_HOME` 环境变量 →
@@ -24,6 +25,9 @@ object AluerPaths {
     const val DATA_DIR_ENV = "ALUER_DATA_DIR"
     const val DATA_DIR_NAME = "data"
     const val SERVER_DIR_NAME = "server"
+    const val TOOLS_DIR_NAME = "tools"
+    const val TOOLS_DIR_PROPERTY = "aluer.tools.dir"
+    const val TOOLS_DIR_ENV = "ALUER_TOOLS_DIR"
     const val DEFAULT_INSTANCE_ID = "default"
 
     /**
@@ -74,6 +78,18 @@ object AluerPaths {
     /** 服务端实例根目录：`<AluerDir>/server`。 */
     @JvmStatic
     fun serverRoot(baseDir: Path = baseDir()): Path = normalize(baseDir.resolve(SERVER_DIR_NAME))
+
+    /**
+     * Agent 工具目录：默认 `<AluerDir>/tools`，可通过 `aluer.tools.dir` 系统属性或
+     * `ALUER_TOOLS_DIR` 环境变量覆盖。主程序启动/部署时会把内嵌的 Agent 产物释放到此目录。
+     */
+    @JvmStatic
+    fun toolsDir(baseDir: Path = baseDir()): Path {
+        val override = System.getProperty(TOOLS_DIR_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(TOOLS_DIR_ENV)?.trim()?.takeIf { it.isNotEmpty() }
+        if (override != null) return normalize(Path.of(override))
+        return normalize(baseDir.resolve(TOOLS_DIR_NAME))
+    }
 
     /** 指定实例目录：`<AluerDir>/server/<instanceId>`。 */
     @JvmStatic

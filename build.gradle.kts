@@ -35,39 +35,23 @@ tasks.register<Exec>("buildWebConsole") {
 }
 
 
-// 发布产物输出：构建引擎可执行 JAR 与独立 Agent 插件 JAR 并统一复制到根目录 dist/
-// 使用 Copy 而非 Sync：Aluer 的 `data/`、`server/` 等运行期数据默认位于 JAR 所在目录（通常是 dist/），
-// 发布任务不能清理这些用户数据或托管 Java 目录中的符号链接。
+// 发布产物输出：一键构建主程序（内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物）并复制为唯一产物
+// dist/aluer-serverutility.jar；程序启动/部署时会将内嵌 Agent 自动释放到 <AluerDir>/tools/。
+// 使用 Copy 而非 Sync：dist/ 下可能存在运行期的 data/、server/ 等用户数据，发布任务不得清理。
 tasks.register<Copy>("dist") {
     group = "distribution"
-    description = "生成发布产物到 dist/：Aluer 本体、Bukkit Agent 与 Fabric/Forge/NeoForge 原生 Agent Mod，并保留旧名兼容副本"
-    dependsOn(
-        ":engine-server:bootJar",
-        ":agent-plugin:jar",
-        ":agent-fabric:remapJar",
-        ":agent-neoforge:jar",
-        ":agent-forge:jar",
-    )
+    description = "一键生成唯一发布产物 dist/aluer-serverutility.jar（自包含全部平台 Agent）"
+    dependsOn(":engine-server:bootJar")
     into(layout.projectDirectory.dir("dist"))
     from(layout.projectDirectory.file("engine-server/build/libs/aluer-serverutility.jar"))
-    into("agents/bukkit") {
-        from(layout.projectDirectory.file("agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar"))
-    }
-    into("agents/fabric/1.21.1") {
-        from(layout.projectDirectory.file("agent-fabric/build/libs/aluer-serverutility-agent-fabric-1.21.1.jar"))
-    }
-    into("agents/neoforge/1.21.1") {
-        from(layout.projectDirectory.file("agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar"))
-    }
-    into("agents/forge/1.21.1") {
-        from(layout.projectDirectory.file("agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar"))
-    }
     doLast {
-        // 旧名兼容副本（deprecated）：保留一段时间避免破坏既有部署脚本
         val dist = layout.projectDirectory.dir("dist").asFile
+        // 清理旧版拆分的 Agent 目录与兼容副本，确保产物只有一个 aluer-serverutility.jar
+        dist.resolve("agents").deleteRecursively()
+        listOf("serverguard.jar", "serverguard-agent.jar").forEach { name ->
+            dist.resolve(name).delete()
+        }
         val mainJar = dist.resolve("aluer-serverutility.jar")
-        val agentJar = dist.resolve("agents/bukkit/aluer-serverutility-agent-bukkit.jar")
-        if (mainJar.isFile) mainJar.copyTo(dist.resolve("serverguard.jar"), overwrite = true)
-        if (agentJar.isFile) agentJar.copyTo(dist.resolve("serverguard-agent.jar"), overwrite = true)
+        check(mainJar.isFile && mainJar.length() > 0) { "主程序产物生成失败: ${mainJar.absolutePath}" }
     }
 }
