@@ -42,7 +42,7 @@ serverguard:
 - **版本选择与兼容性**：
   - 默认推荐 `preferred-version`（`1.21.1`，与 Agent 插件编译基线 `gradle/libs.versions.toml` 的 `paper` 版本一致）；
   - 每个版本读取 `java.version.minimum`，与本地探测到的 Java 运行时（当前 JVM、`JAVA_HOME`、PATH 中的 `java` 等）比较；不满足最低版本的选项在向导中禁用并说明原因；
-  - 支持在向导中指定 Java 可执行文件路径（如 Paper 最新版本要求 Java 25 而默认运行时为 Java 21 时）。
+  - 进入部署版本步骤时 Aluer 会自动扫描系统 Java（当前 JVM、`JAVA_HOME`、PATH、常见 JDK 目录）与 Aluer 托管 Java，并以列表展示版本号、厂商、路径与兼容性；用户可选择列表中的运行时，也可重新检测或手动指定 Java 可执行文件路径（如 Paper 最新版本要求 Java 25 而默认运行时为 Java 21 时）。
 - **下载与校验**（`PaperDownloadService`）：
   - 流式写入 `<serverDir>/<jarName>.part` 并同步计算 SHA-256；
   - 校验响应 `size` 与 `sha256`，不匹配或中断时删除临时文件；
@@ -95,6 +95,7 @@ serverguard:
 |---|---|
 | `GET /api/setup/status` | 自托管状态快照：`enabled`、`phase`、Paper 版本/目录、服务端/RCON/Agent 状态、活跃任务、默认值、Java 运行时列表等（不返回密钥明文） |
 | `GET /api/setup/stream` | SSE，事件名 `state`，在状态变化时推送状态快照；每 15 秒心跳 |
+| `GET /api/setup/java/runtimes?refresh=false` | 检测并列出可用于自托管部署的系统 Java 与 Aluer 托管 Java（`runtimes`、`managedJavaRoot`）；`refresh=true` 强制重新扫描 |
 | `GET /api/setup/paper/versions` | Fill v3 版本目录（`versions`、`javaRuntimes`、`selectedJava`、`preferredVersion`、`recommendedVersion`） |
 | `GET /api/setup/paper/versions/{version}/builds` | 指定版本的 build 列表（含下载 URL、大小、SHA-256） |
 | `POST /api/setup/selfhost/download` | 请求体 `{version, buildId?, serverDir, memoryMb, serverPort, rconPort, javaPath?}`；返回 202 `{jobId, state}` |

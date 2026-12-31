@@ -85,6 +85,12 @@ open class PaperApiClient(
         return detected
     }
 
+    /** 清理本地 Java 探测缓存并立即重新扫描系统运行时。 */
+    open fun refreshLocalJavaRuntimes(): List<JavaRuntimeDto> {
+        runtimeCache = null
+        return localJavaRuntimes()
+    }
+
     /**
      * 获取 Paper 1.17+ 版本目录（按版本号降序），并结合本地/托管 Java 运行时标记兼容性与推荐版本。
      *

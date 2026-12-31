@@ -183,18 +183,44 @@ class CliSetupWizard(
             ?: return cancel(out)
         val serverDir = serverDirAnswer.ifBlank { defaults.serverDir }
 
-        val javaRuntimes = runCatching { paperApiClient.localJavaRuntimes() }.getOrDefault(emptyList())
+        val javaRuntimes = runCatching { setupService.detectJavaRuntimes(refresh = true) }.getOrDefault(emptyList())
+        out.println("正在检测系统 Java 运行时…")
         if (javaRuntimes.isNotEmpty()) {
-            out.println("检测到本地 Java 运行时：")
-            javaRuntimes.take(5).forEach { runtime ->
-                out.println("  - ${runtime.path} (Java ${runtime.majorVersion}${if (runtime.managed) ", Aluer 托管" else ""})")
+            out.println("检测到 ${javaRuntimes.size} 个 Java 运行时：")
+            out.println("  0) 自动选择（按服务端版本匹配，必要时下载托管 Temurin）")
+            javaRuntimes.forEachIndexed { index, runtime ->
+                val details = buildString {
+                    append("Java ${runtime.majorVersion.takeIf { it > 0 } ?: runtime.version}")
+                    if (runtime.version.isNotBlank() && runtime.majorVersion > 0) append(" · ${runtime.version}")
+                    if (runtime.vendor.isNotBlank()) append(" · ${runtime.vendor}")
+                    if (runtime.managed) append(" · Aluer 托管")
+                    append(" · ${runtime.path}")
+                }
+                out.println("  ${index + 1}) $details")
             }
         } else {
             out.println("未检测到本地 Java 运行时；初始化时将自动下载 Temurin JRE 托管到 ${AluerPaths.managedJavaRoot()}。")
         }
-        val javaAnswer = ask(input, out, "Java 路径（直接回车自动选择 / 自动下载托管 Temurin）: ")
-            ?: return cancel(out)
-        val javaPath = javaAnswer.ifBlank { null }
+        var javaPath: String? = null
+        while (true) {
+            val javaAnswer = ask(input, out, "选择 Java 编号（0 自动选择），或直接输入 Java 路径: ")
+                ?: return cancel(out)
+            if (javaAnswer.isBlank() || javaAnswer.trim() == "0") {
+                javaPath = null
+                break
+            }
+            val index = javaAnswer.trim().toIntOrNull()
+            if (index != null) {
+                if (index in 1..javaRuntimes.size) {
+                    javaPath = javaRuntimes[index - 1].path
+                    break
+                }
+                out.println("无效编号：请输入 0-${javaRuntimes.size}，或直接输入 Java 可执行文件路径。")
+                continue
+            }
+            javaPath = javaAnswer.trim()
+            break
+        }
 
         out.println()
         out.println("即将部署：")

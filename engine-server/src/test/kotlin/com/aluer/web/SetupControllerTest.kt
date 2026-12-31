@@ -251,6 +251,20 @@ class SetupControllerTest {
     }
 
     @Test
+    fun `setup java runtimes endpoint exposes detected runtimes for selection`(@TempDir tempDir: Path) {
+        val (controller, service) = buildController(tempDir, enabled = true)
+        try {
+            mockMvc(controller).perform(get("/api/setup/java/runtimes").param("refresh", "true"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.runtimes[0].path").value("/jdk21/bin/java"))
+                .andExpect(jsonPath("$.runtimes[0].majorVersion").value(21))
+                .andExpect(jsonPath("$.runtimes[0].version").value("21.0.2"))
+        } finally {
+            service.shutdown()
+        }
+    }
+
+    @Test
     fun `paper versions and builds expose desktop contract fields`(@TempDir tempDir: Path) {
         val (controller, service) = buildController(tempDir, enabled = true)
         try {

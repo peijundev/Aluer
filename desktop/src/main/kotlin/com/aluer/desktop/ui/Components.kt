@@ -1,5 +1,6 @@
 package com.aluer.desktop.ui
 
+import com.aluer.desktop.data.JavaRuntime
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -575,6 +576,131 @@ fun KeyValueRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/**
+ * Java 运行时选择器：部署时可先检测系统 Java，再从列表中选择。
+ *
+ * 空路径表示“自动选择”：后端会按服务端最低 Java 要求匹配，缺少兼容版本时按配置下载托管 Temurin。
+ */
+@Composable
+fun JavaRuntimeSelector(
+    runtimes: List<JavaRuntime>,
+    selectedPath: String,
+    onSelect: (String) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    requiredMajor: Int? = null,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Java 运行时", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = when {
+                        loading -> "正在检测系统 Java…"
+                        runtimes.isEmpty() -> "未检测到系统 Java；部署时将自动下载托管 Temurin"
+                        else -> "检测到 ${runtimes.size} 个 Java 运行时，选择本次部署使用的 Java"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(onClick = onRefresh, enabled = !loading) {
+                Text(if (loading) "检测中…" else "重新检测")
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onSelect("") },
+            shape = RoundedCornerShape(10.dp),
+            color = if (selectedPath.isBlank()) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(
+                1.dp,
+                if (selectedPath.isBlank()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("自动选择", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "按服务端版本要求匹配，缺少兼容 Java 时自动下载托管 Temurin",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (selectedPath.isBlank()) Text("✓", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        if (runtimes.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                runtimes.forEach { runtime ->
+                    val incompatible = requiredMajor != null && runtime.majorVersion > 0 && runtime.majorVersion < requiredMajor
+                    val selected = selectedPath == runtime.path
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !incompatible) { onSelect(runtime.path) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = when {
+                            selected -> MaterialTheme.colorScheme.secondaryContainer
+                            incompatible -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.secondary) else null,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    buildString {
+                                        append("Java ${runtime.majorVersion.takeIf { it > 0 } ?: runtime.version}")
+                                        if (runtime.version.isNotBlank() && runtime.majorVersion > 0) append(" · ${runtime.version}")
+                                        if (runtime.managed) append(" · Aluer 托管")
+                                        if (incompatible) append(" · 不满足 Java ≥ $requiredMajor")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (incompatible) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    listOf(runtime.vendor.takeIf { it.isNotBlank() }, runtime.path).filterNotNull().joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (selected) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+        if (selectedPath.isNotBlank() && runtimes.none { it.path == selectedPath }) {
+            Text(
+                "当前使用手动指定的 Java：$selectedPath",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.data.EulaDocument
+import com.aluer.desktop.data.JavaRuntime
 import com.aluer.desktop.data.PlatformLoaderCatalog
 import com.aluer.desktop.data.PlatformVersionCatalog
 import com.aluer.desktop.data.PlatformVersionOption
@@ -64,6 +65,7 @@ import com.aluer.desktop.state.AppState
 import com.aluer.desktop.state.DataState
 import com.aluer.desktop.ui.AluerSpacing
 import com.aluer.desktop.ui.ErrorState
+import com.aluer.desktop.ui.JavaRuntimeSelector
 import com.aluer.desktop.ui.LoadingState
 import com.aluer.desktop.ui.SectionCard
 import com.aluer.desktop.ui.SeverityBadge
@@ -96,6 +98,7 @@ fun SetupWizard(appState: AppState) {
     val platformsState by appState.serverPlatforms.collectAsState()
     val versionsState by appState.platformVersions.collectAsState()
     val loadersState by appState.platformLoaders.collectAsState()
+    val javaRuntimesState by appState.serverJavaRuntimes.collectAsState()
     val eulaState by appState.eula.collectAsState()
     val logsState by appState.logs.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
@@ -210,6 +213,7 @@ fun SetupWizard(appState: AppState) {
                         setupState = setupState,
                         versionsState = versionsState,
                         loadersState = loadersState,
+                        javaRuntimesState = javaRuntimesState,
                         busy = "setup-download" in busyActions,
                         onBack = { step = WizardStep.PLATFORM },
                         onDownload = { platformId, gameVersion, loaderVersion, serverDir, memoryMb, serverPort, rconPort, javaPath ->
@@ -623,6 +627,7 @@ private fun VersionStep(
     setupState: DataState<SetupStatus>,
     versionsState: DataState<PlatformVersionCatalog>,
     loadersState: DataState<PlatformLoaderCatalog>,
+    javaRuntimesState: DataState<List<JavaRuntime>>,
     busy: Boolean,
     onBack: () -> Unit,
     onDownload: (String, String, String, String, Int, Int, Int, String) -> Unit,
@@ -656,6 +661,7 @@ private fun VersionStep(
 
     LaunchedEffect(platformId) {
         appState.loadPlatformVersions(platformId, false)
+        appState.detectSetupJavaRuntimes()
     }
     LaunchedEffect(versions, selectedVersion) {
         if (selectedVersion.isBlank() && versions.isNotEmpty()) {
@@ -880,14 +886,24 @@ private fun VersionStep(
                                     )
                                 }
                             }
-                            OutlinedTextField(
-                                value = javaPath,
-                                onValueChange = { javaPath = it },
-                                label = { Text("Java 可执行文件路径（留空使用默认）") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                         }
+                        val requiredJava = selectedVersionInfo?.javaMinimum ?: loaderCatalog?.javaMinimum
+                        JavaRuntimeSelector(
+                            runtimes = javaRuntimesState.data.orEmpty(),
+                            selectedPath = javaPath,
+                            onSelect = { javaPath = it; localError = null },
+                            onRefresh = { appState.detectSetupJavaRuntimes() },
+                            loading = javaRuntimesState.loading,
+                            requiredMajor = requiredJava,
+                        )
+                        OutlinedTextField(
+                            value = javaPath,
+                            onValueChange = { javaPath = it; localError = null },
+                            label = { Text("手动指定 Java 可执行文件路径（可选）") },
+                            placeholder = { Text("留空则使用自动选择/托管 Java") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         if (platform?.requiresEula == false) {
                             Text(
                                 "${displayName} 无需 Minecraft EULA，下载完成后将自动初始化并启动（控制台模式）。",
@@ -930,6 +946,12 @@ private fun VersionStep(
                     } else {
                         rconPortText.toIntOrNull() ?: 25575
                     }
+                    val minJava = selectedVersionInfo?.javaMinimum ?: loaderCatalog?.javaMinimum
+                    val selectedRuntime = javaPath.trim().takeIf { it.isNotEmpty() }?.let { path ->
+                        javaRuntimesState.data.orEmpty().firstOrNull { it.path == path }
+                    }
+                    val javaTooOld = minJava != null && selectedRuntime != null &&
+                        selectedRuntime.majorVersion in 1 until minJava
                     when {
                         selectedVersion.isBlank() -> localError = "请选择 $displayName 版本"
                         serverDir.isBlank() -> localError = "安装目录不能为空"
@@ -937,6 +959,7 @@ private fun VersionStep(
                         serverPort == null || serverPort !in 1..65535 -> localError = "服务器端口必须在 1–65535 之间"
                         rconPort !in 1..65535 -> localError = "RCON 端口必须在 1–65535 之间"
                         platform?.supportsRcon != false && serverPort == rconPort -> localError = "服务器端口与 RCON 端口不能相同"
+                        javaTooOld -> localError = "所选 Java ${selectedRuntime?.majorVersion} 低于 $displayName $selectedVersion 要求的 Java ≥ $minJava"
                         else -> onDownload(
                             platformId,
                             selectedVersion,

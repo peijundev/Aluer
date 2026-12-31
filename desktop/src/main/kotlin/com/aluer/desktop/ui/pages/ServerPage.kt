@@ -66,6 +66,7 @@ import com.aluer.desktop.ui.AluerSpacing
 import com.aluer.desktop.ui.ConfirmDialog
 import com.aluer.desktop.ui.EmptyState
 import com.aluer.desktop.ui.InlineErrorBanner
+import com.aluer.desktop.ui.JavaRuntimeSelector
 import com.aluer.desktop.ui.KeyValueRow
 import com.aluer.desktop.ui.LoadingState
 import com.aluer.desktop.ui.SectionCard
@@ -199,6 +200,7 @@ fun ServerPage(appState: AppState) {
                             platformVersionsState = platformVersionsState,
                             platformLoadersState = platformLoadersState,
                             busy = busyActions,
+
                         )
                         if (selected.isInitialized) {
                             if (showSwitchVersion) {
@@ -218,6 +220,7 @@ fun ServerPage(appState: AppState) {
                                         instance = selected,
                                         versionsState = platformVersionsState,
                                         loadersState = platformLoadersState,
+                                        javaRuntimesState = javaRuntimesState,
                                         busy = busyActions,
                                     )
                                     TextButton(onClick = { showSwitchVersion = false }) { Text("收起版本切换") }
@@ -537,6 +540,7 @@ private fun InstallOrEulaPanel(
             instance = instance,
             versionsState = platformVersionsState,
             loadersState = platformLoadersState,
+            javaRuntimesState = javaRuntimesState,
             busy = busy,
         )
         return
@@ -621,10 +625,25 @@ private fun InstallOrEulaPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
-                    // Java runtime 状态与自动下载
+                    // Java runtime 选择、检测与自动下载
                     val requiredJava = summary.javaMinimum ?: 21
                     val runtimes = javaRuntimesState.data.orEmpty()
                     val compatible = runtimes.filter { it.majorVersion >= requiredJava }
+                    JavaRuntimeSelector(
+                        runtimes = runtimes,
+                        selectedPath = javaPath,
+                        onSelect = { javaPath = it; localError = null },
+                        onRefresh = { appState.refreshServerJavaRuntimes() },
+                        loading = javaRuntimesState.loading,
+                        requiredMajor = summary.javaMinimum,
+                    )
+                    OutlinedTextField(
+                        value = javaPath,
+                        onValueChange = { javaPath = it; localError = null },
+                        label = { Text("手动指定 Java 路径（可选）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
@@ -708,13 +727,6 @@ private fun InstallOrEulaPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
-            OutlinedTextField(
-                value = javaPath,
-                onValueChange = { javaPath = it },
-                label = { Text("Java 路径（留空自动选择/下载托管 Java）") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
             localError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 val downloadBusy = "server-download-${instance.id}" in busy
@@ -1493,6 +1505,7 @@ private fun PlatformInstallPanel(
     instance: ServerInstanceInfo,
     versionsState: DataState<com.aluer.desktop.data.PlatformVersionCatalog>,
     loadersState: DataState<com.aluer.desktop.data.PlatformLoaderCatalog>,
+    javaRuntimesState: DataState<List<JavaRuntime>>,
     busy: Set<String>,
 ) {
     val platform = ServerPlatform.fromIdOrDefault(instance.platform)
@@ -1622,10 +1635,20 @@ private fun PlatformInstallPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
+            val requiredJavaMajor = versionsState.data?.versions
+                ?.firstOrNull { it.version == selectedVersion }?.javaMinimum
+            JavaRuntimeSelector(
+                runtimes = javaRuntimesState.data.orEmpty(),
+                selectedPath = javaPath,
+                onSelect = { javaPath = it; localError = null },
+                onRefresh = { appState.refreshServerJavaRuntimes() },
+                loading = javaRuntimesState.loading,
+                requiredMajor = requiredJavaMajor,
+            )
             OutlinedTextField(
                 value = javaPath,
-                onValueChange = { javaPath = it },
-                label = { Text("Java 路径（留空自动选择/托管下载）") },
+                onValueChange = { javaPath = it; localError = null },
+                label = { Text("手动指定 Java 路径（可选）") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

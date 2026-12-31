@@ -1,6 +1,8 @@
 package com.aluer.web
 
 import com.aluer.config.ServerGuardConfig
+import com.aluer.paths.AluerPaths
+import com.aluer.protocol.server.ServerJavaRuntimesResponse
 import com.aluer.protocol.setup.DownloadRequestDto
 import com.aluer.protocol.setup.EulaDto
 import com.aluer.protocol.setup.JavaRuntimeDto
@@ -120,6 +122,16 @@ class SetupController(
         val json = objectMapper.writeValueAsString(status)
         emitter.send(SseEmitter.event().name("state").data(json))
     }
+
+    // ─── Java 运行时检测 ─────────────────────────────────
+
+    @GetMapping("/api/setup/java/runtimes")
+    fun javaRuntimes(
+        @RequestParam(defaultValue = "false") refresh: Boolean,
+    ): ServerJavaRuntimesResponse = ServerJavaRuntimesResponse(
+        runtimes = setupService.detectJavaRuntimes(refresh),
+        managedJavaRoot = AluerPaths.managedJavaRoot().toString(),
+    )
 
     // ─── Paper 版本与构建目录 ─────────────────────────────
 

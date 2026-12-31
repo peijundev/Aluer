@@ -32,24 +32,47 @@ object JavaRuntimeDetector {
             candidates.add(Path.of(envJavaHome, "bin", executableName))
         }
 
-        val roots = listOfNotNull(
+        val rootPaths = linkedSetOf(
             "/usr/lib/jvm",
+            "/usr/lib64/jvm",
             "/usr/java",
             "/opt/java",
             "/opt/jdk",
-            System.getProperty("user.home")?.let { "$it/.jdks" },
-            System.getProperty("user.home")?.let { "$it/.sdkman/candidates/java" },
+            "/opt/jdks",
             "/Library/Java/JavaVirtualMachines",
         )
-        var layoutRoots = listOfNotNull(
-            "/usr/lib/jvm",
-            "/usr/java",
-            "/opt/java",
-            System.getProperty("user.home")?.let { "$it/.jdks" },
-            System.getProperty("user.home")?.let { "$it/.sdkman/candidates/java" },
-        ).map { Path.of(it) }.filter { Files.isDirectory(it) }
+        val userHome = System.getProperty("user.home")?.trim().orEmpty()
+        if (userHome.isNotEmpty()) {
+            rootPaths += "$userHome/.jdks"
+            rootPaths += "$userHome/.sdkman/candidates/java"
+            rootPaths += "$userHome/.jenv/versions"
+        }
+        if (isWindows()) {
+            val vendorDirs = listOf(
+                "Java",
+                "Eclipse Adoptium",
+                "Microsoft",
+                "Zulu",
+                "BellSoft",
+                "Amazon Corretto",
+                "AdoptOpenJDK",
+                "Temurin",
+            )
+            listOfNotNull(System.getenv("ProgramFiles"), System.getenv("ProgramFiles(x86)"), System.getenv("ProgramW6432"))
+                .filter { it.isNotBlank() }
+                .flatMap { base -> vendorDirs.map { vendor -> Path.of(base, vendor).toString() } }
+                .forEach { rootPaths += it }
+            System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { local ->
+                rootPaths += Path.of(local, "Programs", "Eclipse Adoptium").toString()
+                rootPaths += Path.of(local, "Programs", "Microsoft", "jdk").toString()
+            }
+        }
+        val layoutRoots = rootPaths.map { Path.of(it) }.filter { Files.isDirectory(it) }
 
         for (root in layoutRoots) {
+            // 某些目录本身就是一个 JAVA_HOME（如 /opt/java）
+            candidates.add(root.resolve("bin").resolve(executableName))
+            candidates.add(root.resolve("Contents/Home/bin").resolve(executableName))
             runCatching {
                 Files.list(root).use { stream ->
                     stream.forEach { child ->

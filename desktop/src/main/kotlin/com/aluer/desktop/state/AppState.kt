@@ -1687,14 +1687,29 @@ class AppState(
         scope.launch { refreshServerJavaRuntimesInternal() }
     }
 
+    /** 部署向导中强制重新检测系统 Java 与 Aluer 托管 Java。 */
+    fun detectSetupJavaRuntimes() {
+        scope.launch {
+            refreshJavaRuntimesInternal(
+                path = "/api/setup/java/runtimes",
+                query = mapOf("refresh" to "true"),
+            )
+        }
+    }
+
     private suspend fun refreshServerJavaRuntimesInternal() {
+        refreshJavaRuntimesInternal("/api/server/java/runtimes")
+    }
+
+    private suspend fun refreshJavaRuntimesInternal(path: String, query: Map<String, String> = emptyMap()) {
+        _serverJavaRuntimes.update { it.copy(loading = true, error = null) }
         try {
-            val element = api().get("/api/server/java/runtimes")
+            val element = api().get(path, query)
             val runtimes = ServerModels.parseJavaRuntimes(element)
             _serverJavaRuntimes.value = DataState(data = runtimes, loading = false, error = null)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            // 仅刷新列表失败时不打扰用户
+            _serverJavaRuntimes.update { it.copy(loading = false, error = e.readable()) }
         }
     }
 

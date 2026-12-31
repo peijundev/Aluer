@@ -204,7 +204,7 @@ Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产
   - `cli` Profile 首次启动（onboarding 未完成且实例未初始化）时，在 Spring Shell 之前自动运行终端初始化向导（与 GUI 向导等价：启用自托管 → 选择 Paper 1.17+ 版本/build → 下载进度 → 展示 EULA 并要求输入 `agree`/`decline` → 自动初始化/注入 Agent/启动/RCON 接管 → 写入 `data/onboarding.json`）。非交互终端会跳过并提示改用 `wizard` 或 `selfhost install --version <版本> --accept-eula`；`ALUER_CLI_WIZARD=always|never` 可覆盖自动策略；
   - 关闭 GUI 窗口后关闭 Spring 上下文（含受管 Paper 服务端）并退出；
 - **首次启动部署向导**：欢迎页提供“部署本地服务端”和“连接已有引擎”入口，进入部署后先选择服务端品牌（Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge），再选择版本与构建/加载器。所有 Aluer 数据位于 `<Aluer所在目录>/data`（配置/状态/日志/缓存/环境 Profile/托管 Java/npm 缓存/报告），服务端实例位于 `<Aluer所在目录>/server/<实例ID>`（默认实例 `default`）；旧 `~/.aluer` 会自动迁移。部署流程：
-  1. 选择平台后加载上游目录（Paper/Folia/Velocity Fill v3、Purpur API、Fabric Meta、Forge/NeoForge Maven；支持预发布开关；缺少兼容 Java 时自动下载 Temurin 到 `data/java`）；
+  1. 选择平台后加载上游目录（Paper/Folia/Velocity Fill v3、Purpur API、Fabric Meta、Forge/NeoForge Maven；支持预发布开关）；同时自动检测系统 Java 并列出可用运行时，可选择本次部署使用的 Java（留空自动选择，缺少兼容 Java 时自动下载 Temurin 到 `data/java`）；
   2. 下载服务端/安装器并校验完整性（Forge/NeoForge 进入 `INSTALLING` 执行 `--installServer`），GUI 黑色安装终端实时显示安装日志与进度；
   3. 需要 Mojang EULA 的平台展示官方 EULA 正文，用户勾选同意后写入 `eula.txt`；选择“退出”不写 `eula.txt`、不初始化并关闭应用；Velocity 无需 EULA 自动跳过；
   4. 自动初始化服务端：写入 `server.properties`（开启 RCON、端口与随机强密码）或 `velocity.toml` → 注入对应 Agent（Bukkit 插件或平台原生 Agent Mod；缺少匹配产物时降级为 RCON/控制台托管）→ 启动服务端 → 等待就绪 → RCON 认证并执行 `list` 接管或控制台模式就绪（Velocity）；

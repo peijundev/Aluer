@@ -94,6 +94,28 @@ open class SelfHostedSetupService(
 
     // ─── 状态查询与订阅 ─────────────────────────────
 
+    /**
+     * 检测可供自托管部署选择的 Java 运行时。
+     *
+     * 默认合并系统 Java 与 Aluer 托管 Java；`refresh=true` 会绕过缓存重新扫描，
+     * 供部署向导的“重新检测”操作使用。
+     */
+    fun detectJavaRuntimes(refresh: Boolean = false): List<JavaRuntimeDto> {
+        val local = runCatching {
+            if (refresh) paperApiClient.refreshLocalJavaRuntimes() else paperApiClient.localJavaRuntimes()
+        }.getOrDefault(emptyList())
+        val managed = runCatching { managedJavaManager?.detectManagedRuntimes().orEmpty() }.getOrDefault(emptyList())
+        val combined = LinkedHashMap<String, JavaRuntimeDto>()
+        for (runtime in managed + local) {
+            val key = runCatching { Path.of(runtime.path).toAbsolutePath().normalize().toString() }
+                .getOrElse { runtime.path }
+            combined.putIfAbsent(key, runtime)
+        }
+        return combined.values.sortedWith(
+            compareByDescending<JavaRuntimeDto> { it.managed }.thenByDescending { it.majorVersion }.thenBy { it.path },
+        )
+    }
+
     open fun status(): SetupStatusDto {
         val snapshot = state
         val job = currentJob

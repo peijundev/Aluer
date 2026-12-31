@@ -43,7 +43,7 @@ Aluer 将 Minecraft 服务端部署、多实例托管、原生 Agent 采集、�
 
 | 能力 | 说明 |
 |---|---|
-| **多平台部署** | 解析 PaperMC Fill v3、Purpur、LeavesMC、Leaf Releases、Fabric Meta、Forge、NeoForge 上游目录；支持版本/构建/加载器选择、下载校验、Forge/NeoForge 安装器、EULA、Velocity 控制台模式与托管 Temurin Java |
+| **多平台部署** | 解析 PaperMC Fill v3、Purpur、LeavesMC、Leaf Releases、Fabric Meta、Forge、NeoForge 上游目录；支持版本/构建/加载器选择、系统 Java 检测与选择、下载校验、Forge/NeoForge 安装器、EULA、Velocity 控制台模式与托管 Temurin Java |
 | **多实例管理** | 创建、编辑、删除、启停、重启、控制台命令、服务器身份广播、玩家原生操作；同平台版本切换保留世界、配置、EULA 与插件/模组，失败自动回滚 |
 | **插件 / 模组管理** | 读取 `plugins/` 或 `mods/` 中的元数据，支持上传、启用/禁用、删除、SHA-256 校验、受保护 Agent 文件保护与重启生效提示 |
 | **服务器配置** | 编辑 `server.properties`（MOTD、服务器图标、正版验证、难度、白名单、最大玩家数等）与 `velocity.toml` 核心项，带校验与受保护键 |

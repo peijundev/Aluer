@@ -16,6 +16,47 @@ function phaseBadge(instance) {
   return { text: asText(instance.phase, "未配置"), level: "info" };
 }
 
+function JavaRuntimePicker({ runtimes, value, onChange, loading, error, onDetect, requiredMajor }) {
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+        <label style={{ flex: 1, minWidth: 220 }}>
+          Java 运行时
+          <select value={value} onChange={(e) => onChange(e.target.value)}>
+            <option value="">自动选择（按版本要求匹配，缺少时自动下载托管 Temurin）</option>
+            {runtimes.map((runtime) => {
+              const path = asText(runtime.path);
+              const major = asNumber(runtime.majorVersion, 0);
+              const incompatible = requiredMajor && major > 0 && major < requiredMajor;
+              return (
+                <option key={path} value={path} disabled={incompatible}>
+                  Java {major || asText(runtime.version, "?")}
+                  {runtime.version && major ? ` · ${asText(runtime.version)}` : ""}
+                  {runtime.vendor ? ` · ${asText(runtime.vendor)}` : ""}
+                  {runtime.managed ? " · Aluer 托管" : ""}
+                  {incompatible ? ` · 不满足 Java ≥ ${requiredMajor}` : ""}
+                  {` · ${path}`}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <Button variant="outlined" size="sm" loading={loading} onClick={onDetect}>
+          {loading ? "正在检测…" : "重新检测系统 Java"}
+        </Button>
+      </div>
+      <span className="muted" style={{ fontSize: 12 }}>
+        {loading
+          ? "正在扫描系统 Java 运行时…"
+          : runtimes.length > 0
+            ? `检测到 ${runtimes.length} 个 Java 运行时，可选择本次部署使用的 Java`
+            : "未检测到系统 Java；部署时将自动下载托管 Temurin"}
+      </span>
+      {error ? <span style={{ fontSize: 12, color: "var(--md-error)" }}>{error}</span> : null}
+    </div>
+  );
+}
+
 export default function ServerPage() {
   const { showSnackbar, refreshKey } = useConsole();
   const [instances, setInstances] = useState(null);
@@ -47,6 +88,10 @@ export default function ServerPage() {
   const [platformLoaders, setPlatformLoaders] = useState([]);
   const [pVersion, setPVersion] = useState("");
   const [pLoader, setPLoader] = useState("");
+  const [javaRuntimes, setJavaRuntimes] = useState([]);
+  const [javaPath, setJavaPath] = useState("");
+  const [javaDetectLoading, setJavaDetectLoading] = useState(false);
+  const [javaDetectError, setJavaDetectError] = useState("");
   const [addons, setAddons] = useState(null);
   const [addonBusy, setAddonBusy] = useState(false);
   const [addonMessage, setAddonMessage] = useState("");
@@ -139,6 +184,34 @@ export default function ServerPage() {
       clearInterval(timer);
     };
   }, [instanceId, selected?.serverRunning]);
+
+  const loadJavaRuntimes = useCallback(async () => {
+    setJavaDetectLoading(true);
+    setJavaDetectError("");
+    try {
+      const result = asRecord(await apiFetch("/api/setup/java/runtimes?refresh=true"));
+      const list = asArray(result.runtimes)
+        .map((item) => asRecord(item))
+        .filter((item) => asText(item.path));
+      setJavaRuntimes(list);
+      setJavaPath((current) => {
+        if (!current) return "";
+        return list.some((item) => asText(item.path) === current) ? current : "";
+      });
+    } catch (requestError) {
+      setJavaDetectError(requestError.message || "检测系统 Java 失败");
+    } finally {
+      setJavaDetectLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setJavaPath(selected ? asText(selected.javaPath) : "");
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (selected && !selected.eulaAcceptedAt) loadJavaRuntimes();
+  }, [selected?.id, selected?.eulaAcceptedAt, loadJavaRuntimes]);
 
   // 加载 Paper 版本目录
   const loadVersions = useCallback(async (prerelease = includePrereleases) => {
@@ -234,6 +307,7 @@ export default function ServerPage() {
       return;
     }
     const body = { version: selectedVersion, buildId: selectedBuildId ? Number(selectedBuildId) : null };
+    if (javaPath) body.javaPath = javaPath;
     const path = switchVersion
       ? `/api/server/instances/${encodeURIComponent(instanceId)}/version`
       : `/api/server/instances/${encodeURIComponent(instanceId)}/download`;
@@ -584,7 +658,7 @@ export default function ServerPage() {
     try {
       const result = await apiFetch(`/api/server/instances/${encodeURIComponent(instanceId)}/${restart ? "version" : "download"}`, {
         method: "POST", timeout: 40000,
-        body: { gameVersion: pVersion, version: pVersion, loaderVersion: pLoader || undefined },
+        body: { gameVersion: pVersion, version: pVersion, loaderVersion: pLoader || undefined, javaPath: javaPath || undefined },
       });
       showSnackbar(asText(asRecord(result).message, "已提交下载/安装任务"), "success");
       await loadInstances({ silent: true });
@@ -596,6 +670,7 @@ export default function ServerPage() {
   }
 
   const selectedSummary = versions.find((item) => asText(item.version) === selectedVersion);
+  const selectedPlatformVersion = platformVersions.find((item) => asText(item.version) === pVersion);
 
   return (
     <div className="page server-page">
@@ -797,6 +872,15 @@ export default function ServerPage() {
                             </select>
                           </label>
                         </div>
+                        <JavaRuntimePicker
+                          runtimes={javaRuntimes}
+                          value={javaPath}
+                          onChange={setJavaPath}
+                          loading={javaDetectLoading}
+                          error={javaDetectError}
+                          onDetect={loadJavaRuntimes}
+                          requiredMajor={asNumber(selectedPlatformVersion?.javaMinimum, 0) || null}
+                        />
                         <div>
                           <Button loading={busy === "download"} disabled={!pVersion || Boolean(busy)} onClick={() => downloadPlatform(false)}>
                             下载并安装 {selectedPlatform} {pVersion}
@@ -864,6 +948,17 @@ export default function ServerPage() {
                         已选择 Paper {asText(selectedSummary.version)} · Java ≥ {asNumber(selectedSummary.javaMinimum, 17)} · 支持状态 {asText(selectedSummary.supportStatus, "-")}
                       </p>
                     ) : null}
+                    <div style={{ marginTop: 12 }}>
+                      <JavaRuntimePicker
+                        runtimes={javaRuntimes}
+                        value={javaPath}
+                        onChange={setJavaPath}
+                        loading={javaDetectLoading}
+                        error={javaDetectError}
+                        onDetect={loadJavaRuntimes}
+                        requiredMajor={asNumber(selectedSummary?.javaMinimum, 0) || null}
+                      />
+                    </div>
                     <div style={{ marginTop: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
                       <Button loading={busy === "download"} disabled={!selectedVersion || Boolean(busy)} onClick={() => downloadSelected(false)}>
                         下载并安装 Paper {selectedVersion}

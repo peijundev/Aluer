@@ -43,7 +43,7 @@ The release artifact is a single self-contained **`aluer-serverutility.jar`**. I
 
 | Area | Summary |
 |---|---|
-| **Multi-platform deployment** | Resolves PaperMC Fill v3, Purpur, LeavesMC, Leaf Releases, Fabric Meta, Forge and NeoForge catalogs; version/build/loader selection, checksum verification, Forge/NeoForge installers, EULA flow, Velocity console mode and managed Temurin Java |
+| **Multi-platform deployment** | Resolves PaperMC Fill v3, Purpur, LeavesMC, Leaf Releases, Fabric Meta, Forge and NeoForge catalogs; version/build/loader selection, system Java detection and selection, checksum verification, Forge/NeoForge installers, EULA flow, Velocity console mode and managed Temurin Java |
 | **Multi-instance management** | Create, edit, delete, start, stop and restart instances; console commands, server-identity broadcasts, native player actions; same-platform version switching preserving world/config/EULA/addons with rollback on failure |
 | **Plugin / mod management** | Reads metadata from `plugins/` or `mods/`; upload, enable/disable, delete, SHA-256 verification, protected Agent file protection and restart-required notices |
 | **Server configuration** | Edits `server.properties` (MOTD, server icon, online mode, difficulty, whitelist, max players and more) and `velocity.toml` core options with validation and protected keys |
