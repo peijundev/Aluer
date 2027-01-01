@@ -27,6 +27,7 @@ import com.aluer.protocol.server.ServerPlatform
 import com.aluer.protocol.server.ServerUpdateInstanceRequest
 import com.aluer.protocol.setup.DownloadRequestDto
 import com.aluer.protocol.setup.SetupPhases
+import com.aluer.util.PortAllocator
 import com.aluer.service.RconClient
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -161,6 +162,13 @@ open class ServerInstanceManager(
             managedJavaManager = managedJavaManager,
             platformCatalog = platformCatalog,
             geyserProvisioner = geyserProvisioner,
+            portReservedProvider = {
+                store.list().asSequence()
+                    .filter { it.id != id }
+                    .flatMap { sequenceOf(it.state.serverPort, it.state.rconPort) }
+                    .filter { it in 1..65535 }
+                    .toSet()
+            },
         )
 
         fun shutdown() {
@@ -253,22 +261,32 @@ open class ServerInstanceManager(
         }
         request.serverPort?.let { if (it !in 1..65535) throw SetupValidationException("serverPort 无效: $it") }
         request.rconPort?.let { if (it !in 1..65535) throw SetupValidationException("rconPort 无效: $it") }
-        if (request.serverPort != null || request.rconPort != null) {
-            val suggested = store.nextSuggestedPorts()
-            val sp = request.serverPort ?: suggested.first
-            val rp = request.rconPort ?: suggested.second
-            store.validatePorts(sp, rp)
-        }
         val platform = ServerPlatform.fromIdOrDefault(request.platform)
         val version = request.gameVersion.trim().ifEmpty { request.paperVersion.trim() }
         if (version.isNotEmpty()) validateSupportedVersion(platform, version)
         val loaderVersion = request.loaderVersion.trim()
+        // 部署前探测其他实例与真实本机端口占用；冲突时自动向后选择可用端口。
+        val reservedPorts = store.list().asSequence()
+            .flatMap { sequenceOf(it.state.serverPort, it.state.rconPort) }
+            .filter { it in 1..65535 }
+            .toMutableSet()
+        fun choosePort(preferred: Int, field: String): Int {
+            val selected = try {
+                PortAllocator.selectAvailable(preferred, reservedPorts)
+            } catch (e: IllegalStateException) {
+                throw SetupException("无法为 $field 分配空闲端口", 500, e)
+            }
+            reservedPorts += selected
+            return selected
+        }
+        val allocatedServerPort = choosePort(request.serverPort ?: 25565, "serverPort")
+        val allocatedRconPort = choosePort(request.rconPort ?: 25575, "rconPort")
         val created = store.create(
             name = request.name.ifBlank { request.id.ifBlank { "${platform.displayName} 实例" } },
             id = requestedId,
             memoryMb = memory,
-            serverPort = request.serverPort,
-            rconPort = request.rconPort,
+            serverPort = allocatedServerPort,
+            rconPort = allocatedRconPort,
             autoStart = request.autoStart,
             paperVersion = version,
             platform = platform.id,
@@ -358,9 +376,9 @@ open class ServerInstanceManager(
         val version = (request.gameVersion ?: request.version).trim().ifEmpty { request.version.trim() }
         if (version.isEmpty()) throw SetupValidationException("缺少服务端版本 (gameVersion/version)")
         validateSupportedVersion(platform, version)
+        // 端口是否被本机占用由 setupService 在启动下载前自动探测并改选，避免直接拒绝部署。
         val sp = request.serverPort ?: instance.state.serverPort
         val rp = request.rconPort ?: instance.state.rconPort
-        store.validatePorts(sp, rp, excludeId = id)
         val memory = request.memoryMb ?: instance.state.memoryMb
         val serverDir = instance.state.serverDir.ifBlank { store.serverRoot.resolve(id).toAbsolutePath().normalize().toString() }
         val result = managed.setupService.startDownload(

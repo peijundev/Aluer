@@ -46,7 +46,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @Service
 class HookService(
-    private val acpEngineService: AcpEngineService
+    private val acpEngineService: AcpEngineService,
+    private val stateRepository: HookStateRepository,
 ) : HookAiPort {
     private val logger = LoggerFactory.getLogger(HookService::class.java)
 
@@ -55,6 +56,10 @@ class HookService(
 
     private val store = HookDefinitionStore()
     private val history = HookRunHistory(capacity = 200)
+
+    init {
+        restoreState()
+    }
 
     /** 异步 Hook 执行线程池（守护线程，避免阻塞告警处理链路）。 */
     private val executor = Executors.newFixedThreadPool(2) { runnable ->
@@ -72,13 +77,17 @@ class HookService(
 
     fun saveDefinition(definition: HookDefinition): HookDefinition {
         val saved = store.save(definition)
+        persistState()
         audit("HOOK_SAVED", "hook=${saved.id} point=${saved.point.id} agent=${saved.agentId.ifBlank { "unbound" }} enabled=${saved.enabled}")
         return saved
     }
 
     fun deleteDefinition(id: String): Boolean {
         val removed = store.delete(id)
-        if (removed) audit("HOOK_DELETED", "hook=$id")
+        if (removed) {
+            persistState()
+            audit("HOOK_DELETED", "hook=$id")
+        }
         return removed
     }
 
@@ -257,6 +266,7 @@ class HookService(
                     stopReason = outcome.stopReason
                 )
             )
+            persistState()
             audit("HOOK_EXECUTED", "hook=${definition.id} agent=${definition.agentId} stop=${outcome.stopReason} durationMs=${System.currentTimeMillis() - started}")
             return outcome
         } catch (e: Exception) {
@@ -273,6 +283,7 @@ class HookService(
                     durationMs = System.currentTimeMillis() - started
                 )
             )
+            persistState()
             audit("HOOK_FAILED", "hook=${definition.id} agent=${definition.agentId} error=${e.message}")
             return null
         } finally {
@@ -302,11 +313,41 @@ class HookService(
         else -> JsonPrimitive(value.toString())
     }
 
+    /** 启动时从 `<AluerDir>/data/state/hooks.json` 恢复定义与最近运行历史。 */
+    private fun restoreState() {
+        stateRepository.load()
+            .onSuccess { snapshot ->
+                if (snapshot.definitions.isNotEmpty()) store.restore(snapshot.definitions)
+                if (snapshot.runs.isNotEmpty()) history.restore(snapshot.runs)
+                if (snapshot.definitions.isNotEmpty() || snapshot.runs.isNotEmpty()) {
+                    logger.info("已恢复 {} 个 Hook 定义与 {} 条运行记录", snapshot.definitions.size, snapshot.runs.size)
+                }
+            }
+            .onFailure { e ->
+                logger.warn("加载 Hook 持久化状态失败，将以空状态启动: {}", e.message)
+            }
+    }
+
+    /** 将当前定义与运行历史原子落盘；失败只记录告警，不影响主流程。 */
+    private fun persistState() {
+        runCatching {
+            // recent() 返回最新在前，落盘按从旧到新保存，恢复时顺序一致
+            stateRepository.save(store.list(), history.recent(HISTORY_CAPACITY).reversed())
+        }.onFailure { e ->
+            logger.warn("保存 Hook 持久化状态失败: {}", e.message)
+        }
+    }
+
     private fun audit(action: String, details: String) {
         try {
             auditService?.logEvent("AI_HOOKS", "hooks", action, details)
         } catch (e: Exception) {
             logger.debug("写入 Hook 审计日志失败: {}", e.message)
         }
+    }
+
+    companion object {
+        /** 与 [HookRunHistory] 默认容量保持一致，落盘时保留全部最近记录。 */
+        private const val HISTORY_CAPACITY = 200
     }
 }

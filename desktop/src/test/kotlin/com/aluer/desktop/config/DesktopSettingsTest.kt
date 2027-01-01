@@ -14,11 +14,11 @@ import java.nio.file.attribute.PosixFilePermission
 /** 设置模型、命令行覆盖与持久化读写测试。 */
 class DesktopSettingsTest {
     @Test
-    fun `默认设置使用深色主题与本机 8080 引擎`() {
+    fun `默认设置使用浅色主题与本机 8080 引擎`() {
         val defaults = DesktopSettings()
         assertEquals("http://127.0.0.1:8080", defaults.engineUrl)
         assertEquals("", defaults.token)
-        assertTrue(defaults.darkTheme)
+        assertFalse(defaults.darkTheme)
         assertTrue(defaults.autoRefresh)
         assertEquals(5, defaults.refreshIntervalSeconds)
         assertFalse(defaults.embedded)
@@ -134,6 +134,46 @@ class DesktopSettingsTest {
     }
 
     @Test
+    fun `远程目标只在 REMOTE 且非回环时成立`() {
+        assertTrue(
+            DesktopSettings.isRemoteTarget(
+                DesktopSettings(engineUrl = "http://192.168.1.10:8080", launchMode = DesktopSettings.MODE_REMOTE)
+            )
+        )
+        assertFalse(
+            DesktopSettings.isRemoteTarget(
+                DesktopSettings(engineUrl = "http://127.0.0.1:8080", launchMode = DesktopSettings.MODE_REMOTE)
+            )
+        )
+        assertFalse(
+            DesktopSettings.isRemoteTarget(
+                DesktopSettings(engineUrl = "http://192.168.1.10:8080", launchMode = DesktopSettings.MODE_LOCAL)
+            )
+        )
+    }
+
+    @Test
+    fun `launchModeForUrl 按地址推断本地或远程`() {
+        assertEquals(DesktopSettings.MODE_LOCAL, DesktopSettings.launchModeForUrl("http://127.0.0.1:8080"))
+        assertEquals(DesktopSettings.MODE_LOCAL, DesktopSettings.launchModeForUrl("http://localhost:8080"))
+        assertEquals(DesktopSettings.MODE_REMOTE, DesktopSettings.launchModeForUrl("http://10.0.0.5:8080"))
+    }
+
+    @Test
+    fun `关闭时远程连接不停止远程服务端`() {
+        assertFalse(
+            DesktopSettings.shouldStopServersOnShutdown(
+                DesktopSettings(engineUrl = "http://10.0.0.5:8080", launchMode = DesktopSettings.MODE_REMOTE)
+            )
+        )
+        assertTrue(
+            DesktopSettings.shouldStopServersOnShutdown(
+                DesktopSettings(engineUrl = "http://127.0.0.1:8080", launchMode = DesktopSettings.MODE_LOCAL)
+            )
+        )
+    }
+
+    @Test
     fun `文件不存在与内容损坏时回退默认设置`(@TempDir tempDir: Path) {
         val missing = SettingsStore(tempDir.resolve("missing.json"))
         assertEquals(DesktopSettings(), missing.load())
@@ -153,7 +193,7 @@ class DesktopSettingsTest {
         val loaded = SettingsStore(path).load()
         assertEquals("http://127.0.0.1:9999", loaded.engineUrl)
         assertEquals(300, loaded.refreshIntervalSeconds)
-        assertTrue(loaded.darkTheme)
+        assertFalse(loaded.darkTheme)
     }
 
     @Test

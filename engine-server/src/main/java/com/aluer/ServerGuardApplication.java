@@ -34,10 +34,16 @@ public class ServerGuardApplication {
         // 在 Spring Boot / Logback 初始化前确定统一数据目录并迁移旧 ~/.aluer 数据
         AluerDataBootstrap.prepare();
         ResolvedStartup startup = AluerStartupProfiles.resolve(args);
+        String[] springArgs = startup.getArgs().toArray(new String[0]);
+        boolean serverProfile = startup.getServiceMode()
+            || AluerStartupProfiles.requestsServerProfile(springArgs, System.getenv(), System.getProperty("spring.profiles.active"));
         if (startup.getServiceMode()) {
             // SVC=1 强制服务模式：固定 server Profile，避免外部显式 Profile 意外启动 GUI/CLI。
             System.setProperty("spring.profiles.active", AluerProfiles.SERVER);
-            ServiceModeBootstrap.prepare(startup.getArgs().toArray(new String[0]));
+            ServiceModeBootstrap.prepare(springArgs);
+        } else if (serverProfile) {
+            // 显式 --spring.profiles.active=server 同样需要 API 令牌保护（默认监听 0.0.0.0）
+            ServiceModeBootstrap.prepareForServer(springArgs);
         }
         SpringApplication application = new SpringApplication(ServerGuardApplication.class);
         if (!startup.getProfiles().isEmpty()) {

@@ -38,10 +38,50 @@ class PathSandbox(
     /** 工作区根目录，保证为绝对规范化路径。 */
     val root: Path = root.toAbsolutePath().normalize()
 
-    /** 根目录的真实路径（若存在）；用于符号链接逃逸检查。 */
-    private val realRoot: Path = runCatching {
-        if (Files.exists(this.root)) this.root.toRealPath() else this.root
-    }.getOrElse { this.root }
+    /**
+     * 构造时确定的根目录真实位置基准。
+     *
+     * WHY：根目录可能在沙箱创建后才被创建或被替换为符号链接。构造时先算出「根目录应有的真实位置」
+     * （尚不存在时由最近存在的祖先真实路径拼回剩余段得到），每次校验再比对当前真实位置，位置变化即拒绝。
+     */
+    private val expectedRealRoot: Path = resolveRootRealPath(root)
+
+    /** 解析路径当前的 `real` 位置；不存在时用最近存在祖先的真实路径拼回剩余段。 */
+    private fun resolveRootRealPath(path: Path): Path {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            return try {
+                path.toRealPath()
+            } catch (e: IOException) {
+                throw PathSandboxException("无法解析工作区根目录真实位置: '$path' (${e.message})")
+            }
+        }
+        val tail = ArrayDeque<Path>()
+        var cursor: Path? = path
+        while (cursor != null && !Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
+            cursor.fileName?.let { tail.addFirst(it) }
+            cursor = cursor.parent
+        }
+        if (cursor == null) return path
+        val ancestorReal = try {
+            cursor.toRealPath()
+        } catch (e: IOException) {
+            throw PathSandboxException("无法解析工作区根目录父级真实位置: '$cursor' (${e.message})")
+        }
+        var resolved = ancestorReal
+        for (segment in tail) {
+            resolved = resolved.resolve(segment)
+        }
+        return resolved.normalize()
+    }
+
+    /** 校验根目录真实位置未在构造后发生变化，并返回当前真实根。 */
+    private fun resolveRealRoot(): Path {
+        val current = resolveRootRealPath(root)
+        if (current != expectedRealRoot) {
+            throw PathSandboxException("工作区根目录真实位置发生变化: '$root' -> $current（基准: $expectedRealRoot）")
+        }
+        return current
+    }
 
     /**
      * 校验并解析 Agent 传入的路径。
@@ -75,10 +115,7 @@ class PathSandbox(
      * 解析祖先真实路径后拼回剩余路径段再检查，从而覆盖“软链接父目录 + 新文件名”的逃逸方式。
      */
     private fun verifyRealPathInsideRoot(candidate: Path, rawPath: String) {
-        if (!Files.exists(realRoot)) {
-            // 根目录尚未创建时只做词法前缀校验；后续创建目录时仍会经过 resolve
-            return
-        }
+        val realRoot = resolveRealRoot()
         if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
             val real = try {
                 candidate.toRealPath()

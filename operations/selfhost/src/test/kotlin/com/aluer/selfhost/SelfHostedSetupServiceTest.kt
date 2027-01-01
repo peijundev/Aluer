@@ -16,12 +16,15 @@ import com.aluer.service.RconClient
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.net.DatagramSocket
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -615,6 +618,44 @@ class SelfHostedSetupServiceTest {
             assertEquals(SetupPhases.NOT_CONFIGURED, fix.stateStore.load()?.phase)
         } finally {
             fix.service.shutdown()
+        }
+    }
+
+    @Test
+    fun `部署首选端口被占用时自动改选其他空闲端口`(@TempDir tempDir: Path) {
+        val tcp = ServerSocket(0)
+        val udp = DatagramSocket(null)
+        val occupiedPort = tcp.localPort
+        udp.bind(InetSocketAddress(occupiedPort))
+        val paperApi = FakePaperApiClient(
+            runtimes = listOf(JavaRuntimeDto(path = "/fake/jdk21/bin/java", version = "21.0.2", majorVersion = 21)),
+            buildUrl = "http://127.0.0.1:1/paper.jar",
+            buildSize = 1000,
+            buildSha = "a".repeat(64),
+        )
+        val download = SlowCancelDownloadService()
+        val fix = fixture(tempDir, paperApi = paperApi, downloadService = download)
+        try {
+            val start = fix.service.startDownload(
+                DownloadRequestDto(
+                    version = "1.21.1",
+                    serverDir = tempDir.resolve("server").toString(),
+                    memoryMb = 1024,
+                    serverPort = occupiedPort,
+                    rconPort = occupiedPort + 1,
+                ),
+            )
+            assertNotNull(start.job)
+            assertNotEquals(occupiedPort, start.status.serverPort, "被占用端口应自动跳过")
+            assertNotEquals(start.status.serverPort, start.status.rconPort, "自动选出的服务端与 RCON 端口不能重复")
+            val saved = fix.stateStore.load()
+            assertNotEquals(occupiedPort, saved?.serverPort)
+            assertTrue(fix.logs.entries.any { it.message.contains("端口自动调整") })
+            fix.service.cancelActiveTask()
+        } finally {
+            fix.service.shutdown()
+            udp.close()
+            tcp.close()
         }
     }
 

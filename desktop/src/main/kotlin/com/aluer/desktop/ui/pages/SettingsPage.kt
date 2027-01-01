@@ -47,6 +47,7 @@ import com.aluer.desktop.config.SettingsStore
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.embedded.EmbeddedState
 import com.aluer.desktop.state.AppState
+import com.aluer.desktop.ui.LocalFilePicker
 import com.aluer.desktop.ui.AluerSpacing
 import com.aluer.desktop.ui.InlineErrorBanner
 import com.aluer.desktop.ui.KeyValueRow
@@ -310,25 +311,55 @@ fun SettingsPage(appState: AppState) {
                     SeverityBadge(text = label, severityKey = severity)
                 },
             ) {
-                OutlinedTextField(
-                    value = jarPath,
-                    onValueChange = { jarPath = it },
+                val embeddedEditable = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("引擎 JAR 路径") },
-                    placeholder = { Text("留空自动查找构建目录中的可执行 JAR") },
-                    singleLine = true,
-                    enabled = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting,
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                ) {
+                    OutlinedTextField(
+                        value = jarPath,
+                        onValueChange = { jarPath = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("引擎 JAR 路径") },
+                        placeholder = { Text("留空自动查找构建目录中的可执行 JAR") },
+                        singleLine = true,
+                        enabled = embeddedEditable,
+                    )
+                    OutlinedButton(
+                        enabled = embeddedEditable,
+                        onClick = {
+                            LocalFilePicker.chooseFile(
+                                title = "选择引擎 JAR",
+                                extensions = listOf("jar"),
+                                description = "JAR 文件",
+                                initialPath = jarPath,
+                            )?.let { jarPath = it }
+                        },
+                    ) { Text("选择文件…") }
+                }
                 Spacer(Modifier.height(AluerSpacing.sm))
-                OutlinedTextField(
-                    value = workingDir,
-                    onValueChange = { workingDir = it },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("工作目录") },
-                    placeholder = { Text("留空使用当前进程工作目录") },
-                    singleLine = true,
-                    enabled = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting,
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                ) {
+                    OutlinedTextField(
+                        value = workingDir,
+                        onValueChange = { workingDir = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("工作目录") },
+                        placeholder = { Text("留空使用当前进程工作目录") },
+                        singleLine = true,
+                        enabled = embeddedEditable,
+                    )
+                    OutlinedButton(
+                        enabled = embeddedEditable,
+                        onClick = {
+                            LocalFilePicker.chooseDirectory("选择引擎工作目录", workingDir)?.let { workingDir = it }
+                        },
+                    ) { Text("选择目录…") }
+                }
                 Spacer(Modifier.height(AluerSpacing.sm))
                 OutlinedTextField(
                     value = portText,

@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
@@ -161,6 +164,28 @@ class BedrockCoreTest {
             assertFalse(manager.isRunning())
         } finally {
             manager.shutdown()
+        }
+    }
+
+    @Test
+    fun `BedrockDownloader 使用 Firefox 浏览器 UA 下载`() {
+        val seenUserAgent = AtomicReference<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/file.bin") { exchange ->
+            seenUserAgent.set(exchange.requestHeaders.getFirst("User-Agent"))
+            val bytes = "ok".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val body = BedrockDownloader().fetchText("http://127.0.0.1:${server.address.port}/file.bin")
+            assertEquals("ok", body)
+            val ua = seenUserAgent.get().orEmpty()
+            assertTrue(ua.startsWith("Mozilla/5.0"), "UA 应为 Firefox 浏览器格式: $ua")
+            assertTrue(ua.contains("Firefox/"), "UA 应包含 Firefox 版本: $ua")
+        } finally {
+            server.stop(0)
         }
     }
 

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aluer.desktop.data.JavaRuntime
 import com.aluer.desktop.data.PaperBuildSummary
 import com.aluer.desktop.data.PaperVersionSummary
@@ -68,8 +69,11 @@ import com.aluer.desktop.ui.ConfirmDialog
 import com.aluer.desktop.ui.EmptyState
 import com.aluer.desktop.ui.InlineErrorBanner
 import com.aluer.desktop.ui.JavaRuntimeSelector
+import com.aluer.desktop.ui.canAcceptEula
+import com.aluer.desktop.ui.isEulaScrolledToBottom
 import com.aluer.desktop.ui.KeyValueRow
 import com.aluer.desktop.ui.LoadingState
+import com.aluer.desktop.ui.LocalFilePicker
 import com.aluer.desktop.ui.SectionCard
 import com.aluer.desktop.ui.SeverityBadge
 import com.aluer.desktop.ui.log.LogPalette
@@ -687,13 +691,34 @@ private fun InstallOrEulaPanel(
                         loading = javaRuntimesState.loading,
                         requiredMajor = summary.javaMinimum,
                     )
-                    OutlinedTextField(
-                        value = javaPath,
-                        onValueChange = { javaPath = it; localError = null },
-                        label = { Text("手动指定 Java 路径（可选）") },
-                        singleLine = true,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = javaPath,
+                            onValueChange = { javaPath = it; localError = null },
+                            label = { Text("手动指定 Java 路径（可选）") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val extensions = if (System.getProperty("os.name").orEmpty().lowercase().contains("win")) {
+                                    listOf("exe")
+                                } else {
+                                    emptyList()
+                                }
+                                LocalFilePicker.chooseFile(
+                                    title = "选择 Java 可执行文件",
+                                    extensions = extensions,
+                                    description = "Java 可执行文件",
+                                    initialPath = javaPath,
+                                )?.let { javaPath = it; localError = null }
+                            },
+                        ) { Text("选择文件…") }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
@@ -878,53 +903,148 @@ private fun EulaPanel(
     eulaState: DataState<com.aluer.desktop.data.EulaDocument>,
     busy: Set<String>,
 ) {
-    var agreed by remember { mutableStateOf(false) }
-    LaunchedEffect(instance.id) { appState.loadEula() }
     val preserved = instance.eulaAcceptedAt != null
+    val eula = eulaState.data
+    val eulaText = eula?.text.orEmpty()
+    val hasText = eulaText.isNotBlank()
+    var agreed by remember(instance.id, eulaText) { mutableStateOf(false) }
+    var reachedBottom by remember(instance.id, eulaText) { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val busyAgree = "server-eula-agree-${instance.id}" in busy
+    val atBottom = isEulaScrolledToBottom(scrollState.value, scrollState.maxValue)
+    val readyToAgree = canAcceptEula(eulaText, reachedBottom)
+    val canAgree = readyToAgree && agreed && !busyAgree && eula != null
+
+    LaunchedEffect(instance.id) { appState.loadEula() }
+    LaunchedEffect(eulaText) {
+        scrollState.scrollTo(0)
+        if (hasText && atBottom) reachedBottom = true
+    }
+    LaunchedEffect(scrollState.value, scrollState.maxValue, eulaText) {
+        if (canAcceptEula(eulaText, reachedBottom = atBottom)) reachedBottom = true
+    }
+
     SectionCard(
         title = "Minecraft EULA · ${instance.name}",
-        subtitle = if (preserved) "该实例此前已同意 EULA（版本切换保留）；继续即可重新初始化服务端" else "请阅读并明确同意 Minecraft EULA 后才会写入 eula.txt 并继续初始化",
+        subtitle = if (preserved) "该实例此前已同意 EULA（版本切换保留）；继续即可重新初始化服务端"
+        else "在继续初始化前，请完整阅读以下协议；滚动至文档底部并勾选同意后，才会写入 eula.txt 并启动初始化。",
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!preserved) {
-                val eula = eulaState.data
                 when {
                     eulaState.loading && eula == null -> LoadingState(text = "正在获取官方 EULA…")
-                    eulaState.error != null && eula == null -> InlineErrorBanner(message = "获取 EULA 失败，请检查网络后重试。", details = eulaState.error, onRetry = { appState.loadEula() })
+                    eulaState.error != null && eula == null -> InlineErrorBanner(
+                        message = "获取 EULA 失败，请检查网络后重试。",
+                        details = eulaState.error,
+                        onRetry = { appState.loadEula() },
+                    )
                     eula != null -> {
                         Surface(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                            modifier = Modifier.fillMaxWidth().height(300.dp),
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
-                            Text(
-                                text = eula.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(AluerSpacing.md).verticalScroll(rememberScrollState()),
-                            )
+                            Column(Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "MINECRAFT END USER LICENSE AGREEMENT",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 0.5.sp),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            "官方文档来源：${eula.sourceUrl.ifBlank { "https://www.minecraft.net/eula" }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    SeverityBadge(
+                                        text = when {
+                                            !hasText -> "文本为空"
+                                            reachedBottom -> "已阅读至底部"
+                                            else -> "请阅读至底部"
+                                        },
+                                        severityKey = if (reachedBottom) "success" else "warning",
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                if (hasText) {
+                                    Text(
+                                        text = eulaText,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .verticalScroll(scrollState)
+                                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                                    )
+                                } else {
+                                    Text(
+                                        "当前 EULA 文本为空，无法确认已完整阅读。请重新获取协议文本后再继续。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(18.dp),
+                                    )
+                                }
+                            }
                         }
-                        Text(
-                            "来源：${eula.sourceUrl.ifBlank { "https://www.minecraft.net/eula" }}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = agreed, onCheckedChange = { agreed = it })
-                            Text("我已阅读并同意 Minecraft EULA", style = MaterialTheme.typography.bodySmall)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (readyToAgree) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (readyToAgree) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(
+                                    checked = agreed,
+                                    onCheckedChange = { agreed = it },
+                                    enabled = readyToAgree && !busyAgree,
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "我已完整阅读并同意 Minecraft EULA 的全部条款",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (readyToAgree) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        when {
+                                            !hasText -> "协议文本不可用，无法确认阅读。"
+                                            !reachedBottom -> "请先将协议全文滚动至最底部，之后才能勾选同意。"
+                                            else -> "已到达文档底部；同意后 Aluer 会写入 eula.txt 并继续初始化。"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (readyToAgree) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
-                    val busyAgree = "server-eula-agree-${instance.id}" in busy
                     Button(
                         onClick = { appState.agreeServerEula(instance.id) },
-                        enabled = agreed && !busyAgree,
+                        enabled = canAgree,
                     ) { Text(if (busyAgree) "正在提交…" else "同意并继续") }
                     OutlinedButton(onClick = { appState.declineServerEula(instance.id) }) { Text("暂不接受（退出）") }
                 }
             } else {
-                val busyAgree = "server-eula-agree-${instance.id}" in busy
                 Button(
                     onClick = { appState.agreeServerEula(instance.id) },
                     enabled = !busyAgree,
@@ -1315,6 +1435,16 @@ private fun ServerConfigCard(
                                 label = { Text("本地 PNG 文件路径") },
                                 singleLine = true,
                             )
+                            OutlinedButton(
+                                onClick = {
+                                    LocalFilePicker.chooseFile(
+                                        title = "选择服务器图标",
+                                        extensions = listOf("png"),
+                                        description = "PNG 图片",
+                                        initialPath = iconPath,
+                                    )?.let { iconPath = it }
+                                },
+                            ) { Text("选择文件…") }
                             OutlinedButton(
                                 enabled = iconPath.isNotBlank() && "server-icon-upload-${instance.id}" !in busy,
                                 onClick = { appState.uploadServerIcon(instance.id, iconPath) },
@@ -1950,13 +2080,34 @@ private fun PlatformInstallPanel(
                 loading = javaRuntimesState.loading,
                 requiredMajor = requiredJavaMajor,
             )
-            OutlinedTextField(
-                value = javaPath,
-                onValueChange = { javaPath = it; localError = null },
-                label = { Text("手动指定 Java 路径（可选）") },
-                singleLine = true,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = javaPath,
+                    onValueChange = { javaPath = it; localError = null },
+                    label = { Text("手动指定 Java 路径（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val extensions = if (System.getProperty("os.name").orEmpty().lowercase().contains("win")) {
+                            listOf("exe")
+                        } else {
+                            emptyList()
+                        }
+                        LocalFilePicker.chooseFile(
+                            title = "选择 Java 可执行文件",
+                            extensions = extensions,
+                            description = "Java 可执行文件",
+                            initialPath = javaPath,
+                        )?.let { javaPath = it; localError = null }
+                    },
+                ) { Text("选择文件…") }
+            }
             localError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             val downloading = "server-download-${instance.id}" in busy
             Button(
@@ -2058,6 +2209,16 @@ internal fun ServerAddonsCard(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
+                OutlinedButton(
+                    onClick = {
+                        LocalFilePicker.chooseFile(
+                            title = "选择${kindLabel}文件",
+                            extensions = extensions,
+                            description = kindLabel,
+                            initialPath = uploadPath,
+                        )?.let { uploadPath = it }
+                    },
+                ) { Text("选择文件…") }
                 OutlinedButton(
                     enabled = uploadPath.isNotBlank() && "server-addon-upload-${instance.id}" !in busy,
                     onClick = { appState.uploadServerAddon(instance.id, uploadPath) },

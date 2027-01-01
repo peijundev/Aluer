@@ -103,6 +103,8 @@ class BedrockDownloader(
         val requestBuilder = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(60))
             .header("User-Agent", userAgent)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "en-US,en;q=0.5")
             .GET()
         headers.forEach { (key, value) ->
             if (!key.equals("User-Agent", true)) requestBuilder.header(key, value)
@@ -177,7 +179,10 @@ class BedrockDownloader(
     fun md5(path: Path): String = digestHex(path, "MD5")
 
     companion object {
-        const val USER_AGENT = "Aluer-ServerUtility/6.0 (+https://github.com/AluerMC)"
+        /** 模拟桌面 Firefox，避免 CDN/WAF 将自动化客户端 UA 直接重置连接。 */
+        const val FIREFOX_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0"
+        const val USER_AGENT = FIREFOX_USER_AGENT
         private val STUCK_REPORT = Any()
 
         fun defaultHttpClient(): HttpClient = HttpClient.newBuilder()

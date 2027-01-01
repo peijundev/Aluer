@@ -3,6 +3,7 @@ package com.aluer.selfhost
 import com.aluer.protocol.server.ServerPlatform
 import com.aluer.selfhost.platform.PlatformVersionRules
 import com.aluer.selfhost.platform.PlatformCatalogService
+import com.aluer.selfhost.platform.PlatformArtifactDownloader
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -15,6 +16,7 @@ import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipOutputStream
 
 class PlatformSupportTest {
@@ -121,6 +123,37 @@ class PlatformSupportTest {
         assertTrue(content.contains("motd = \"Hello \\\"Velocity\\\"\""))
         assertTrue(content.contains("bind = \"0.0.0.0:25565\""))
         assertEquals("0.0.0.0:25565", VelocityConfigStore.read(dir)["bind"])
+    }
+
+    @Test
+    fun `平台产物下载使用 Firefox 浏览器 UA`(@TempDir tempDir: Path) {
+        val seenUserAgent = AtomicReference<String>()
+        val seenAccept = AtomicReference<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/artifact.jar") { exchange ->
+            seenUserAgent.set(exchange.requestHeaders.getFirst("User-Agent"))
+            seenAccept.set(exchange.requestHeaders.getFirst("Accept"))
+            val bytes = "jar-bytes".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val result = PlatformArtifactDownloader().download(
+                url = "http://127.0.0.1:${server.address.port}/artifact.jar",
+                fileName = "artifact.jar",
+                serverDir = tempDir.resolve("server"),
+            )
+            assertEquals("jar-bytes".toByteArray().size.toLong(), result.size)
+            assertTrue(PaperApiClient.DOWNLOAD_USER_AGENT.startsWith("Mozilla/5.0"))
+            assertTrue(PaperApiClient.DOWNLOAD_USER_AGENT.contains("Firefox/"))
+            val ua = seenUserAgent.get().orEmpty()
+            assertTrue(ua.startsWith("Mozilla/5.0"), "下载 UA 应为 Firefox 格式: $ua")
+            assertTrue(ua.contains("Firefox/"), "下载 UA 应包含 Firefox 版本: $ua")
+            assertEquals("*/*", seenAccept.get())
+        } finally {
+            server.stop(0)
+        }
     }
 
     private fun jarWith(entries: Map<String, String>): ByteArray {

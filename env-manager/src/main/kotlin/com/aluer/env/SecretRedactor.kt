@@ -268,6 +268,112 @@ class SecretRedactor(private val mask: String = DEFAULT_MASK) {
         )
     }
 
+    /**
+     * 判断值是否为本脱敏器生成的掩码。
+     *
+     * WHY：管理端读取的是脱敏后的 Profile，编辑保存时会把掩码原样回传；保存前必须能识别
+     * 这类占位，才能用磁盘上的真实值替换回去，避免密钥被 `***REDACTED***` 覆盖。
+     */
+    fun isRedactionMask(value: String): Boolean = value.trim() == mask
+
+    /**
+     * 合并「客户端回传的（可能已脱敏）Profile」与磁盘已有 Profile。
+     *
+     * 合并规则：
+     * 1. `env.vars`、MCP `env`、ACP `envVars` 中值等于掩码且旧值存在时沿用旧值；
+     *    空字符串仍表示显式清空，键缺失仍表示删除。
+     * 2. 文本字段（description、engine.baseUrl、MCP/ACP command/args/url/cwd）若含掩码，
+     *    且旧值存在且不含掩码，则整字段沿用旧值——掩码无法还原明文，保守保留旧值。
+     * 3. MCP 服务器按 name 匹配、ACP Agent 按 id 匹配；新增项原样保留。
+     *
+     * @param existing 磁盘上已有的 Profile；不存在时原样返回 [incoming]
+     */
+    fun mergeRedactedProfile(
+        incoming: EnvironmentProfile,
+        existing: EnvironmentProfile?
+    ): EnvironmentProfile {
+        if (existing == null) return incoming
+
+        fun mergeMap(incomingMap: Map<String, String>, existingMap: Map<String, String>): Map<String, String> {
+            if (incomingMap.isEmpty()) return incomingMap
+            val result = LinkedHashMap<String, String>(incomingMap.size)
+            for ((key, value) in incomingMap) {
+                result[key] = if (isRedactionMask(value) && existingMap.containsKey(key)) {
+                    existingMap.getValue(key)
+                } else {
+                    value
+                }
+            }
+            return result
+        }
+
+        fun mergeText(incomingValue: String, existingValue: String): String {
+            if (incomingValue.isEmpty() || !incomingValue.contains(mask)) return incomingValue
+            return if (existingValue.isNotEmpty() && !existingValue.contains(mask)) existingValue else incomingValue
+        }
+
+        fun mergeArgs(incomingArgs: List<String>, existingArgs: List<String>): List<String> {
+            if (incomingArgs.none { it.contains(mask) }) return incomingArgs
+            if (existingArgs.isNotEmpty() && existingArgs.none { it.contains(mask) }) return existingArgs
+            return if (existingArgs.size == incomingArgs.size) {
+                incomingArgs.mapIndexed { index, value -> mergeText(value, existingArgs[index]) }
+            } else {
+                incomingArgs
+            }
+        }
+
+        val existingMcpByName = existing.mcpServers.associateBy { it.name }
+        val existingAgentById = existing.acpAgents.associateBy { it.id }
+
+        return incoming.copy(
+            description = mergeText(incoming.description, existing.description),
+            engine = incoming.engine.copy(
+                baseUrl = mergeText(incoming.engine.baseUrl, existing.engine.baseUrl)
+            ),
+            env = incoming.env.copy(
+                vars = mergeMap(incoming.env.vars, existing.env.vars)
+            ),
+            mcpServers = incoming.mcpServers.mapIndexed { index, server ->
+                val old = if (server.name.isNotBlank()) {
+                    existingMcpByName[server.name]
+                } else if (existing.mcpServers.size == incoming.mcpServers.size) {
+                    existing.mcpServers.getOrNull(index)
+                } else {
+                    null
+                }
+                if (old == null) {
+                    server
+                } else {
+                    server.copy(
+                        command = mergeText(server.command, old.command),
+                        args = mergeArgs(server.args, old.args),
+                        env = mergeMap(server.env, old.env),
+                        url = mergeText(server.url, old.url)
+                    )
+                }
+            },
+            acpAgents = incoming.acpAgents.mapIndexed { index, agent ->
+                val old = if (agent.id.isNotBlank()) {
+                    existingAgentById[agent.id]
+                } else if (existing.acpAgents.size == incoming.acpAgents.size) {
+                    existing.acpAgents.getOrNull(index)
+                } else {
+                    null
+                }
+                if (old == null) {
+                    agent
+                } else {
+                    agent.copy(
+                        command = mergeText(agent.command, old.command),
+                        args = mergeArgs(agent.args, old.args),
+                        cwd = mergeText(agent.cwd, old.cwd),
+                        envVars = mergeMap(agent.envVars, old.envVars)
+                    )
+                }
+            }
+        )
+    }
+
     /** 单行文本脱敏：JSON 键值 -> 环境变量赋值 -> YAML 键值 -> HTTP 认证头。 */
     private fun redactLine(line: String, refs: Set<String>): String {
         if (line.isEmpty()) return line

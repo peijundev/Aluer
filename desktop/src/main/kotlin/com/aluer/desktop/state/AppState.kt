@@ -1747,16 +1747,26 @@ class AppState(
         val key = "app-shutdown"
         if (key in _busyActions.value) return
         _busyActions.update { it + key }
+        val stopServers = DesktopSettings.shouldStopServersOnShutdown(_settings.value)
         val taskId = beginTask(
             key = key,
             title = "关闭 Aluer",
-            subtitle = "停止所有服务器并退出桌面与引擎",
-            message = "正在停止所有运行中的服务器…",
+            subtitle = if (stopServers) "停止所有服务器并退出桌面与引擎" else "断开远程连接并退出桌面客户端",
+            message = if (stopServers) "正在停止所有运行中的服务器…" else "正在断开远程连接…",
             logSources = setOf(LogSources.MINECRAFT),
         )
         scope.launch {
             bindCurrentTask(taskId, key)
             try {
+                if (!stopServers) {
+                    // 远程模式只关闭本地桌面客户端，不能停止远程主机上的服务端
+                    logTask(taskId, LogLevels.INFO, "远程模式：不会停止远程引擎或远程服务端")
+                    updateTask(taskId, message = "正在关闭桌面客户端…", progress = 1f)
+                    finishTask(taskId, true, "已断开远程连接，正在退出 Aluer")
+                    delay(900L)
+                    onExit()
+                    return@launch
+                }
                 val result = stopAllServersInternal(taskId)
                 logTask(taskId, LogLevels.INFO, "正在关闭桌面与引擎…")
                 updateTask(taskId, message = "正在关闭桌面与引擎…", progress = 1f)
@@ -3352,10 +3362,7 @@ class AppState(
     }
 
     /** 当前连接是否指向非本机回环的远程引擎。 */
-    private fun isRemoteConnection(): Boolean {
-        val current = _settings.value
-        return current.launchMode == DesktopSettings.MODE_REMOTE && !DesktopSettings.isLoopbackUrl(current.engineUrl)
-    }
+    private fun isRemoteConnection(): Boolean = DesktopSettings.isRemoteTarget(_settings.value)
 
     fun loadPaperVersions(includePrereleases: Boolean = false) {
         _paperVersions.value = DataState(loading = true, data = _paperVersions.value.data)
@@ -3937,7 +3944,7 @@ class AppState(
 
     // ─── 设置、主题与连接测试 ───────────────────────────
 
-    /** 切换深浅主题并立即持久化；默认深色主题在 [DesktopSettings] 中定义。 */
+    /** 切换深浅主题并立即持久化；默认浅色主题在 [DesktopSettings] 中定义。 */
     fun toggleTheme() {
         persistQuietly(_settings.value.copy(darkTheme = !_settings.value.darkTheme))
     }
@@ -3992,8 +3999,17 @@ class AppState(
             notify("内嵌引擎端口必须在 0–65535 之间", "warning")
             return false
         }
-        val normalized = updated.copy(engineUrl = updated.engineUrl.trim().trimEnd('/')).normalized()
         val old = _settings.value
+        val normalizedUrl = updated.engineUrl.trim().trimEnd('/')
+        // 地址变化且调用方未显式改模式时（如设置页 settings.copy），按新地址重算连接模式，
+        // 避免把远程引擎继续标记为 LOCAL（向导会误用本机目录）；显式切模式的调用方（连接已有引擎）保持不变。
+        val inferredMode = when {
+            updated.embedded -> DesktopSettings.MODE_LOCAL
+            old.engineUrl != normalizedUrl && updated.launchMode == old.launchMode ->
+                DesktopSettings.launchModeForUrl(normalizedUrl)
+            else -> updated.launchMode
+        }
+        val normalized = updated.copy(engineUrl = normalizedUrl, launchMode = inferredMode).normalized()
         return try {
             settingsStore.save(normalized)
             _settings.value = normalized

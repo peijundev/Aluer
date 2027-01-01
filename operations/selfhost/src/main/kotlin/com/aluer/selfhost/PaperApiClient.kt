@@ -377,6 +377,10 @@ open class PaperApiClient(
         const val DEFAULT_API_BASE_URL = "https://fill.papermc.io/v3"
         const val DEFAULT_PREFERRED_VERSION = ""
         const val USER_AGENT = "AluerServerGuard/6.0.0 (selfhost)"
+
+        /** 文件/网页下载使用 Firefox 浏览器 UA，API 请求仍保留 Aluer 产品 UA。 */
+        const val DOWNLOAD_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0"
         private const val RUNTIME_CACHE_TTL_MS = 60_000L
         private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(15)
         private val PRERELEASE_VERSION_REGEX =

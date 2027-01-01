@@ -100,4 +100,22 @@ class ApiTokenFilterTest {
         assertEquals(401, wrongResponse.status)
         assertFalse(wrongCalled)
     }
+
+    @Test
+    fun `blank token rejects non loopback api clients but keeps probes open`() {
+        val filter = filterWithToken("")
+
+        val remoteRequest = MockHttpServletRequest("GET", "/api/agents").apply {
+            remoteAddr = "192.168.1.50"
+        }
+        assertFalse(filter.shouldNotFilter(remoteRequest))
+        val (response, called) = runFilter(filter, remoteRequest)
+        assertEquals(401, response.status)
+        assertFalse(called)
+
+        val remoteProbe = MockHttpServletRequest("GET", "/api/health/ready").apply {
+            remoteAddr = "192.168.1.50"
+        }
+        assertTrue(filter.shouldNotFilter(remoteProbe))
+    }
 }

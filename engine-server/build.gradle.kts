@@ -13,6 +13,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.spring.boot)
+    kotlin("plugin.lombok")
 }
 
 java {
@@ -89,6 +90,7 @@ dependencies {
 
     testImplementation(libs.spring.boot.starter.test)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation(kotlin("test"))
 }
 
 springBoot {

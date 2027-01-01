@@ -15,6 +15,7 @@ import com.aluer.protocol.setup.SetupJobDto
 import com.aluer.protocol.setup.SetupJobStatus
 import com.aluer.protocol.setup.SetupPhases
 import com.aluer.protocol.setup.SetupStatusDto
+import com.aluer.util.PortAllocator
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.SecureRandom
@@ -66,6 +67,8 @@ open class SelfHostedSetupService(
     private val platformCatalog: PlatformCatalogService? = null,
     private val platformDownloader: PlatformArtifactDownloader = PlatformArtifactDownloader(),
     private val geyserProvisioner: GeyserProvisioner = GeyserProvisioner(),
+    /** 其他实例已保留的端口；部署时优先避开这些端口，避免与已存在实例冲突。 */
+    private val portReservedProvider: () -> Set<Int> = { emptySet() },
 ) {
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<(SetupStatusDto) -> Unit>()
@@ -264,13 +267,46 @@ open class SelfHostedSetupService(
                 "memoryMb 超出范围（${MinecraftServerProcessManager.MIN_MEMORY_MB}-${MinecraftServerProcessManager.MAX_MEMORY_MB}）: $memoryMb",
             )
         }
-        val serverPort = request.serverPort.takeIf { it > 0 } ?: 25565
-        val rconPort = request.rconPort.takeIf { it > 0 } ?: 25575
-        if (serverPort !in 1..65535) throw SetupValidationException("serverPort 无效: $serverPort")
-        if (rconPort !in 1..65535) throw SetupValidationException("rconPort 无效: $rconPort")
-        if (serverPort == rconPort) throw SetupValidationException("serverPort 与 rconPort 不能相同: $serverPort")
+        val requestedServerPort = request.serverPort.takeIf { it > 0 } ?: 25565
+        val requestedRconPort = request.rconPort.takeIf { it > 0 } ?: 25575
+        if (requestedServerPort !in 1..65535) throw SetupValidationException("serverPort 无效: $requestedServerPort")
+        if (requestedRconPort !in 1..65535) throw SetupValidationException("rconPort 无效: $requestedRconPort")
+        if (requestedServerPort == requestedRconPort) throw SetupValidationException("serverPort 与 rconPort 不能相同: $requestedServerPort")
         if (request.installFloodgate && !request.installGeyser) {
             throw SetupValidationException("安装 Floodgate 需要同时勾选安装 Geyser")
+        }
+        val requestedGeyserRaw = request.geyserBedrockPort
+        if (request.installGeyser && requestedGeyserRaw != null &&
+            (requestedGeyserRaw == requestedServerPort || requestedGeyserRaw == requestedRconPort)
+        ) {
+            throw SetupValidationException("Geyser Bedrock 端口不能与服务端或 RCON 端口相同: $requestedGeyserRaw")
+        }
+        val requestedGeyserPort = if (request.installGeyser) {
+            (request.geyserBedrockPort ?: GeyserProvisioner.DEFAULT_BEDROCK_PORT).also {
+                if (it !in 1..65535) throw SetupValidationException("geyserBedrockPort 无效: $it")
+            }
+        } else null
+
+        // 部署前同时检查实例保留端口与本机 TCP/UDP 占用，被占用时自动改用其他空闲端口。
+        val usedPorts = runCatching { portReservedProvider() }.getOrDefault(emptySet()).toMutableSet()
+        val portNotes = ArrayList<String>()
+        fun choosePort(preferred: Int, label: String): Int {
+            val selected = try {
+                PortAllocator.selectAvailable(preferred, usedPorts)
+            } catch (e: IllegalStateException) {
+                throw SetupException("无法为 $label 分配空闲端口", 500, e)
+            }
+            if (selected != preferred) {
+                portNotes += "$label 首选端口 $preferred 已被占用，自动改用 $selected"
+            }
+            usedPorts += selected
+            return selected
+        }
+        val serverPort = choosePort(requestedServerPort, "serverPort")
+        val rconPort = choosePort(requestedRconPort, "rconPort")
+        val geyserBedrockPort = requestedGeyserPort?.let { preferred ->
+            // 用户显式把 Geyser 端口配置成服务端或 RCON 端口时保留为配置错误，交给 validateInstallRequest 拒绝。
+            if (preferred == serverPort || preferred == rconPort) preferred else choosePort(preferred, "geyserBedrockPort")
         }
         if (request.installGeyser) {
             geyserProvisioner.validateInstallRequest(
@@ -278,7 +314,7 @@ open class SelfHostedSetupService(
                 serverPort = serverPort,
                 rconPort = rconPort,
                 floodgate = request.installFloodgate,
-                bedrockPort = request.geyserBedrockPort,
+                bedrockPort = geyserBedrockPort,
             )
         }
         val serverDirRaw = request.serverDir.trim().ifEmpty { defaultServerDir() }
@@ -363,6 +399,7 @@ open class SelfHostedSetupService(
                 memoryMb = memoryMb,
                 serverPort = serverPort,
                 rconPort = rconPort,
+                geyserBedrockPort = if (request.installGeyser) geyserBedrockPort else request.geyserBedrockPort,
                 javaPath = requestedJava,
                 platform = platform.id,
                 loaderVersion = request.loaderVersion.trim(),
@@ -371,6 +408,7 @@ open class SelfHostedSetupService(
             job
         }
         publishInstallerLog(logSink, LogLevels.INFO, "开始下载 ${platform.displayName} $version（任务 ${createdJob.id.take(8)}）", createdJob.id)
+        portNotes.forEach { note -> publishInstallerLog(logSink, LogLevels.INFO, "端口自动调整：$note", createdJob.id) }
         emit()
         return StartOperationResult(createdJob, status())
     }

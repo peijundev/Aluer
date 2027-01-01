@@ -15,6 +15,9 @@ pluginManagement {
         mavenCentral()
         google()
     }
+    plugins {
+        kotlin("plugin.lombok") version "2.5.0"
+    }
 }
 
 dependencyResolutionManagement {

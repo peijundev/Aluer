@@ -237,7 +237,7 @@ open class ManagedJavaRuntimeManager(
         val url = "${metadataBaseUrl.trimEnd('/')}/assets/latest/$featureVersion/hotspot?$query"
         val request = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(20))
-            .header("User-Agent", PaperApiClient.USER_AGENT)
+            .header("User-Agent", PaperApiClient.DOWNLOAD_USER_AGENT)
             .header("Accept", "application/json")
             .GET()
             .build()
@@ -299,7 +299,7 @@ open class ManagedJavaRuntimeManager(
         runCatching { Files.deleteIfExists(part) }
         val request = HttpRequest.newBuilder(URI.create(info.downloadUrl))
             .timeout(Duration.ofSeconds(60))
-            .header("User-Agent", PaperApiClient.USER_AGENT)
+            .header("User-Agent", PaperApiClient.DOWNLOAD_USER_AGENT)
             .GET()
             .build()
         val response = try {

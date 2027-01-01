@@ -16,6 +16,7 @@ import com.aluer.acp.TerminalHandler
 import com.aluer.config.ServerGuardConfig
 import com.aluer.env.EnvironmentLoadService
 import com.aluer.env.EnvironmentProfileStore
+import com.aluer.env.SecretRedactor
 import com.aluer.protocol.acp.AcpEnvVariable
 import com.aluer.protocol.acp.ContentBlock
 import com.aluer.protocol.acp.McpServerConfig as AcpMcpServerConfig
@@ -86,7 +87,7 @@ open class AcpEngineService(
         val agentConfig: AcpAgentConfig,
         val processManager: AcpProcessManager,
         val client: AcpClient,
-        val terminalHandler: TerminalHandler,
+        val terminalHandler: TerminalHandler?,
         val cwd: Path,
         val mcpServers: List<AcpMcpServerConfig>,
         val additionalDirectories: List<Path>,
@@ -118,7 +119,7 @@ open class AcpEngineService(
         /** 关闭客户端、终端与子进程，忽略重复关闭异常。 */
         fun close() {
             runCatching { runBlocking { client.closeGracefully(3.seconds) } }
-            runCatching { terminalHandler.close() }
+            runCatching { terminalHandler?.close() }
             runCatching { runBlocking { processManager.stop(2.seconds) } }
         }
     }
@@ -145,10 +146,17 @@ open class AcpEngineService(
         return runCatching { profileStore.load(profileId, projectDir()) }.getOrNull()
     }
 
-    /** 保存用户级 Profile。 */
+    /**
+     * 保存用户级 Profile。
+     *
+     * WHY：管理端读到的 Profile 已脱敏，编辑后保存会把 `***REDACTED***` 掩码原样回传；
+     * 若直接落盘会把真实密钥覆盖掉，因此保存前与磁盘旧值合并，掩码位置沿用旧值。
+     */
     open fun saveProfile(profile: EnvironmentProfile): EnvironmentProfile {
-        profileStore.saveUserProfile(profile)
-        return profile
+        val existing = profileStore.loadUserProfile(profile.id)
+        val merged = SecretRedactor().mergeRedactedProfile(profile, existing)
+        profileStore.saveUserProfile(merged)
+        return merged
     }
 
     /** 删除用户级 Profile；不存在返回 false。 */
@@ -264,7 +272,13 @@ open class AcpEngineService(
             val permissionHandler = buildPermissionHandler(agentConfig.permissionMode)
             val sandbox = PathSandbox(workspaceRoot)
             val fsHandler = FsHandler(sandbox)
-            val terminalHandler = TerminalHandler(sandbox)
+            // 终端回调（terminal/*）不经过 session/request_permission 审核，只限制 cwd 而不限制命令；
+            // 因此仅 FULL_ACCESS 才注入 TerminalHandler，其余模式不声明 terminal 能力，避免只读 Agent 执行任意本地命令。
+            val terminalHandler = if (agentConfig.permissionMode == AcpPermissionMode.FULL_ACCESS) {
+                TerminalHandler(sandbox)
+            } else {
+                null
+            }
             val client = AcpClient(
                 transport = transport,
                 permissionHandler = permissionHandler,
@@ -280,7 +294,7 @@ open class AcpEngineService(
                 runBlocking { client.initialize() }
             } catch (e: Exception) {
                 runCatching { client.close() }
-                runCatching { terminalHandler.close() }
+                runCatching { terminalHandler?.close() }
                 runCatching { runBlocking { processManager.stop(2.seconds) } }
                 throw IllegalStateException("ACP Agent $agentId 初始化失败: ${e.message}", e)
             }
@@ -301,7 +315,12 @@ open class AcpEngineService(
                 agentId = agentId,
                 displayName = agentConfig.name.ifBlank { agentId },
                 version = client.agentInfo?.version.orEmpty(),
-                capabilities = listOf("acp", "fs", "terminal", "hooks")
+                capabilities = buildList {
+                    add("acp")
+                    add("fs")
+                    if (terminalHandler != null) add("terminal")
+                    add("hooks")
+                }
             )
             logger.info(
                 "ACP Agent {} 已启动: profile={}, command={}, cwd={}, permission={}",

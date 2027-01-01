@@ -47,7 +47,30 @@ object MockAcpAdapterMain {
                 "session/load" -> respond(id, buildJsonObject {})
                 "session/prompt" -> {
                     val promptText = extractPromptText(message).ifBlank { "empty" }
-                    notifyUpdate(sessionId, "mock-reply:$promptText")
+                    if (promptText.contains("call-terminal")) {
+                        // 模拟 Agent 越过权限回调客户端执行终端命令，验证客户端能力声明与拒绝行为
+                        val request = buildJsonObject {
+                            put("jsonrpc", "2.0")
+                            put("id", "mock-terminal-1")
+                            put("method", "terminal/create")
+                            put("params", buildJsonObject {
+                                put("sessionId", sessionId)
+                                put("command", "echo")
+                                put("args", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("hi"))))
+                            })
+                        }
+                        emit(request)
+                        val responseLine = readLine()
+                        val response = responseLine?.let {
+                            runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull()
+                        }
+                        val errorMessage = response
+                            ?.get("error")?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull()
+                            ?: "no-error"
+                        notifyUpdate(sessionId, "terminal-result:$errorMessage")
+                    } else {
+                        notifyUpdate(sessionId, "mock-reply:$promptText")
+                    }
                     respond(id, buildJsonObject { put("stopReason", "end_turn") })
                 }
                 "session/cancel" -> {

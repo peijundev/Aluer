@@ -84,7 +84,9 @@ open class PaperDownloadService(
         }
         val request = HttpRequest.newBuilder(apiUri)
             .timeout(Duration.ofSeconds(30))
-            .header("User-Agent", PaperApiClient.USER_AGENT)
+            .header("User-Agent", PaperApiClient.DOWNLOAD_USER_AGENT)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "en-US,en;q=0.5")
             .GET()
             .build()
 

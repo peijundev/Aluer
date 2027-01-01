@@ -1,9 +1,11 @@
 package com.aluer.server.acp
 
 import com.aluer.config.ServerGuardConfig
+import com.aluer.env.SecretRedactor
 import com.aluer.protocol.env.AcpAdapterPreset
 import com.aluer.protocol.env.AcpAgentConfig
 import com.aluer.protocol.env.AcpPermissionMode
+import com.aluer.protocol.env.EnvConfig
 import com.aluer.protocol.env.EnvironmentProfile
 import com.aluer.protocol.env.WorkspaceConfig
 import com.aluer.server.AgentRegistry
@@ -72,6 +74,17 @@ class AcpEngineServiceIntegrationTest {
             assertEquals("mock-session-1", second.sessionId)
             assertTrue(second.text.contains("mock-reply:second"))
 
+            // READ_ONLY 模式不声明 terminal 能力，Agent 发起的 terminal/create 回调必须被拒绝
+            val terminalAttempt = service.runPrompt("mock-agent", "call-terminal", timeoutSeconds = 15)
+            assertTrue(
+                terminalAttempt.text.contains("terminal-result:"),
+                "unexpected text: ${terminalAttempt.text}"
+            )
+            assertTrue(
+                terminalAttempt.text.contains("未启用 terminal"),
+                "terminal 回调应被拒绝，实际: ${terminalAttempt.text}"
+            )
+
             assertTrue(service.stopAgent("mock-agent"))
             assertEquals(0, service.runningAgentCount())
             assertFalse(registry.getAgent("mock-agent")!!["status"] == "ONLINE")
@@ -79,6 +92,41 @@ class AcpEngineServiceIntegrationTest {
         } finally {
             service.shutdown()
             System.setProperty("user.home", oldHome)
+            if (oldDataDir == null) System.clearProperty("aluer.data.dir") else System.setProperty("aluer.data.dir", oldDataDir)
+        }
+    }
+
+    @Test
+    fun `saveProfile merges redacted placeholders with stored secrets`(@TempDir tempDir: Path) {
+        val oldDataDir = System.getProperty("aluer.data.dir")
+        System.setProperty("aluer.data.dir", tempDir.resolve("data").toString())
+        val service = AcpEngineService(ServerGuardConfig(), AgentRegistry())
+        try {
+            val original = EnvironmentProfile(
+                id = "redact-merge",
+                name = "原始名称",
+                env = EnvConfig(
+                    vars = mapOf("API_TOKEN" to "real-secret", "NORMAL" to "n1"),
+                    secretRefs = listOf("API_TOKEN")
+                )
+            )
+            service.saveProfile(original)
+
+            // 管理端读取脱敏结果，修改普通字段后原样回存
+            val redacted = SecretRedactor().redactProfile(original)
+            assertEquals(SecretRedactor.DEFAULT_MASK, redacted.env.vars["API_TOKEN"])
+            service.saveProfile(redacted.copy(name = "新名称"))
+
+            val reloaded = service.loadProfile("redact-merge")!!
+            assertEquals("real-secret", reloaded.env.vars["API_TOKEN"])
+            assertEquals("n1", reloaded.env.vars["NORMAL"])
+            assertEquals("新名称", reloaded.name)
+
+            // 空字符串仍表示显式清空
+            service.saveProfile(reloaded.copy(env = reloaded.env.copy(vars = mapOf("API_TOKEN" to ""))))
+            assertEquals("", service.loadProfile("redact-merge")!!.env.vars["API_TOKEN"])
+        } finally {
+            service.shutdown()
             if (oldDataDir == null) System.clearProperty("aluer.data.dir") else System.setProperty("aluer.data.dir", oldDataDir)
         }
     }

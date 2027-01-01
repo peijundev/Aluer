@@ -143,10 +143,10 @@ class AppStateTest {
             store,
         )
         try {
-            assertTrue(app.settings.value.darkTheme)
-            app.toggleTheme()
             assertFalse(app.settings.value.darkTheme)
-            assertFalse(store.load().darkTheme)
+            app.toggleTheme()
+            assertTrue(app.settings.value.darkTheme)
+            assertTrue(store.load().darkTheme)
 
             app.setAutoRefresh(false)
             assertFalse(app.settings.value.autoRefresh)

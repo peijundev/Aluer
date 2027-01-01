@@ -1,5 +1,6 @@
 package com.aluer.acp.testing
 
+import com.aluer.protocol.acp.AcpCapability
 import com.aluer.protocol.acp.AcpEmptyResponse
 import com.aluer.protocol.acp.AcpEnvVariable
 import com.aluer.protocol.acp.AcpImplementation
@@ -209,7 +210,11 @@ class MockAcpAgentRuntime(private val initializeProtocolVersion: Int = 1) {
                             loadSession = true,
                             promptCapabilities = PromptCapabilities(image = true, audio = false, embeddedContext = true),
                             mcpCapabilities = McpCapabilities(http = true, sse = false),
-                            sessionCapabilities = SessionCapabilities(close = true, list = true, resume = false)
+                            sessionCapabilities = SessionCapabilities(
+                                close = AcpCapability(),
+                                list = AcpCapability(),
+                                resume = AcpCapability(supported = false)
+                            )
                         ),
                         agentInfo = AcpImplementation(name = "mock-acp-agent", title = "Mock ACP Agent", version = "1.0.0"),
                         authMethods = listOf(

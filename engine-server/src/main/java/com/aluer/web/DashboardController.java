@@ -419,9 +419,7 @@ public class DashboardController {
 
     @GetMapping("/ai/status")
     public Map<String, Object> getAIStatus() {
-        Map<String, Object> status = new HashMap<>();
-        status.put("enabled", true);
-        return status;
+        return healthService.getAiStatus();
     }
 
     @GetMapping("/health")

@@ -1,6 +1,7 @@
 package com.aluer.launcher
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -37,6 +38,17 @@ class AluerStartupProfilesTest {
             ttyAttached = true,
         )
         assertEquals(emptyList<String>(), fromProperty.profiles)
+    }
+
+    @Test
+    fun `识别显式 server Profile 以触发令牌准备`() {
+        assertTrue(AluerStartupProfiles.requestsServerProfile(arrayOf("--spring.profiles.active=server"), emptyMap(), null))
+        assertTrue(AluerStartupProfiles.requestsServerProfile(arrayOf("--spring.profiles.active=dev,server"), emptyMap(), null))
+        assertTrue(AluerStartupProfiles.requestsServerProfile(arrayOf("--spring.profiles.active", "server"), emptyMap(), null))
+        assertTrue(AluerStartupProfiles.requestsServerProfile(emptyArray(), mapOf("SPRING_PROFILES_ACTIVE" to "server"), null))
+        assertTrue(AluerStartupProfiles.requestsServerProfile(emptyArray(), emptyMap(), "server"))
+        assertFalse(AluerStartupProfiles.requestsServerProfile(arrayOf("--spring.profiles.active=desktop"), emptyMap(), null))
+        assertFalse(AluerStartupProfiles.requestsServerProfile(emptyArray(), emptyMap(), null))
     }
 
     @Test

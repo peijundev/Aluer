@@ -48,10 +48,21 @@ object ServiceModeBootstrap {
         return value in setOf("1", "true", "yes", "on")
     }
 
-    /** 在 Spring 上下文创建前准备服务模式令牌，并记录令牌来源供启动报告展示。 */
+    /** 在 Spring 上下文创建前准备服务模式令牌，并记录令牌来源供启动报告展示（仅 SVC=1）。 */
     @JvmStatic
     fun prepare(args: Array<String> = emptyArray()) {
         if (!isEnabled()) return
+        prepareForServer(args)
+    }
+
+    /**
+     * 为任何进入 `server` Profile 的启动准备 API 令牌（无论是否设置 SVC=1）。
+     *
+     * WHY：显式 `--spring.profiles.active=server` 不经过 SVC 分支；server Profile 默认监听 0.0.0.0，
+     * 若不生成/解析令牌，`ApiTokenFilter` 在令牌为空时会放行全部 `/api` 请求，远程管理将完全裸奔。
+     */
+    @JvmStatic
+    fun prepareForServer(args: Array<String> = emptyArray()) {
         val resolution = resolve(
             args = args.toList(),
             env = System.getenv(),

@@ -313,12 +313,12 @@ fun aluerSemanticColors(darkTheme: Boolean): AluerSemanticColors = if (darkTheme
 /**
  * 应用级 Material 3 主题。
  *
- * 默认深色（由上层 settings.darkTheme 决定）；同时注入语义色、字号与形状，
+ * 默认浅色（由上层 settings.darkTheme 决定）；同时注入语义色、字号与形状，
  * 页面只使用 MaterialTheme.colorScheme 与 LocalAluerSemanticColors.current 取色。
  */
 @Composable
 fun AluerTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalAluerSemanticColors provides aluerSemanticColors(darkTheme)) {

@@ -47,6 +47,7 @@ import com.aluer.selfhost.SetupConflictException
 import com.aluer.selfhost.SetupDisabledException
 import com.aluer.selfhost.SetupException
 import com.aluer.selfhost.SetupValidationException
+import com.aluer.util.PortAllocator
 import com.aluer.service.RconClient
 import com.aluer.server.logs.LogHub
 import jakarta.annotation.PostConstruct
@@ -438,34 +439,52 @@ class BedrockDeploymentService(
         if (existing != null || (jeStore?.get(request.id.trim()) != null && request.id.isNotBlank())) {
             throw SetupValidationException("实例 ID 已存在: ${request.id.trim()}")
         }
-        val occupied = occupiedPorts()
-        val serverPort = request.serverPort?.also { validatePort(it, "serverPort") }
-            ?: allocatePort(occupied, 19132)
-        if (request.serverPort != null && serverPort in occupied) {
-            throw SetupValidationException("端口 $serverPort 已被其他实例占用")
-        }
-        val rconPort = if (module.capabilities.rcon) {
-            val requested = request.rconPort?.also { validatePort(it, "rconPort") }
-            if (requested != null) {
-                if (requested == serverPort) throw SetupValidationException("serverPort 与 rconPort 不能相同")
-                if (requested in occupied) throw SetupValidationException("端口 $requested 已被其他实例占用")
-                requested
-            } else {
-                allocatePort(occupied + serverPort, 25575).also {
-                    if (it == serverPort) throw SetupValidationException("无法分配独立 RCON 端口")
-                }
+        // 部署前探测实例保留端口与真实本机占用（TCP + UDP）；被占用时自动选择其他空闲端口。
+        val usedPorts = occupiedPorts().toMutableSet()
+        val portNotes = ArrayList<String>()
+        val isProxy = module.role == "PROXY" || module.capabilities.proxyBackends
+        val explicitIcePort = request.properties["nethernet.icePort"]?.toIntOrNull()?.takeIf { it > 0 }
+        val netherNetEnabled = !request.properties["nethernet.enabled"].orEmpty().equals("false", ignoreCase = true)
+        // Endlink 默认还会占用 listener.port + 8 作为 NetherNet UDP 媒体端口，选监听端口时一并避开。
+        val proxyPortExtraCheck: java.util.function.IntPredicate? =
+            if (isProxy && netherNetEnabled && explicitIcePort == null) {
+                java.util.function.IntPredicate { port -> port + 8 <= PortAllocator.MAX_PORT && PortAllocator.isAvailable(port + 8) }
+            } else null
+
+        fun choosePort(requested: Int?, field: String, defaultPort: Int, extraCheck: java.util.function.IntPredicate? = null): Int {
+            if (requested != null) validatePort(requested, field)
+            val preferred = requested ?: defaultPort
+            val selected = try {
+                PortAllocator.selectAvailable(preferred, usedPorts, extraCheck)
+            } catch (e: IllegalStateException) {
+                throw SetupException("无法为 $field 分配空闲端口", 500, e)
             }
-        } else 0
+            if (selected != preferred) {
+                portNotes += "$field 首选端口 $preferred 已被占用或冲突，自动改用 $selected"
+            }
+            usedPorts += selected
+            return selected
+        }
+
+        val serverPort = choosePort(request.serverPort, "serverPort", 19132, proxyPortExtraCheck)
+        val rconPort = if (module.capabilities.rcon) choosePort(request.rconPort, "rconPort", 25575) else 0
         val requestedExtra = request.extraPort
         val extraPort = when {
-            requestedExtra != null -> requestedExtra.also { port ->
-                validatePort(port, "extraPort")
-                if (port == serverPort) throw SetupValidationException("extraPort 不能与 serverPort 相同")
-                if (port in occupied) throw SetupValidationException("端口 $port 已被其他实例占用")
-            }
-            module.role == "PROXY" -> allocatePort(occupied + serverPort + rconPort, if (serverPort == 19133) 19134 else 19133)
+            requestedExtra != null -> choosePort(requestedExtra, "extraPort", requestedExtra)
+            isProxy -> choosePort(null, "extraPort", if (serverPort == 19133) 19134 else 19133)
             else -> null
         }
+        val effectiveProperties = if (isProxy && extraPort != null) {
+            request.properties + ("backend.port" to extraPort.toString())
+        } else {
+            request.properties
+        }
+        val effectiveRequest = request.copy(
+            serverPort = serverPort,
+            rconPort = if (rconPort > 0) rconPort else null,
+            extraPort = extraPort,
+            properties = effectiveProperties,
+        )
         val id = request.id.trim().takeIf { it.isNotEmpty() }?.also { validateInstanceId(it) }
             ?: generateInstanceId(request.name, module)
         val name = request.name.trim().ifBlank { "${module.displayName} 实例" }
@@ -497,10 +516,12 @@ class BedrockDeploymentService(
         )
         store.create(record)
         val task = newTask("INSTALL", module.id, id)
-        executor.execute { runDeploy(task, record, module, request, runtimeSource, host) }
+        portNotes.forEach { note -> taskLog(task, "端口自动调整：$note") }
+        executor.execute { runDeploy(task, record, module, effectiveRequest, runtimeSource, host) }
         return DeploymentOperationResponse(
             status = "ok",
-            message = "已开始部署 ${module.displayName} $version",
+            message = "已开始部署 ${module.displayName} $version" +
+                if (portNotes.isNotEmpty()) "（${portNotes.joinToString("；")}）" else "",
             task = task.snapshot(),
             instance = instanceDto(record),
         )
@@ -1259,19 +1280,6 @@ class BedrockDeploymentService(
             if (instance.state.rconPort > 0) result += instance.state.rconPort
         }
         return result
-    }
-
-    private fun allocatePort(occupied: Set<Int>, start: Int): Int {
-        var candidate = start.coerceIn(1024, 65000)
-        val used = occupied.toMutableSet()
-        var attempts = 0
-        while (candidate in used && attempts < 60000) {
-            candidate++
-            if (candidate > 65535) candidate = 1024
-            attempts++
-        }
-        if (candidate in used) throw SetupException("无法分配空闲端口", 500)
-        return candidate
     }
 
     private fun validateProperties(properties: Map<String, String>) {

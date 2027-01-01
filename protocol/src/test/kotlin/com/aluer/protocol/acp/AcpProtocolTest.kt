@@ -160,7 +160,7 @@ class AcpProtocolTest {
         assertTrue(result.agentCapabilities!!.promptCapabilities!!.image)
         assertTrue(result.agentCapabilities!!.promptCapabilities!!.embeddedContext)
         assertTrue(result.agentCapabilities!!.mcpCapabilities!!.http)
-        assertTrue(result.agentCapabilities!!.sessionCapabilities!!.close!!)
+        assertTrue(result.agentCapabilities!!.sessionCapabilities!!.close!!.supported)
         assertEquals("mock-agent", result.agentInfo!!.name)
         assertEquals(1, result.authMethods.size)
         assertEquals("mock-auth", result.authMethods[0].id)
@@ -440,6 +440,43 @@ class AcpProtocolTest {
                 AcpJson.encodeToElement(ElicitationCreateResponse.serializer(), resp)
             )
         )
+    }
+
+    @Test
+    fun `initialize response accepts object and boolean session capabilities`() {
+        // 真实 claude-code-acp 0.16.1 的 initialize 响应：会话能力为对象（存在即支持）
+        val claudeCode = """
+            {
+              "protocolVersion": 1,
+              "agentCapabilities": {
+                "promptCapabilities": {"image": true, "embeddedContext": true},
+                "mcpCapabilities": {"http": true, "sse": true},
+                "loadSession": true,
+                "sessionCapabilities": {"fork": {}, "list": {}, "resume": {}}
+              },
+              "agentInfo": {"name": "@zed-industries/claude-code-acp", "title": "Claude Code", "version": "0.16.1"},
+              "authMethods": [{"description": "Run claude /login in the terminal", "name": "Log in with Claude Code", "id": "claude-login"}]
+            }
+        """.trimIndent()
+        val parsed = AcpJson.json.decodeFromString(InitializeResponse.serializer(), claudeCode)
+        assertEquals(1, parsed.protocolVersion)
+        val caps = parsed.agentCapabilities!!
+        assertTrue(caps.loadSession)
+        assertEquals(true, caps.promptCapabilities?.image)
+        assertEquals(true, caps.promptCapabilities?.embeddedContext)
+        val session = caps.sessionCapabilities!!
+        assertEquals(true, session.list?.supported)
+        assertEquals(true, session.fork?.supported)
+        assertEquals(true, session.resume?.supported)
+        assertNull(session.close)
+        assertEquals("claude-login", parsed.authMethods.single().id)
+
+        // 兼容旧适配器使用的布尔写法
+        val legacy = """{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"list":true,"resume":false}}}"""
+        val legacySession = AcpJson.json.decodeFromString(InitializeResponse.serializer(), legacy)
+            .agentCapabilities!!.sessionCapabilities!!
+        assertEquals(true, legacySession.list?.supported)
+        assertEquals(false, legacySession.resume?.supported)
     }
 
     @Test

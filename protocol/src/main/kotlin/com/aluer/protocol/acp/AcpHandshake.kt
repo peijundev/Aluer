@@ -1,8 +1,21 @@
 package com.aluer.protocol.acp
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * 客户端文件系统能力声明。
@@ -68,15 +81,61 @@ data class McpCapabilities(
 )
 
 /**
+ * ACP 能力声明（会话扩展能力等）。
+ *
+ * WHY：ACP 规范以「存在即支持」的对象声明能力（如 `"list": {}` 或带 `_meta` 的对象），
+ * 但部分旧适配器使用布尔值。本类型兼容两种写法，避免真实 Agent（如 claude-code-acp 返回
+ * `{"fork":{},"list":{},"resume":{}}`）的 initialize 响应解析失败。
+ *
+ * @property supported 布尔写法下表示是否支持；对象写法恒为 true
+ * @property meta 可选的 `_meta` 扩展信息
+ */
+@Serializable(with = AcpCapabilitySerializer::class)
+data class AcpCapability(
+    val supported: Boolean = true,
+    @SerialName("_meta") val meta: JsonObject? = null
+)
+
+/** [AcpCapability] 自定义序列化器：兼容对象 `{}` 与布尔值两种声明。 */
+object AcpCapabilitySerializer : KSerializer<AcpCapability> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("AcpCapability")
+
+    override fun serialize(encoder: Encoder, value: AcpCapability) {
+        val jsonEncoder = encoder as? JsonEncoder
+            ?: throw SerializationException("AcpCapability 仅支持 JSON 编码")
+        val element: JsonElement = if (!value.supported) {
+            JsonPrimitive(false)
+        } else {
+            buildJsonObject {
+                value.meta?.let { put("_meta", it) }
+            }
+        }
+        jsonEncoder.encodeJsonElement(element)
+    }
+
+    override fun deserialize(decoder: Decoder): AcpCapability {
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: throw SerializationException("AcpCapability 仅支持 JSON 解码")
+        return when (val element = jsonDecoder.decodeJsonElement()) {
+            is JsonObject -> AcpCapability(supported = true, meta = element["_meta"] as? JsonObject)
+            is JsonPrimitive -> AcpCapability(supported = element.booleanOrNull ?: true)
+            else -> AcpCapability(supported = true)
+        }
+    }
+}
+
+/**
  * Agent 的会话扩展能力。
  *
- * 使用可空布尔值以区分“未声明”和“显式 false”，便于后续按能力降级调用。
+ * 字段按 ACP 规范为「对象存在即支持」的能力声明；字段可空以区分“未声明”和“已声明”。
  */
 @Serializable
 data class SessionCapabilities(
-    val close: Boolean? = null,
-    val list: Boolean? = null,
-    val resume: Boolean? = null
+    val close: AcpCapability? = null,
+    val fork: AcpCapability? = null,
+    val list: AcpCapability? = null,
+    val resume: AcpCapability? = null,
+    @SerialName("_meta") val meta: JsonObject? = null
 )
 
 /**

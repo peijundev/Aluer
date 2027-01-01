@@ -42,6 +42,22 @@ class HookDefinitionStore {
     fun enabledFor(point: HookPoint): List<HookDefinition> =
         definitions.values.filter { it.point == point && it.enabled }.sortedBy { it.id }
 
+    /**
+     * 批量恢复持久化定义。
+     *
+     * WHY：启动恢复不能走 [save]——后者会把 updatedAt 改写为当前时间，导致磁盘上的更新时间被刷新；
+     * 同时跳过不合法或 id 重复的条目，避免损坏文件阻断启动。
+     */
+    fun restore(restored: List<HookDefinition>) {
+        synchronized(lock) {
+            for (definition in restored) {
+                if (definition.validate().isEmpty()) {
+                    definitions[definition.id] = definition
+                }
+            }
+        }
+    }
+
     /** 清空全部定义（测试/重置使用）。 */
     fun clear() {
         synchronized(lock) {
@@ -63,6 +79,18 @@ class HookRunHistory(private val capacity: Int = 200) {
             records.addLast(record)
             while (records.size > capacity) {
                 records.removeFirst()
+            }
+        }
+    }
+
+    /** 批量恢复运行历史；[records] 按从旧到新顺序传入，超出容量时保留最新的部分。 */
+    fun restore(records: List<HookRunRecord>) {
+        synchronized(lock) {
+            for (record in records) {
+                this.records.addLast(record)
+            }
+            while (this.records.size > capacity) {
+                this.records.removeFirst()
             }
         }
     }

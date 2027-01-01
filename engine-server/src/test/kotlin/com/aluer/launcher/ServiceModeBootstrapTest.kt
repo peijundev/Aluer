@@ -102,6 +102,30 @@ class ServiceModeBootstrapTest {
     }
 
     @Test
+    fun `server Profile 未设置 SVC 时也准备 API 令牌`(@TempDir dataDir: Path) {
+        val oldDataDir = System.getProperty("aluer.data.dir")
+        val oldToken = System.getProperty(ServiceModeBootstrap.API_TOKEN_PROPERTY)
+        val oldSource = System.getProperty(ServiceModeBootstrap.TOKEN_SOURCE_PROPERTY)
+        System.setProperty("aluer.data.dir", dataDir.toString())
+        System.clearProperty(ServiceModeBootstrap.API_TOKEN_PROPERTY)
+        System.clearProperty(ServiceModeBootstrap.TOKEN_SOURCE_PROPERTY)
+        try {
+            ServiceModeBootstrap.prepareForServer(emptyArray())
+
+            val token = System.getProperty(ServiceModeBootstrap.API_TOKEN_PROPERTY)
+            assertTrue(!token.isNullOrBlank(), "显式 server Profile 也必须生成/解析 API 令牌")
+            assertTrue(!System.getProperty(ServiceModeBootstrap.TOKEN_SOURCE_PROPERTY).isNullOrBlank())
+            if (System.getenv("SERVERGUARD_API_TOKEN").isNullOrBlank()) {
+                assertTrue(Files.isRegularFile(dataDir.resolve("state/service-token")))
+            }
+        } finally {
+            if (oldDataDir == null) System.clearProperty("aluer.data.dir") else System.setProperty("aluer.data.dir", oldDataDir)
+            if (oldToken == null) System.clearProperty(ServiceModeBootstrap.API_TOKEN_PROPERTY) else System.setProperty(ServiceModeBootstrap.API_TOKEN_PROPERTY, oldToken)
+            if (oldSource == null) System.clearProperty(ServiceModeBootstrap.TOKEN_SOURCE_PROPERTY) else System.setProperty(ServiceModeBootstrap.TOKEN_SOURCE_PROPERTY, oldSource)
+        }
+    }
+
+    @Test
     fun `配置文件支持 camelCase 令牌键并忽略脱敏占位值`(@TempDir dataDir: Path) {
         val configFile = dataDir.resolve("config/aluer.yml")
         Files.createDirectories(configFile.parent)

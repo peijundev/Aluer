@@ -264,4 +264,106 @@ class SecretRedactorTest {
         // 非敏感值保持可读
         assertTrue(encoded.contains("normal-value"))
     }
+
+    @Test
+    fun `isRedactionMask only matches the configured mask`() {
+        assertTrue(redactor.isRedactionMask(SecretRedactor.DEFAULT_MASK))
+        assertTrue(redactor.isRedactionMask("  $mask  "))
+        assertFalse(redactor.isRedactionMask("real-secret"))
+        assertFalse(redactor.isRedactionMask(""))
+    }
+
+    @Test
+    fun `mergeRedactedProfile keeps stored secrets when redacted profile is saved back`() {
+        val original = mergeTestProfile()
+        val redacted = redactor.redactProfile(original, secretValues = listOf("tok-profile"))
+        // 模拟管理端在脱敏结果上改了普通字段后回存
+        val edited = redacted.copy(
+            name = "用户改了名字",
+            env = redacted.env.copy(vars = redacted.env.vars + ("NORMAL" to "changed")),
+            acpAgents = redacted.acpAgents.map { it.copy(envVars = it.envVars + ("LANG" to "en_US.UTF-8")) }
+        )
+
+        val merged = redactor.mergeRedactedProfile(edited, original)
+
+        assertEquals("用户改了名字", merged.name)
+        assertEquals("changed", merged.env.vars["NORMAL"])
+        assertEquals("tok-profile", merged.env.vars["ALUER_ENGINE_TOKEN"])
+        assertEquals("rcon-secret", merged.env.vars["RCON_PASSWORD"])
+        assertEquals("mcp-secret", merged.mcpServers.first().env["MCP_TOKEN"])
+        assertEquals("ro", merged.mcpServers.first().env["MODE"])
+        assertEquals(listOf("--token=tok-profile"), merged.mcpServers.first().args)
+        assertEquals("anthropic-secret", merged.acpAgents.first().envVars["ANTHROPIC_API_KEY"])
+        assertEquals("en_US.UTF-8", merged.acpAgents.first().envVars["LANG"])
+        assertEquals("http://localhost:8080/?token=tok-profile", merged.engine.baseUrl)
+        assertTrue(merged.description.contains("tok-profile"))
+    }
+
+    @Test
+    fun `mergeRedactedProfile allows explicit clear removal and new entries`() {
+        val original = mergeTestProfile()
+        val incoming = original.copy(
+            env = original.env.copy(
+                vars = mapOf("ALUER_ENGINE_TOKEN" to "", "NEW_TOKEN" to "new-secret")
+            ),
+            mcpServers = emptyList(),
+            acpAgents = listOf(
+                AcpAgentConfig(id = "new-agent", command = "/bin/new", envVars = mapOf("NEW_KEY" to mask))
+            )
+        )
+
+        val merged = redactor.mergeRedactedProfile(incoming, original)
+
+        assertEquals("", merged.env.vars["ALUER_ENGINE_TOKEN"])
+        assertEquals("new-secret", merged.env.vars["NEW_TOKEN"])
+        assertTrue(merged.mcpServers.isEmpty())
+        assertEquals(1, merged.acpAgents.size)
+        // 新 Agent 没有旧值可合并，原样保留
+        assertEquals(mask, merged.acpAgents.first().envVars["NEW_KEY"])
+    }
+
+    @Test
+    fun `mergeRedactedProfile returns incoming when no existing profile`() {
+        val incoming = mergeTestProfile()
+        assertEquals(incoming, redactor.mergeRedactedProfile(incoming, null))
+    }
+
+    private fun mergeTestProfile(): EnvironmentProfile = EnvironmentProfile(
+        id = "merge-test",
+        name = "合并测试",
+        description = "连接串 postgres://user:tok-profile@db，令牌 tok-profile",
+        engine = EngineConfig(
+            baseUrl = "http://localhost:8080/?token=tok-profile",
+            authMode = EngineAuthMode.BEARER,
+            tokenRef = "ALUER_ENGINE_TOKEN"
+        ),
+        env = EnvConfig(
+            vars = mapOf(
+                "ALUER_ENGINE_TOKEN" to "tok-profile",
+                "RCON_PASSWORD" to "rcon-secret",
+                "NORMAL" to "normal-value"
+            ),
+            secretRefs = listOf("ALUER_ENGINE_TOKEN", "RCON_PASSWORD")
+        ),
+        mcpServers = listOf(
+            McpServerConfig(
+                name = "fs",
+                transport = McpTransport.STDIO,
+                command = "node",
+                args = listOf("--token=tok-profile"),
+                env = mapOf("MCP_TOKEN" to "mcp-secret", "MODE" to "ro")
+            )
+        ),
+        acpAgents = listOf(
+            AcpAgentConfig(
+                id = "agent",
+                name = "agent",
+                adapterPreset = AcpAdapterPreset.CUSTOM,
+                command = "/bin/agent",
+                args = listOf("--api-key=tok-profile"),
+                envVars = mapOf("ANTHROPIC_API_KEY" to "anthropic-secret", "LANG" to "C.UTF-8"),
+                permissionMode = AcpPermissionMode.READ_ONLY
+            )
+        )
+    )
 }

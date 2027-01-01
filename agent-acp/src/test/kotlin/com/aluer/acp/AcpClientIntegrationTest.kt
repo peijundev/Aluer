@@ -96,9 +96,9 @@ class AcpClientIntegrationTest {
             assertFalse(caps.promptCapabilities!!.audio)
             assertTrue(caps.mcpCapabilities!!.http)
             assertFalse(caps.mcpCapabilities!!.sse)
-            assertEquals(true, caps.sessionCapabilities!!.close)
-            assertEquals(true, caps.sessionCapabilities!!.list)
-            assertEquals(false, caps.sessionCapabilities!!.resume)
+            assertEquals(true, caps.sessionCapabilities!!.close!!.supported)
+            assertEquals(true, caps.sessionCapabilities!!.list!!.supported)
+            assertEquals(false, caps.sessionCapabilities!!.resume!!.supported)
             assertEquals(1, client.authMethods.size)
             assertEquals("mock-auth", client.authMethods[0].id)
             // 重复 initialize 应幂等返回缓存结果，不再重新握手

@@ -33,8 +33,8 @@ data class DesktopSettings(
     val autoRefresh: Boolean = true,
     /** 轮询与当前页面自动刷新间隔（秒）。 */
     val refreshIntervalSeconds: Int = 5,
-    /** 是否使用深色 Material 3 主题（默认深色）。 */
-    val darkTheme: Boolean = true,
+    /** 是否使用深色 Material 3 主题；默认使用浅色主题。 */
+    val darkTheme: Boolean = false,
     /** 是否在启动时以子进程方式拉起内嵌引擎。 */
     val embedded: Boolean = false,
     /** 内嵌引擎 serverguard.jar 路径；为空时按默认候选路径查找。 */
@@ -133,6 +133,17 @@ data class DesktopSettings(
                 embedded = false,
             ).normalized()
         }
+
+        /** 当前设置是否指向非本机回环的远程引擎。 */
+        fun isRemoteTarget(settings: DesktopSettings): Boolean =
+            settings.launchMode == MODE_REMOTE && !isLoopbackUrl(settings.engineUrl)
+
+        /** 根据引擎地址推断连接模式：回环地址视为本机，其余视为远程。 */
+        fun launchModeForUrl(engineUrl: String): String =
+            if (isLoopbackUrl(engineUrl)) MODE_LOCAL else MODE_REMOTE
+
+        /** 关闭桌面端时是否需要停止服务端：远程连接只断开，不停止远程实例。 */
+        fun shouldStopServersOnShutdown(settings: DesktopSettings): Boolean = !isRemoteTarget(settings)
 
         /** 归一化启动模式：非法/空值按引擎地址是否本机回环推断。 */
         fun normalizeLaunchMode(raw: String?, engineUrl: String): String {

@@ -28,9 +28,6 @@ class ApiTokenFilter(
 
     public override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         val expected = config.dashboard.apiToken.trim()
-        if (expected.isEmpty()) {
-            return true
-        }
         val path = request.requestURI
         if (!path.startsWith("/api/")) {
             return true
@@ -42,7 +39,24 @@ class ApiTokenFilter(
             return true
         }
         // 浏览器跨域预检请求不携带认证头，直接放行由 CORS 处理
-        return request.method.equals("OPTIONS", ignoreCase = true)
+        if (request.method.equals("OPTIONS", ignoreCase = true)) {
+            return true
+        }
+        if (expected.isEmpty()) {
+            // 未配置令牌时：仅本机回环客户端放行（桌面/CLI 本地访问）；
+            // 非回环客户端一律进入鉴权并返回 401，避免误绑定外网时 /api 无认证暴露。
+            return isLoopbackClient(request)
+        }
+        return false
+    }
+
+    private fun isLoopbackClient(request: HttpServletRequest): Boolean {
+        val addr = request.remoteAddr?.trim().orEmpty()
+        return addr == "127.0.0.1" ||
+            addr == "0:0:0:0:0:0:0:1" ||
+            addr == "::1" ||
+            addr.equals("localhost", ignoreCase = true) ||
+            addr.startsWith("127.")
     }
 
     override fun doFilterInternal(
@@ -69,6 +83,11 @@ class ApiTokenFilter(
         response.characterEncoding = "UTF-8"
         response.contentType = "application/json"
         response.setHeader("WWW-Authenticate", "Bearer realm=\"aluer\"")
-        response.writer.write("{\"status\":\"error\",\"message\":\"unauthorized: missing or invalid API token\"}")
+        val message = if (expected.isEmpty()) {
+            "unauthorized: API token not configured; non-loopback access denied"
+        } else {
+            "unauthorized: missing or invalid API token"
+        }
+        response.writer.write("{\"status\":\"error\",\"message\":\"$message\"}")
     }
 }

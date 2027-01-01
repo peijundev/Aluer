@@ -72,6 +72,23 @@ class RemoteConnectTest {
     }
 
     @Test
+    fun `设置页保存远程地址时切换连接模式为 REMOTE`(@TempDir tempDir: Path) {
+        val app = AppState(
+            initialSettings = DesktopSettings(engineUrl = "http://127.0.0.1:1", launchMode = DesktopSettings.MODE_LOCAL),
+            settingsStore = SettingsStore(tempDir.resolve("settings.json")),
+            onboardingStore = OnboardingStore(tempDir.resolve("onboarding.json")),
+        )
+        try {
+            val updated = app.settings.value.copy(engineUrl = "http://127.0.0.2:1")
+            assertTrue(app.saveConnectionSettings(updated))
+            assertEquals(DesktopSettings.MODE_REMOTE, app.settings.value.launchMode)
+            assertTrue(DesktopSettings.isRemoteTarget(app.settings.value))
+        } finally {
+            app.shutdown()
+        }
+    }
+
+    @Test
     fun `连接未初始化远程引擎时保持首次向导并切换到远程部署`(@TempDir tempDir: Path) = runBlocking {
         setupBody.set("""{"enabled":true,"phase":"NOT_CONFIGURED","platform":"PAPER","gameVersion":"1.21.1","defaults":{"serverDir":"/srv/aluer/server/default"}}""")
         instancesBody.set("""{"items":[],"defaultInstanceId":"","enabled":true}""")

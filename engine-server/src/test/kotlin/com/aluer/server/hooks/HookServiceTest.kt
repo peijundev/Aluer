@@ -14,17 +14,27 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * HookService 单元测试：验证 Hook 定义管理、ACP 调用编排、结构化解析、冷却与失败记录。
  *
- * AcpEngineService 通过 Mockito 模拟，避免测试依赖真实 ACP Agent 子进程。
+ * AcpEngineService 通过 Mockito 模拟，避免测试依赖真实 ACP Agent 子进程；每个测试使用
+ * 独立的临时持久化文件，避免读写真实用户数据目录。
  */
 class HookServiceTest {
+
+    @TempDir
+    lateinit var tempDir: Path
+
+    private fun newService(acp: AcpEngineService): HookService =
+        HookService(acp, HookStateRepository(tempDir.resolve("state").resolve("hooks.json")))
 
     private fun mockAcp(response: String): AcpEngineService {
         val acp = mock(AcpEngineService::class.java)
@@ -60,7 +70,7 @@ class HookServiceTest {
         val json = """```json
             {"severity":"high","rootCause":"实体过多","description":"TPS 下降","autoAction":"clear_lag","recommendedActions":["清理掉落物"],"confidence":0.91}
             ```"""
-        val service = HookService(mockAcp(json))
+        val service = newService(mockAcp(json))
         service.saveDefinition(definition())
 
         val alert = AlertEvent(AlertType.TPS_LOW, "TPS low")
@@ -80,7 +90,7 @@ class HookServiceTest {
 
     @Test
     fun `analyzeAlert returns null future when no hook configured`() {
-        val service = HookService(mockAcp("{}"))
+        val service = newService(mockAcp("{}"))
         val alert = AlertEvent(AlertType.TPS_LOW, "TPS low")
         assertFalse(service.hasEnabledHook(HookPoint.ALERT_ANALYZE))
         val result = service.analyzeAlert(alert).get()
@@ -90,7 +100,7 @@ class HookServiceTest {
     @Test
     fun `planAutonomy parses directive and requires autonomy hook`() {
         val json = """{"workflow":"CONTAIN","defenseLevel":"HIGH","riskScore":85,"confidence":0.8,"targetIp":"203.0.113.5","shouldQuarantine":true,"shouldEnableWhitelist":false,"summary":"隔离","reason":"扫描"}"""
-        val service = HookService(mockAcp(json))
+        val service = newService(mockAcp(json))
         service.saveDefinition(definition(id = "autonomy", point = HookPoint.AUTONOMY_PLAN))
 
         val directive = service.planAutonomy(mapOf("postureScore" to 30, "topRiskIps" to listOf("203.0.113.5")))
@@ -104,7 +114,7 @@ class HookServiceTest {
 
     @Test
     fun `cooldown skips repeated hook execution`() {
-        val service = HookService(mockAcp("""{"severity":"low","rootCause":"x","description":"y","autoAction":"none","confidence":0.2}"""))
+        val service = newService(mockAcp("""{"severity":"low","rootCause":"x","description":"y","autoAction":"none","confidence":0.2}"""))
         service.saveDefinition(definition(id = "cooldown-hook", policy = HookPolicy(cooldownSeconds = 60)))
         val alert = AlertEvent(AlertType.TPS_LOW, "TPS low")
 
@@ -115,7 +125,7 @@ class HookServiceTest {
 
     @Test
     fun `unbound hook is skipped and ask returns null`() {
-        val service = HookService(mockAcp("answer"))
+        val service = newService(mockAcp("answer"))
         service.saveDefinition(definition(id = "unbound", agentId = ""))
         assertFalse(service.hasEnabledHook(HookPoint.ALERT_ANALYZE))
         assertNull(service.ask("hello"))
@@ -125,7 +135,7 @@ class HookServiceTest {
     fun `acp failure records failed run and returns null`() {
         val acp = mock(AcpEngineService::class.java)
         `when`(acp.runPrompt(anyString(), anyString(), anyLong())).thenThrow(RuntimeException("agent not running"))
-        val service = HookService(acp)
+        val service = newService(acp)
         service.saveDefinition(definition(id = "failing"))
 
         val analysis = service.analyzeAlertBlocking(AlertEvent(AlertType.TPS_LOW, "low"))
@@ -138,7 +148,7 @@ class HookServiceTest {
 
     @Test
     fun `custom ask and diagnostics test work end to end`() {
-        val service = HookService(mockAcp("""{"status":"ok","message":"verified"}"""))
+        val service = newService(mockAcp("""{"status":"ok","message":"verified"}"""))
         service.saveDefinition(definition(id = "ask", point = HookPoint.CUSTOM_ASK))
         service.saveDefinition(definition(id = "diag", point = HookPoint.DIAGNOSTICS_TEST))
 
@@ -150,8 +160,39 @@ class HookServiceTest {
     }
 
     @Test
+    fun `hook definitions and run history survive service restart`() {
+        val statePath = tempDir.resolve("state").resolve("hooks.json")
+        val acp = mockAcp("""{"severity":"high","rootCause":"x","description":"y","autoAction":"none","confidence":0.9}""")
+        val first = HookService(acp, HookStateRepository(statePath))
+        first.saveDefinition(definition(id = "persisted", policy = HookPolicy(cooldownSeconds = 0)))
+        first.analyzeAlertBlocking(AlertEvent(AlertType.TPS_LOW, "low"))
+        assertEquals(1, first.recentRuns(10).size)
+
+        val second = HookService(acp, HookStateRepository(statePath))
+        val definitions = second.listDefinitions()
+        assertEquals(1, definitions.size)
+        assertEquals("persisted", definitions.first().id)
+        assertEquals(1, second.recentRuns(10).size)
+        assertTrue(second.recentRuns(10).first().success)
+        assertEquals("persisted", second.recentRuns(10).first().hookId)
+    }
+
+    @Test
+    fun `corrupted hook state file starts empty and can be overwritten`() {
+        val statePath = tempDir.resolve("state").resolve("hooks.json")
+        Files.createDirectories(statePath.parent)
+        Files.writeString(statePath, "{not-json")
+
+        val service = HookService(mockAcp("{}"), HookStateRepository(statePath))
+        assertTrue(service.listDefinitions().isEmpty())
+
+        service.saveDefinition(definition(id = "after-corrupt"))
+        assertEquals(1, service.listDefinitions().size)
+    }
+
+    @Test
     fun `definition crud validates and persists in memory`() {
-        val service = HookService(mockAcp("{}"))
+        val service = newService(mockAcp("{}"))
         val saved = service.saveDefinition(definition(id = "h1", policy = HookPolicy(mode = HookMode.AUTO_APPLY)))
         assertEquals("h1", saved.id)
         assertTrue(service.listDefinitions().any { it.id == "h1" })

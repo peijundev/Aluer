@@ -110,6 +110,38 @@ object AluerStartupProfiles {
         return ResolvedStartup(profiles = listOf(profile), args = springArgs, uiFlag = uiFlag)
     }
 
+    /**
+     * 判断参数/环境是否显式激活了 `server` Profile。
+     *
+     * WHY：显式指定 Profile 时 [resolve] 返回空 profiles（交由 Spring 处理）并保留原始参数，
+     * 启动入口需要单独识别 `server` 以决定是否生成/解析 API 令牌。
+     */
+    @JvmStatic
+    fun requestsServerProfile(
+        args: Array<String>,
+        env: Map<String, String>,
+        systemProperty: String?,
+    ): Boolean {
+        val rawValues = buildList {
+            systemProperty?.let { add(it) }
+            env["SPRING_PROFILES_ACTIVE"]?.let { add(it) }
+            var i = 0
+            while (i < args.size) {
+                val arg = args[i]
+                if (arg.startsWith("--spring.profiles.active=")) {
+                    add(arg.substringAfter('='))
+                } else if (arg == "--spring.profiles.active" && i + 1 < args.size) {
+                    add(args[i + 1])
+                    i++
+                }
+                i++
+            }
+        }
+        return rawValues
+            .flatMap { it.split(',') }
+            .any { it.trim().equals(PROFILE_SERVER, ignoreCase = true) }
+    }
+
     private fun String?.isTruthy(): Boolean {
         val value = this?.trim()?.lowercase() ?: return false
         return value == "1" || value == "true" || value == "yes" || value == "on"

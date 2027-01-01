@@ -5,6 +5,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -18,11 +19,14 @@ import java.util.Map;
 public class WafRequestFilter extends OncePerRequestFilter {
     private final WebApplicationFirewall webApplicationFirewall;
     private final AluerMirageShieldService aluerMirageShieldService;
+    private final boolean trustForwardedFor;
 
     public WafRequestFilter(WebApplicationFirewall webApplicationFirewall,
-                            AluerMirageShieldService aluerMirageShieldService) {
+                            AluerMirageShieldService aluerMirageShieldService,
+                            @Value("${serverguard.security.waf.trust-forwarded-for:false}") boolean trustForwardedFor) {
         this.webApplicationFirewall = webApplicationFirewall;
         this.aluerMirageShieldService = aluerMirageShieldService;
+        this.trustForwardedFor = trustForwardedFor;
     }
 
     @Override
@@ -91,10 +95,18 @@ public class WafRequestFilter extends OncePerRequestFilter {
         return headers;
     }
 
-    private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+    /**
+     * 解析客户端 IP。
+     *
+     * WHY：`X-Forwarded-For` 可被客户端任意伪造，默认不信任（直接使用 socket 对端地址），
+     * 仅在部署在可信反向代理之后并显式配置 `serverguard.security.waf.trust-forwarded-for=true` 时采用。
+     */
+    String resolveClientIp(HttpServletRequest request) {
+        if (trustForwardedFor) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                return forwarded.split(",")[0].trim();
+            }
         }
         return request.getRemoteAddr();
     }

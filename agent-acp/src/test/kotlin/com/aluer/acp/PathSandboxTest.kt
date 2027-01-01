@@ -78,6 +78,31 @@ class PathSandboxTest {
     }
 
     @Test
+    fun `resolve rejects root replaced by symlink after construction`() {
+        val lateRoot = tempDir.resolve("late-workspace")
+        val lateSandbox = PathSandbox(lateRoot)
+        val secret = outsideDir.resolve("secret.txt")
+        Files.writeString(secret, "secret")
+
+        Files.createSymbolicLink(lateRoot, outsideDir)
+
+        assertThrows(PathSandboxException::class.java) { lateSandbox.resolve("secret.txt") }
+        assertThrows(PathSandboxException::class.java) { lateSandbox.writeText("new.txt", "x") }
+        assertTrue(Files.notExists(outsideDir.resolve("new.txt")))
+    }
+
+    @Test
+    fun `resolve allows root created after construction`() {
+        val lateRoot = tempDir.resolve("created-later")
+        val lateSandbox = PathSandbox(lateRoot)
+
+        Files.createDirectories(lateRoot)
+
+        lateSandbox.writeText("a.txt", "ok")
+        assertEquals("ok", Files.readString(lateRoot.resolve("a.txt")))
+    }
+
+    @Test
     fun `readText returns content and supports line limit slicing`() {
         val content = "l1\nl2\nl3\nl4"
         Files.writeString(root.resolve("lines.txt"), content)

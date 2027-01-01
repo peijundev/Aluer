@@ -42,10 +42,14 @@ class ServiceModeReporter(
     private val logger = LoggerFactory.getLogger(ServiceModeReporter::class.java)
 
     override fun run(args: ApplicationArguments) {
-        if (!ServiceModeBootstrap.isEnabled()) return
+        // server Profile 均输出连接材料（含显式 --spring.profiles.active=server，不再仅限 SVC=1）
+        val token = config.dashboard.apiToken.trim()
+        if (token.isEmpty()) {
+            logger.warn("server Profile 未配置 API 令牌，/api/** 将不校验认证；请配置 SERVERGUARD_API_TOKEN 后重启")
+            return
+        }
         val port = resolvePort()
         val bindAddress = environment.getProperty("server.address").orEmpty().trim()
-        val token = config.dashboard.apiToken.trim()
         val tokenSource = System.getProperty(ServiceModeBootstrap.TOKEN_SOURCE_PROPERTY).orEmpty().trim()
         val materials = buildMaterials(
             port = port,

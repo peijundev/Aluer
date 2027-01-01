@@ -25,11 +25,15 @@ import com.aluer.protocol.server.ServerConfigUpdateRequest
 import com.aluer.server.logs.LogHub
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
@@ -173,6 +177,38 @@ class BedrockDeploymentServiceTest {
             assertFalse(Files.exists(Path.of(record.serverDir)))
         } finally {
             service.shutdown()
+        }
+    }
+
+    @Test
+    fun `部署时首选端口被本机占用会自动改选空闲端口`(@TempDir dir: Path) {
+        assumeFalse(System.getProperty("os.name").orEmpty().lowercase().contains("win"))
+        val tcp = ServerSocket(0)
+        val udp = DatagramSocket(null)
+        val occupiedPort = tcp.localPort
+        udp.bind(InetSocketAddress(occupiedPort))
+        val service = service(dir, listOf(FakeModule()))
+        try {
+            val response = service.deploy(
+                BedrockDeployRequest(
+                    name = "端口占用回退",
+                    target = "BDS",
+                    version = "1.0.0",
+                    serverPort = occupiedPort,
+                    autoStart = false,
+                ),
+            )
+            val finished = waitTask(service, response.task!!.id)
+            assertEquals(DeploymentTaskStatuses.SUCCEEDED, finished.status, finished.error)
+            val record = service.store.list().single()
+            assertNotEquals(occupiedPort, record.serverPort, "被占用端口应自动跳过")
+            assertTrue(record.serverPort in 1024..65535)
+            assertTrue(response.message.contains("自动改用"), "响应应说明端口已自动调整: ${response.message}")
+            assertTrue(finished.logs.any { it.contains("自动改用") }, "任务日志应记录端口调整: ${finished.logs}")
+        } finally {
+            service.shutdown()
+            udp.close()
+            tcp.close()
         }
     }
 

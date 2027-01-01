@@ -104,7 +104,7 @@ open class EulaService(
         }
         val request = HttpRequest.newBuilder(uri)
             .timeout(Duration.ofSeconds(15))
-            .header("User-Agent", PaperApiClient.USER_AGENT)
+            .header("User-Agent", PaperApiClient.DOWNLOAD_USER_AGENT)
             .header("Accept", "text/html,application/xhtml+xml")
             .GET()
             .build()

@@ -38,9 +38,40 @@ public class HealthService {
 
         report.put("components", buildComponentStatus());
         report.put("system", buildSystemInfo());
-        report.put("version", "1.0.0");
+        report.put("version", resolveVersion());
 
         return report;
+    }
+
+    /**
+     * AI/ACP Hooks 运行状态：按 Hook 配置与实际启用定义计算，不再恒返回 enabled=true。
+     */
+    public Map<String, Object> getAiStatus() {
+        Map<String, Object> status = new LinkedHashMap<>();
+        Map<String, Object> hookSummary = hookService.statusSummary();
+        boolean hooksEnabled = config.getAi().getHooks().isEnabled();
+        int enabledCount = asInt(hookSummary.get("enabledCount"));
+        status.put("enabled", hooksEnabled && enabledCount > 0);
+        status.put("mode", "ACP Hooks");
+        status.put("hooksEnabled", hooksEnabled);
+        status.put("definitionCount", hookSummary.get("definitionCount"));
+        status.put("enabledDefinitions", enabledCount);
+        status.put("runningAcpAgents", hookSummary.get("runningAcpAgents"));
+        status.put("configuredPoints", hookSummary.get("configuredPoints"));
+        return status;
+    }
+
+    /** 优先取打包清单中的 Implementation-Version（bootJar 由 Gradle 写入），缺失时返回 unknown。 */
+    private static String resolveVersion() {
+        Package pkg = HealthService.class.getPackage();
+        String implementationVersion = pkg == null ? null : pkg.getImplementationVersion();
+        return implementationVersion == null || implementationVersion.isBlank()
+                ? "unknown"
+                : implementationVersion.trim();
+    }
+
+    private static int asInt(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     public Map<String, Object> getLiveness() {

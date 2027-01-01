@@ -232,8 +232,7 @@ fun connectionSummary(connection: ConnectionStatus, streamState: StreamState): P
 @Composable
 fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
     val settings by appState.settings.collectAsState()
-    val remoteTarget = settings.launchMode == DesktopSettings.MODE_REMOTE &&
-        !DesktopSettings.isLoopbackUrl(settings.engineUrl)
+    val remoteTarget = DesktopSettings.isRemoteTarget(settings)
     val page by appState.currentPage.collectAsState()
     val connection by appState.connection.collectAsState()
     val streamState by appState.streamState.collectAsState()
