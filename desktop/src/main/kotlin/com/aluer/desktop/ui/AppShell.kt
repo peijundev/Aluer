@@ -239,17 +239,23 @@ fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
     val embeddedState by appState.embeddedState.collectAsState()
     val onboarding by appState.onboarding.collectAsState()
     val deploymentWizard by appState.deploymentWizard.collectAsState()
-    val logsState by appState.logs.collectAsState()
-    val taskProgress by appState.taskProgress.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
-    val serverInstances by appState.serverInstances.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var searchQuery by remember { mutableStateOf("") }
     var confirmStopAll by remember { mutableStateOf(false) }
     var confirmShutdown by remember { mutableStateOf(false) }
-    val runningServers = serverInstances.data?.items?.count { it.serverRunning || it.rconConnected } ?: 0
     val stoppingAll = "server-stop-all" in busyActions
     val shuttingDown = "app-shutdown" in busyActions
+    // 稳定回调引用：避免日志/状态更新触发根重组时重建 lambda，导致侧栏与导航项跟着重组
+    val onSearchChange = remember { { value: String -> searchQuery = value } }
+    val onSelectPage: (AppPage) -> Unit = remember(appState) {
+        { target ->
+            appState.selectPage(target)
+            searchQuery = ""
+        }
+    }
+    val onStopAllServers = remember { { confirmStopAll = true } }
+    val onShutdownAluer = remember { { confirmShutdown = true } }
 
     LaunchedEffect(appState) {
         appState.messages.collect { message ->
@@ -295,21 +301,17 @@ fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                     ) {
                         SettingsSidePane(
-                            appState = appState,
                             selectedPage = page,
                             connection = connection,
                             streamState = streamState,
                             embeddedState = embeddedState,
                             searchQuery = searchQuery,
-                            onSearchChange = { searchQuery = it },
-                            onSelect = { target ->
-                                appState.selectPage(target)
-                                searchQuery = ""
-                            },
+                            onSearchChange = onSearchChange,
+                            onSelect = onSelectPage,
                             stoppingAll = stoppingAll,
                             shuttingDown = shuttingDown,
-                            onStopAllServers = { confirmStopAll = true },
-                            onShutdownAluer = { confirmShutdown = true },
+                            onStopAllServers = onStopAllServers,
+                            onShutdownAluer = onShutdownAluer,
                         )
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -356,26 +358,12 @@ fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
                     }
                 }
             }
-            taskProgress?.let { task ->
-                TaskLogOverlay(
-                    task = task,
-                    globalLogs = logsState.entries,
-                    onDismiss = { appState.dismissTask() },
-                    onInterrupt = { appState.interruptActiveTask() },
-                )
-            }
+            TaskLogHost(appState)
         }
 
         if (onboarding.completed && deploymentWizard == null && confirmStopAll) {
-            ConfirmDialog(
-                title = "关闭所有服务器？",
-                message = if (runningServers > 0) {
-                    "将依次优雅停止 $runningServers 个运行中的服务器实例；单个失败不会影响其余实例。"
-                } else {
-                    "当前未检测到运行中的服务器，将刷新实例状态。"
-                },
-                confirmLabel = "关闭所有服务器",
-                danger = true,
+            ConfirmStopAllDialog(
+                appState = appState,
                 onConfirm = {
                     confirmStopAll = false
                     appState.stopAllServers()
@@ -403,6 +391,48 @@ fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
     }
 }
 
+/**
+ * 任务日志弹窗宿主：仅在有前台任务时订阅日志流。
+ *
+ * WHY：日志流每批更新都会刷新 `logs` 状态；把订阅限制在此处，根组件与页面不再因日志刷屏而重组。
+ */
+@Composable
+private fun TaskLogHost(appState: AppState) {
+    val task by appState.taskProgress.collectAsState()
+    task?.let { current ->
+        val logsState by appState.logs.collectAsState()
+        TaskLogOverlay(
+            task = current,
+            globalLogs = logsState.entries,
+            onDismiss = { appState.dismissTask() },
+            onInterrupt = { appState.interruptActiveTask() },
+        )
+    }
+}
+
+/** 关闭全部服务器确认框：仅在弹窗可见时读取实例列表统计运行中数量。 */
+@Composable
+private fun ConfirmStopAllDialog(
+    appState: AppState,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val serverInstances by appState.serverInstances.collectAsState()
+    val runningServers = serverInstances.data?.items?.count { it.serverRunning || it.rconConnected } ?: 0
+    ConfirmDialog(
+        title = "关闭所有服务器？",
+        message = if (runningServers > 0) {
+            "将依次优雅停止 $runningServers 个运行中的服务器实例；单个失败不会影响其余实例。"
+        } else {
+            "当前未检测到运行中的服务器，将刷新实例状态。"
+        },
+        confirmLabel = "关闭所有服务器",
+        danger = true,
+        onConfirm = { onConfirm() },
+        onDismiss = onDismiss,
+    )
+}
+
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.VerticalDivider(color: Color) {
     Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(color))
@@ -411,7 +441,6 @@ private fun androidx.compose.foundation.layout.RowScope.VerticalDivider(color: C
 /** 左侧 Android 设置首页：应用/状态卡 + 搜索框 + 分组导航列表。 */
 @Composable
 private fun SettingsSidePane(
-    appState: AppState,
     selectedPage: AppPage,
     connection: ConnectionStatus,
     streamState: StreamState,

@@ -1,5 +1,6 @@
 package com.aluer.desktop.state
 
+import androidx.compose.runtime.Stable
 import com.aluer.desktop.config.DesktopSettings
 import com.aluer.desktop.config.OnboardingState
 import com.aluer.desktop.config.OnboardingStore
@@ -119,6 +120,33 @@ enum class AppPage(val title: String, val subtitle: String) {
 
 private const val MAX_LOG_ENTRIES = 5_000
 
+/** 日志统一排序规则：按时间戳升序，同毫秒按序号升序。 */
+private val LOG_ENTRY_ORDER: Comparator<LogEntry> = compareBy<LogEntry> { it.timestamp }.thenBy { it.seq }
+
+/**
+ * 将新日志并入已排序的日志列表。
+ *
+ * WHY：日志批次高频到达；绝大多数情况下新条目时间戳不早于已有尾部，直接追加即可，
+ * 避免每批对最多 5000 条做 O(n log n) 全量排序；仅乱序（如本地日志与引擎日志交错）时才排序。
+ */
+internal fun mergeLogEntries(
+    existing: List<LogEntry>,
+    incoming: List<LogEntry>,
+    maxEntries: Int = MAX_LOG_ENTRIES,
+): List<LogEntry> {
+    if (incoming.isEmpty()) return existing
+    val sortedIncoming = incoming.sortedWith(LOG_ENTRY_ORDER)
+    val combined = if (existing.isEmpty() || LOG_ENTRY_ORDER.compare(existing.last(), sortedIncoming.first()) <= 0) {
+        ArrayList<LogEntry>(existing.size + sortedIncoming.size).apply {
+            addAll(existing)
+            addAll(sortedIncoming)
+        }
+    } else {
+        (existing + sortedIncoming).sortedWith(LOG_ENTRY_ORDER)
+    }
+    return if (combined.size > maxEntries) combined.takeLast(maxEntries) else combined
+}
+
 /** 日志页状态：引擎 SSE 日志与桌面本地日志统一保存在 [entries] 中。 */
 data class LogsState(
     val entries: List<LogEntry> = emptyList(),
@@ -201,6 +229,7 @@ data class HookTestOutcome(
  * 2. SSE 存活时轮询循环可统一暂停，断线后自动恢复并触发一次补偿刷新；
  * 3. 动作类操作通过 [busyActions] 与统一异常归一化防止重复点击、统一弹 Snackbar。
  */
+@Stable
 class AppState(
     initialSettings: DesktopSettings,
     private val settingsStore: SettingsStore,
@@ -2813,7 +2842,8 @@ class AppState(
         synchronized(pendingLogLock) { pendingLogs.add(entry) }
         if (logFlushJob?.isActive != true) {
             logFlushJob = scope.launch {
-                delay(80L)
+                // 批量合并日志：120ms 一次，兼顾实时性与重组频率
+                delay(120L)
                 flushPendingLogs()
             }
         }
@@ -2827,20 +2857,19 @@ class AppState(
             copy
         }
         _logs.update { state ->
-            val fresh = batch.filter { it.seq > state.latestSeq }.sortedBy { it.seq }
+            val fresh = batch.filter { it.seq > state.latestSeq }.sortedWith(LOG_ENTRY_ORDER)
             if (fresh.isEmpty()) return@update state
-            val combined = (state.entries + fresh).sortedWith(
-                compareBy<LogEntry> { it.timestamp }.thenBy { it.seq },
-            )
-            val trimmed = if (combined.size > MAX_LOG_ENTRIES) combined.takeLast(MAX_LOG_ENTRIES) else combined
             state.copy(
-                entries = trimmed,
+                entries = mergeLogEntries(state.entries, fresh),
                 latestSeq = maxOf(state.latestSeq, fresh.maxOf { it.seq }),
                 loading = false,
                 error = null,
             )
         }
     }
+
+    private fun mergeLogEntries(existing: List<LogEntry>, incoming: List<LogEntry>): List<LogEntry> =
+        mergeLogEntries(existing, incoming, MAX_LOG_ENTRIES)
 
     /** 记录一条桌面端本地日志（不作为引擎日志发送）。 */
     fun appendDesktopLog(level: String, message: String, logger: String = "log") {
@@ -2854,11 +2883,7 @@ class AppState(
             message = message,
         )
         _logs.update { state ->
-            val combined = (state.entries + entry).sortedWith(
-                compareBy<LogEntry> { it.timestamp }.thenBy { it.seq },
-            )
-            val trimmed = if (combined.size > MAX_LOG_ENTRIES) combined.takeLast(MAX_LOG_ENTRIES) else combined
-            state.copy(entries = trimmed)
+            state.copy(entries = mergeLogEntries(state.entries, listOf(entry)))
         }
     }
 

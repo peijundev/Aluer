@@ -44,30 +44,74 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aluer.desktop.state.TaskOutcome
 import com.aluer.desktop.state.TaskProgress
+import com.aluer.desktop.ui.log.AutoFollowEffect
 import com.aluer.desktop.ui.log.LogPalette
 import com.aluer.desktop.ui.log.LogRow
 import com.aluer.protocol.log.LogEntry
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 
+private const val MAX_LIVE_TASK_LOGS = 400
+
+private fun taskLogKey(entry: LogEntry): String =
+    if (entry.seq != 0L) "seq-${entry.seq}" else "${entry.timestamp}-${entry.source}-${entry.message.hashCode()}"
+
+private fun matchesTaskScope(task: TaskProgress, entry: LogEntry): Boolean {
+    val sourceMatch = task.logSources.isNotEmpty() && entry.source in task.logSources
+    val instanceMatch = task.instanceIds.isNotEmpty() &&
+        entry.fields["instanceId"]?.let { it in task.instanceIds } == true
+    return sourceMatch || instanceMatch
+}
+
+private fun combineTaskLogs(taskLogs: List<LogEntry>, liveLogs: List<LogEntry>): List<LogEntry> =
+    (taskLogs + liveLogs)
+        .distinctBy(::taskLogKey)
+        .sortedWith(compareBy<LogEntry> { it.timestamp }.thenBy { it.seq })
+
 /** 合并任务显式日志与任务期间匹配来源/实例的引擎实时日志。 */
 fun mergeTaskLogs(task: TaskProgress, globalLogs: List<LogEntry>): List<LogEntry> {
     val live = globalLogs.filter { entry ->
-        val afterStart = entry.timestamp >= task.startedAt
-        val sourceMatch = task.logSources.isNotEmpty() && entry.source in task.logSources
-        val instanceMatch = task.instanceIds.isNotEmpty() &&
-            entry.fields["instanceId"]?.let { it in task.instanceIds } == true
-        afterStart && (sourceMatch || instanceMatch)
-    }.takeLast(400)
-    return (task.logs + live)
-        .distinctBy { entry ->
-            if (entry.seq != 0L) "seq-${entry.seq}" else "${entry.timestamp}-${entry.source}-${entry.message.hashCode()}"
+        entry.timestamp >= task.startedAt && matchesTaskScope(task, entry)
+    }.takeLast(MAX_LIVE_TASK_LOGS)
+    return combineTaskLogs(task.logs, live)
+}
+
+/**
+ * 任务日志增量合并器。
+ *
+ * WHY：任务运行期间日志流每批更新都会传入新的 globalLogs 列表；若每次全量过滤 5000 条，
+ * 弹窗打开时会持续占用 CPU。这里只从尾部扫描尚未处理过的条目，并缓存合并结果。
+ */
+class TaskLogAccumulator {
+    private val seenKeys = HashSet<String>()
+    private val live = ArrayDeque<LogEntry>()
+    private var lastTaskLogs: List<LogEntry>? = null
+    private var cached: List<LogEntry>? = null
+
+    fun merge(task: TaskProgress, globalLogs: List<LogEntry>): List<LogEntry> {
+        var added = false
+        for (index in globalLogs.indices.reversed()) {
+            val entry = globalLogs[index]
+            if (!seenKeys.add(taskLogKey(entry))) break
+            if (entry.timestamp >= task.startedAt && matchesTaskScope(task, entry)) {
+                live.addLast(entry)
+                added = true
+            }
         }
-        .sortedWith(compareBy<LogEntry> { it.timestamp }.thenBy { it.seq })
+        while (live.size > MAX_LIVE_TASK_LOGS) {
+            live.removeFirst()
+        }
+        if (!added && cached != null && lastTaskLogs === task.logs) return cached!!
+        lastTaskLogs = task.logs
+        val next = combineTaskLogs(task.logs, live.toList())
+        cached = next
+        return next
+    }
 }
 
 /**
@@ -83,28 +127,27 @@ fun TaskLogOverlay(
     onDismiss: () -> Unit,
     onInterrupt: () -> Unit,
 ) {
-    val entries = remember(task.id, task.logs, task.startedAt, task.logSources, task.instanceIds, globalLogs) {
-        mergeTaskLogs(task, globalLogs)
+    val running = task.outcome == TaskOutcome.RUNNING
+    val entries = if (running) {
+        val accumulator = remember(task.id) { TaskLogAccumulator() }
+        remember(task.id, task.logs, globalLogs) { accumulator.merge(task, globalLogs) }
+    } else {
+        // 任务结束：冻结结果，不再随后续日志流更新重算
+        remember(task.id, task.logs, task.outcome) { mergeTaskLogs(task, globalLogs) }
     }
     val listState = rememberLazyListState()
     var autoFollow by remember(task.id) { mutableStateOf(true) }
-    val running = task.outcome == TaskOutcome.RUNNING
     val indeterminate = running && task.progress == null
-    val infiniteTransition = rememberInfiniteTransition(label = "task-progress")
-    val animatedProgress by infiniteTransition.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.92f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "task-indeterminate",
-    )
-    val progress = when {
-        task.outcome == TaskOutcome.SUCCEEDED -> 1f
-        task.outcome == TaskOutcome.INTERRUPTED -> task.progress ?: 0f
-        indeterminate -> animatedProgress
+    val progress = when (task.outcome) {
+        TaskOutcome.SUCCEEDED -> 1f
+        TaskOutcome.INTERRUPTED -> task.progress ?: 0f
         else -> task.progress ?: 0f
+    }
+    val progressColor = when (task.outcome) {
+        TaskOutcome.RUNNING -> MaterialTheme.colorScheme.primary
+        TaskOutcome.SUCCEEDED -> Color(0xFF2E7D32)
+        TaskOutcome.FAILED -> MaterialTheme.colorScheme.error
+        TaskOutcome.INTERRUPTED -> MaterialTheme.colorScheme.tertiary
     }
     val statusText = when (task.outcome) {
         TaskOutcome.RUNNING -> "执行中"
@@ -119,11 +162,12 @@ fun TaskLogOverlay(
         TaskOutcome.INTERRUPTED -> "warning"
     }
 
-    LaunchedEffect(entries.size, autoFollow) {
-        if (autoFollow && entries.isNotEmpty()) {
-            listState.scrollToItem(entries.lastIndex)
-        }
-    }
+    AutoFollowEffect(
+        listState = listState,
+        itemCount = entries.size,
+        lastItemKey = entries.lastOrNull()?.seq,
+        autoFollow = autoFollow,
+    )
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress && listState.canScrollForward) autoFollow = false
     }
@@ -195,16 +239,15 @@ fun TaskLogOverlay(
                             )
                         }
                     }
-                    CanvasProgressBar(
-                        progress = progress,
-                        color = when (task.outcome) {
-                            TaskOutcome.RUNNING -> MaterialTheme.colorScheme.primary
-                            TaskOutcome.SUCCEEDED -> Color(0xFF2E7D32)
-                            TaskOutcome.FAILED -> MaterialTheme.colorScheme.error
-                            TaskOutcome.INTERRUPTED -> MaterialTheme.colorScheme.tertiary
-                        },
-                        height = 7.dp,
-                    )
+                    if (indeterminate) {
+                        IndeterminateProgressBar(color = progressColor, height = 7.dp)
+                    } else {
+                        CanvasProgressBar(
+                            progress = progress,
+                            color = progressColor,
+                            height = 7.dp,
+                        )
+                    }
                 }
 
                 Surface(
@@ -310,4 +353,24 @@ fun TaskLogOverlay(
             }
         }
     }
+}
+
+/**
+ * 不确定进度条：仅在任务运行且没有具体进度时组合。
+ *
+ * WHY：无限动画的读取范围限定在本组件内，避免弹窗存活期间整个任务窗口每帧重组。
+ */
+@Composable
+private fun IndeterminateProgressBar(color: Color, height: Dp) {
+    val transition = rememberInfiniteTransition(label = "task-indeterminate")
+    val animated by transition.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "task-indeterminate-value",
+    )
+    CanvasProgressBar(progress = animated, color = color, height = height)
 }

@@ -646,19 +646,21 @@ private fun EngineConfigSection(appState: AppState) {
 
                 val allGroups = snapshot.groups
                 val search = query.trim()
-                val visibleGroups = if (search.isEmpty()) {
-                    allGroups.filter { it.key == selectedGroup }.ifEmpty { allGroups.take(1) }
-                } else {
-                    allGroups.map { group ->
-                        group.copy(
-                            fields = group.fields.filter { field ->
-                                field.path.contains(search, ignoreCase = true) ||
-                                    field.label.contains(search, ignoreCase = true) ||
-                                    field.description.contains(search, ignoreCase = true) ||
-                                    field.subgroup.contains(search, ignoreCase = true)
-                            },
-                        )
-                    }.filter { it.fields.isNotEmpty() }
+                val visibleGroups = remember(allGroups, selectedGroup, search) {
+                    if (search.isEmpty()) {
+                        allGroups.filter { it.key == selectedGroup }.ifEmpty { allGroups.take(1) }
+                    } else {
+                        allGroups.map { group ->
+                            group.copy(
+                                fields = group.fields.filter { field ->
+                                    field.path.contains(search, ignoreCase = true) ||
+                                        field.label.contains(search, ignoreCase = true) ||
+                                        field.description.contains(search, ignoreCase = true) ||
+                                        field.subgroup.contains(search, ignoreCase = true)
+                                },
+                            )
+                        }.filter { it.fields.isNotEmpty() }
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

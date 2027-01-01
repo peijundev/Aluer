@@ -88,7 +88,6 @@ fun ServerPage(appState: AppState) {
     val instancesState by appState.serverInstances.collectAsState()
     val selectedId by appState.selectedServerId.collectAsState()
     val playersState by appState.serverPlayers.collectAsState()
-    val logs by appState.logs.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
     val lastCommand by appState.lastServerCommand.collectAsState()
     val versionsState by appState.paperVersions.collectAsState()
@@ -193,7 +192,6 @@ fun ServerPage(appState: AppState) {
                         BedrockInstanceDetail(
                             appState = appState,
                             instance = selected,
-                            logs = logs.entries,
                             commandText = commandText,
                             onCommandTextChange = { commandText = it },
                             busy = busyActions,
@@ -272,7 +270,6 @@ fun ServerPage(appState: AppState) {
                             ConsoleCard(
                                 appState = appState,
                                 instance = selected,
-                                logs = logs.entries,
                                 commandText = commandText,
                                 onCommandTextChange = { commandText = it },
                                 busy = busyActions,
@@ -1157,16 +1154,29 @@ private fun SwitchVersionPanel(
 internal fun ConsoleCard(
     appState: AppState,
     instance: ServerInstanceInfo,
-    logs: List<com.aluer.protocol.log.LogEntry>,
     commandText: String,
     onCommandTextChange: (String) -> Unit,
     busy: Set<String>,
     lastOutput: String,
 ) {
-    val entries = logs.filter { entry ->
-        entry.fields["instanceId"] == instance.id &&
-            (entry.source == LogSources.MINECRAFT || entry.source == LogSources.INSTALLER)
-    }.takeLast(800)
+    // 仅控制台卡片订阅日志流，避免整个服务器页随每批日志重组
+    val logsState by appState.logs.collectAsState()
+    val entries = remember(logsState.entries, instance.id) {
+        val all = logsState.entries
+        val matched = ArrayList<com.aluer.protocol.log.LogEntry>(800)
+        // 反向扫描：只取最近 800 条匹配日志，遇到足够数量即停止
+        for (index in all.indices.reversed()) {
+            val entry = all[index]
+            if (entry.fields["instanceId"] == instance.id &&
+                (entry.source == LogSources.MINECRAFT || entry.source == LogSources.INSTALLER)
+            ) {
+                matched.add(entry)
+                if (matched.size >= 800) break
+            }
+        }
+        matched.reverse()
+        matched
+    }
     SectionCard(
         title = "服务器控制台 · ${instance.name}",
         subtitle = if (instance.isBedrock) {
@@ -1474,9 +1484,11 @@ private fun ServerConfigCard(
                     )
                 }
 
-                val grouped = config.entries.groupBy { it.group }
-                val groupOrder = listOf("basic", "world", "network", "custom")
-                val orderedGroups = grouped.keys.sortedBy { key -> groupOrder.indexOf(key).let { if (it < 0) 99 else it } }
+                val grouped = remember(config.entries) { config.entries.groupBy { it.group } }
+                val orderedGroups = remember(grouped) {
+                    val groupOrder = listOf("basic", "world", "network", "custom")
+                    grouped.keys.sortedBy { key -> groupOrder.indexOf(key).let { if (it < 0) 99 else it } }
+                }
                 for (groupKey in orderedGroups) {
                     val entries = grouped[groupKey].orEmpty()
                     if (entries.isEmpty()) continue

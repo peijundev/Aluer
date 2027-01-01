@@ -34,7 +34,6 @@ import com.aluer.desktop.ui.InlineErrorBanner
 import com.aluer.desktop.ui.KeyValueRow
 import com.aluer.desktop.ui.SectionCard
 import com.aluer.desktop.ui.SeverityBadge
-import com.aluer.protocol.log.LogEntry
 
 /**
  * 基岩版实例详情：只渲染后端能力清单声明为可用的模块。
@@ -46,7 +45,6 @@ import com.aluer.protocol.log.LogEntry
 fun BedrockInstanceDetail(
     appState: AppState,
     instance: ServerInstanceInfo,
-    logs: List<LogEntry>,
     commandText: String,
     onCommandTextChange: (String) -> Unit,
     busy: Set<String>,
@@ -173,7 +171,6 @@ fun BedrockInstanceDetail(
         ConsoleCard(
             appState = appState,
             instance = instance,
-            logs = logs,
             commandText = commandText,
             onCommandTextChange = onCommandTextChange,
             busy = busy,

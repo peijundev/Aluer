@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aluer.desktop.data.SetupJob
 import com.aluer.desktop.ui.CanvasProgressBar
+import com.aluer.desktop.ui.log.AutoFollowEffect
 import com.aluer.desktop.ui.log.LogPalette
 import com.aluer.desktop.ui.log.LogRow
 import com.aluer.protocol.log.LogEntry
@@ -73,11 +74,12 @@ fun InstallerConsole(
     val listState = rememberLazyListState()
     var autoFollow by remember { mutableStateOf(true) }
 
-    LaunchedEffect(entries.size, autoFollow) {
-        if (autoFollow && entries.isNotEmpty()) {
-            listState.scrollToItem(entries.lastIndex)
-        }
-    }
+    AutoFollowEffect(
+        listState = listState,
+        itemCount = entries.size,
+        lastItemKey = entries.lastOrNull()?.seq,
+        autoFollow = autoFollow,
+    )
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress && listState.canScrollForward) autoFollow = false
     }

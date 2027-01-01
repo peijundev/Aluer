@@ -48,6 +48,7 @@ import com.aluer.desktop.ui.AluerSpacing
 import com.aluer.desktop.ui.ErrorState
 import com.aluer.desktop.ui.InlineErrorBanner
 import com.aluer.desktop.ui.LoadingState
+import com.aluer.desktop.ui.log.AutoFollowEffect
 import com.aluer.desktop.ui.log.LogPalette
 import com.aluer.desktop.ui.log.LogRow
 import com.aluer.desktop.ui.log.formatLogTime
@@ -55,6 +56,7 @@ import com.aluer.desktop.ui.settings.SettingsSearchBar
 import com.aluer.protocol.log.LogEntry
 import com.aluer.protocol.log.LogLevels
 import com.aluer.protocol.log.LogSources
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -90,6 +92,8 @@ fun LogsPage(appState: AppState) {
     var levelFilter by remember { mutableStateOf<String?>(null) }
     var sourceFilter by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
+    // 搜索输入防抖：输入框立即响应，过滤与高亮在停止输入约 120ms 后才重算
+    var appliedSearch by remember { mutableStateOf("") }
     var autoFollow by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -98,9 +102,13 @@ fun LogsPage(appState: AppState) {
     LaunchedEffect(Unit) {
         appState.startLogStreaming()
     }
+    LaunchedEffect(search) {
+        delay(120L)
+        appliedSearch = search
+    }
 
-    val filtered = remember(logs.entries, levelFilter, sourceFilter, search) {
-        val needle = search.trim()
+    val filtered = remember(logs.entries, levelFilter, sourceFilter, appliedSearch) {
+        val needle = appliedSearch.trim()
         val minRank = levelFilter?.let { LogLevels.rank(it) } ?: 0
         logs.entries.filter { entry ->
             if (sourceFilter != null && entry.source != sourceFilter) return@filter false
@@ -278,7 +286,7 @@ fun LogsPage(appState: AppState) {
                             verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
                             items(filtered, key = { it.seq }) { entry ->
-                                LogRow(entry = entry, search = search)
+                                LogRow(entry = entry, search = appliedSearch)
                             }
                         }
                         // 用户滚动位置侦测：离开底部时关闭自动跟随
@@ -287,11 +295,12 @@ fun LogsPage(appState: AppState) {
                                 autoFollow = false
                             }
                         }
-                        LaunchedEffect(filtered.size, autoFollow) {
-                            if (autoFollow && filtered.isNotEmpty()) {
-                                listState.scrollToItem(filtered.lastIndex)
-                            }
-                        }
+                        AutoFollowEffect(
+                            listState = listState,
+                            itemCount = filtered.size,
+                            lastItemKey = filtered.lastOrNull()?.seq,
+                            autoFollow = autoFollow,
+                        )
                         if (!autoFollow) {
                             Button(
                                 onClick = {
