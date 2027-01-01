@@ -26,14 +26,25 @@ class SettingsUiTest {
 
     @Test
     fun `按标题摘要与别名搜索设置项`() {
-        assertEquals(11, filterSettingsNav("").size)
+        assertEquals(12, filterSettingsNav("").size)
         assertEquals(listOf(AppPage.SERVER), filterSettingsNav("motd").map { it.page })
         assertEquals(listOf(AppPage.SERVER), filterSettingsNav("实例").map { it.page }.take(1))
         assertEquals(listOf(AppPage.ACP), filterSettingsNav("claude").map { it.page })
         assertEquals(listOf(AppPage.LOGS), filterSettingsNav("verbose").map { it.page })
         assertEquals(listOf(AppPage.SETTINGS), filterSettingsNav("令牌").map { it.page })
         assertEquals(listOf(AppPage.HOOKS), filterSettingsNav("钩子").map { it.page })
+        assertEquals(listOf(AppPage.ABOUT), filterSettingsNav("关于").map { it.page })
+        assertEquals(listOf(AppPage.ABOUT), filterSettingsNav("许可证").map { it.page })
+        assertEquals(listOf(AppPage.ABOUT), filterSettingsNav("Peijun").map { it.page })
+        assertEquals(listOf(AppPage.ABOUT), filterSettingsNav("Uimyora").map { it.page })
+        assertEquals(listOf(AppPage.ABOUT), filterSettingsNav("第三方").map { it.page })
         assertTrue(filterSettingsNav("不存在的设置关键字").isEmpty())
+    }
+
+    @Test
+    fun `系统分组包含设置与关于`() {
+        val system = settingsNavSections().first { it.title == "系统" }
+        assertEquals(listOf(AppPage.SETTINGS, AppPage.ABOUT), system.pages)
     }
 
     @Test

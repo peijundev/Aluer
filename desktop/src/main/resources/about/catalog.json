@@ -1,0 +1,844 @@
+{
+    "categories": [
+        {
+            "id": "core",
+            "title": "\u6838\u5fc3\u6846\u67b6\u4e0e\u8fd0\u884c\u65f6",
+            "description": "\u5e94\u7528\u6846\u67b6\u3001\u8bed\u8a00\u8fd0\u884c\u65f6\u4e0e\u684c\u9762\u56fe\u5f62\u57fa\u7840"
+        },
+        {
+            "id": "data",
+            "title": "Web\u3001\u6570\u636e\u4e0e\u65e5\u5fd7",
+            "description": "Web \u5bb9\u5668\u3001\u5e8f\u5217\u5316\u3001\u6821\u9a8c\u3001\u65e5\u5fd7\u4e0e\u57fa\u7840\u5de5\u5177\u5e93"
+        },
+        {
+            "id": "build",
+            "title": "\u6784\u5efa\u4e0e\u6d4b\u8bd5\u5de5\u5177",
+            "description": "\u7528\u4e8e\u6784\u5efa\u3001\u6253\u5305\u4e0e\u6d4b\u8bd5\u9879\u76ee\u7684\u5de5\u5177\u94fe"
+        },
+        {
+            "id": "platform",
+            "title": "Minecraft \u5e73\u53f0\u63a5\u53e3",
+            "description": "Agent \u4e0e\u5404 Minecraft \u670d\u52a1\u7aef\u5e73\u53f0\u5bf9\u63a5\u65f6\u5f15\u7528\u7684\u63a5\u53e3"
+        }
+    ],
+    "components": [
+        {
+            "id": "spring-boot",
+            "name": "Spring Boot",
+            "category": "core",
+            "summary": "Spring Boot \u81ea\u52a8\u914d\u7f6e\u3001\u6267\u884c\u5668\u4e0e Gradle \u6784\u5efa\u63d2\u4ef6",
+            "homepage": "https://spring.io/projects/spring-boot",
+            "version": "3.2.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/springboot.png",
+            "notice": null,
+            "artifacts": [
+                "spring-boot",
+                "spring-boot-actuator",
+                "spring-boot-actuator-autoconfigure",
+                "spring-boot-autoconfigure",
+                "spring-boot-configuration-processor",
+                "spring-boot-jarmode-layertools"
+            ]
+        },
+        {
+            "id": "spring-framework",
+            "name": "Spring Framework",
+            "category": "core",
+            "summary": "Spring \u6838\u5fc3\u5bb9\u5668\u3001Web MVC\u3001WebSocket \u4e0e\u6d88\u606f\u652f\u6301",
+            "homepage": "https://spring.io/projects/spring-framework",
+            "version": "6.1.1",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/spring.png",
+            "notice": null,
+            "artifacts": [
+                "spring-aop",
+                "spring-beans",
+                "spring-context",
+                "spring-context-support",
+                "spring-core",
+                "spring-expression",
+                "spring-jcl",
+                "spring-messaging",
+                "spring-web",
+                "spring-webmvc",
+                "spring-websocket"
+            ]
+        },
+        {
+            "id": "spring-shell",
+            "name": "Spring Shell",
+            "category": "core",
+            "summary": "\u4ea4\u4e92\u5f0f\u547d\u4ee4\u884c\u6846\u67b6\uff0c\u7528\u4e8e\u7ec8\u7aef CLI \u4e0e\u547d\u4ee4\u8865\u5168",
+            "homepage": "https://spring.io/projects/spring-shell",
+            "version": "3.1.3",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/spring.png",
+            "notice": null,
+            "artifacts": [
+                "spring-shell-autoconfigure",
+                "spring-shell-core",
+                "spring-shell-standard",
+                "spring-shell-standard-commands",
+                "spring-shell-starter",
+                "spring-shell-table"
+            ]
+        },
+        {
+            "id": "apache-tomcat",
+            "name": "Apache Tomcat",
+            "category": "core",
+            "summary": "\u5185\u5d4c Servlet \u5bb9\u5668\u3001EL \u4e0e WebSocket \u5b9e\u73b0",
+            "homepage": "https://tomcat.apache.org/",
+            "version": "10.1.16",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/apachetomcat.png",
+            "notice": null,
+            "artifacts": [
+                "tomcat-embed-core",
+                "tomcat-embed-el",
+                "tomcat-embed-websocket"
+            ]
+        },
+        {
+            "id": "kotlin",
+            "name": "Kotlin",
+            "category": "core",
+            "summary": "Kotlin \u6807\u51c6\u5e93\u3001\u53cd\u5c04\u5e93\u4e0e Gradle \u7f16\u8bd1\u63d2\u4ef6",
+            "homepage": "https://kotlinlang.org/",
+            "version": "1.9.20 / 2.5.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/kotlin.png",
+            "notice": null,
+            "artifacts": [
+                "kotlin-stdlib",
+                "kotlin-reflect"
+            ]
+        },
+        {
+            "id": "kotlinx-coroutines",
+            "name": "Kotlin Coroutines",
+            "category": "core",
+            "summary": "Kotlin \u534f\u7a0b\u8fd0\u884c\u65f6",
+            "homepage": "https://github.com/Kotlin/kotlinx.coroutines",
+            "version": "1.11.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "kotlinx-coroutines-core-jvm"
+            ]
+        },
+        {
+            "id": "kotlinx-serialization",
+            "name": "Kotlin Serialization",
+            "category": "core",
+            "summary": "Kotlin \u591a\u5e73\u53f0\u5e8f\u5217\u5316\u4e0e JSON \u652f\u6301",
+            "homepage": "https://github.com/Kotlin/kotlinx.serialization",
+            "version": "1.13.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "kotlinx-serialization-core-jvm",
+                "kotlinx-serialization-json-jvm"
+            ]
+        },
+        {
+            "id": "kotlinx-datetime",
+            "name": "kotlinx-datetime",
+            "category": "core",
+            "summary": "Kotlin \u65e5\u671f\u65f6\u95f4\u5e93",
+            "homepage": "https://github.com/Kotlin/kotlinx-datetime",
+            "version": "0.7.1",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "kotlinx-datetime-jvm"
+            ]
+        },
+        {
+            "id": "atomicfu",
+            "name": "AtomicFU",
+            "category": "core",
+            "summary": "Kotlin \u539f\u5b50\u64cd\u4f5c\u4e0e\u65e0\u9501\u6570\u636e\u7ed3\u6784\u652f\u6301",
+            "homepage": "https://github.com/Kotlin/kotlinx.atomicfu",
+            "version": "0.28.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "atomicfu-jvm"
+            ]
+        },
+        {
+            "id": "jetbrains-annotations",
+            "name": "JetBrains Annotations",
+            "category": "core",
+            "summary": "JetBrains \u6ce8\u89e3\u5e93",
+            "homepage": "https://github.com/JetBrains/java-annotations",
+            "version": "23.0.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/jetbrains.png",
+            "notice": null,
+            "artifacts": [
+                "annotations"
+            ]
+        },
+        {
+            "id": "jbr-api",
+            "name": "JBR API",
+            "category": "core",
+            "summary": "JetBrains Runtime \u6269\u5c55\u670d\u52a1\u63a5\u53e3\uff08\u63d0\u4f9b\u684c\u9762\u96c6\u6210\u80fd\u529b\uff09",
+            "homepage": "https://github.com/JetBrains/JetBrainsRuntimeApi",
+            "version": "1.9.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/jetbrains.png",
+            "notice": null,
+            "artifacts": [
+                "jbr-api"
+            ]
+        },
+        {
+            "id": "jetbrains-runtime",
+            "name": "JetBrains Runtime (JBR)",
+            "category": "core",
+            "summary": "\u684c\u9762\u539f\u751f\u5305\u5185\u7f6e\u7684 Java 21 \u8fd0\u884c\u65f6\uff08OpenJDK \u5206\u652f\uff09",
+            "homepage": "https://github.com/JetBrains/JetBrainsRuntime",
+            "version": "21.0.13.1-b1163.136",
+            "licenseIds": [
+                "GPL-2.0-with-Classpath-Exception"
+            ],
+            "icon": "about/icons/openjdk.png",
+            "notice": "JBR \u57fa\u4e8e OpenJDK\uff0c\u91c7\u7528 GPLv2 + Classpath Exception\uff1b\u684c\u9762\u539f\u751f\u5305\u5206\u53d1\u672a\u4fee\u6539\u7684\u5b98\u65b9\u6784\u5efa\u3002",
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "compose-multiplatform",
+            "name": "Compose Multiplatform",
+            "category": "core",
+            "summary": "\u58f0\u660e\u5f0f\u684c\u9762 UI\u3001Material 3\u3001\u5e03\u5c40\u4e0e\u52a8\u753b\u8fd0\u884c\u65f6",
+            "homepage": "https://www.jetbrains.com/lp/compose-multiplatform/",
+            "version": "1.13.0 / 1.9.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/jetbrains.png",
+            "notice": null,
+            "artifacts": [
+                "animation-core-desktop",
+                "animation-desktop",
+                "desktop-jvm",
+                "foundation-desktop",
+                "foundation-layout-desktop",
+                "material-desktop",
+                "material-ripple-desktop",
+                "material3-desktop",
+                "runtime-annotation-jvm",
+                "runtime-desktop",
+                "runtime-retain-desktop",
+                "runtime-saveable-desktop",
+                "ui-backhandler-desktop",
+                "ui-desktop",
+                "ui-geometry-desktop",
+                "ui-graphics-desktop",
+                "ui-skiko-desktop",
+                "ui-text-desktop",
+                "ui-tooling-preview-desktop",
+                "ui-unit-desktop",
+                "ui-util-desktop"
+            ]
+        },
+        {
+            "id": "skiko",
+            "name": "Skiko",
+            "category": "core",
+            "summary": "Compose \u7684 Skia \u7ed1\u5b9a\u4e0e\u684c\u9762\u56fe\u5f62\u6e32\u67d3\u8fd0\u884c\u65f6",
+            "homepage": "https://github.com/JetBrains/skiko",
+            "version": "0.156.1",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/jetbrains.png",
+            "notice": null,
+            "artifacts": [
+                "skiko-awt",
+                "skiko-awt-runtime-all"
+            ]
+        },
+        {
+            "id": "androidx-compose",
+            "name": "AndroidX / JetBrains Compose \u57fa\u7840\u5e93",
+            "category": "core",
+            "summary": "Lifecycle\u3001SavedState\u3001NavigationEvent\u3001Collection\u3001Annotation \u7b49\u57fa\u7840\u7ec4\u4ef6",
+            "homepage": "https://developer.android.com/jetpack/androidx",
+            "version": "1.1.0 / 1.1.1 / 1.5.0 / 1.6.0 / 1.9.1 / 2.11.0 / 2.2.0 / 2.9.6",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "core-common",
+                "annotation-jvm",
+                "collection-jvm",
+                "graphics-shapes-desktop",
+                "lifecycle-common-jvm",
+                "lifecycle-runtime-compose-desktop",
+                "lifecycle-runtime-desktop",
+                "lifecycle-viewmodel-compose-desktop",
+                "lifecycle-viewmodel-desktop",
+                "lifecycle-viewmodel-savedstate-desktop",
+                "navigationevent-compose-desktop",
+                "navigationevent-desktop",
+                "savedstate-compose-desktop",
+                "savedstate-desktop"
+            ]
+        },
+        {
+            "id": "jackson",
+            "name": "Jackson",
+            "category": "data",
+            "summary": "JSON \u6570\u636e\u7ed1\u5b9a\u3001Kotlin \u6a21\u5757\u4e0e Java \u65f6\u95f4\u7c7b\u578b\u652f\u6301",
+            "homepage": "https://github.com/FasterXML/jackson",
+            "version": "2.15.3",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "jackson-annotations",
+                "jackson-core",
+                "jackson-databind",
+                "jackson-datatype-jdk8",
+                "jackson-datatype-jsr310",
+                "jackson-module-kotlin",
+                "jackson-module-parameter-names"
+            ]
+        },
+        {
+            "id": "logback",
+            "name": "Logback",
+            "category": "data",
+            "summary": "SLF4J \u7684\u65e5\u5fd7\u5b9e\u73b0\uff08classic \u4e0e core\uff09",
+            "homepage": "https://logback.qos.ch/",
+            "version": "1.4.11",
+            "licenseIds": [
+                "EPL-1.0",
+                "LGPL-2.1"
+            ],
+            "icon": null,
+            "notice": "Logback \u91c7\u7528 EPL-1.0 \u4e0e LGPL-2.1 \u53cc\u8bb8\u53ef\u3002",
+            "artifacts": [
+                "logback-classic",
+                "logback-core"
+            ]
+        },
+        {
+            "id": "slf4j",
+            "name": "SLF4J",
+            "category": "data",
+            "summary": "\u7b80\u5355\u65e5\u5fd7\u95e8\u9762\u4e0e JUL \u6865\u63a5",
+            "homepage": "https://www.slf4j.org/",
+            "version": "2.0.9",
+            "licenseIds": [
+                "MIT"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "slf4j-api",
+                "jul-to-slf4j"
+            ]
+        },
+        {
+            "id": "log4j-api",
+            "name": "Apache Log4j API",
+            "category": "data",
+            "summary": "Log4j \u65e5\u5fd7 API \u4e0e SLF4J \u6865\u63a5",
+            "homepage": "https://logging.apache.org/log4j/2.x/",
+            "version": "2.21.1",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "log4j-api",
+                "log4j-to-slf4j"
+            ]
+        },
+        {
+            "id": "micrometer",
+            "name": "Micrometer",
+            "category": "data",
+            "summary": "\u5e94\u7528\u6307\u6807\u89c2\u6d4b\u4e0e\u76f4\u65b9\u56fe\u8ba1\u91cf\u652f\u6301",
+            "homepage": "https://micrometer.io/",
+            "version": "1.12.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "micrometer-commons",
+                "micrometer-core",
+                "micrometer-jakarta9",
+                "micrometer-observation"
+            ]
+        },
+        {
+            "id": "hdrhistogram",
+            "name": "HdrHistogram",
+            "category": "data",
+            "summary": "\u9ad8\u52a8\u6001\u8303\u56f4\u76f4\u65b9\u56fe\u6307\u6807\u8bb0\u5f55\u5e93",
+            "homepage": "https://github.com/HdrHistogram/HdrHistogram",
+            "version": "2.1.12",
+            "licenseIds": [
+                "CC0-1.0",
+                "BSD-2-Clause"
+            ],
+            "icon": null,
+            "notice": "HdrHistogram \u4ee5 CC0 1.0 \u6216 BSD-2-Clause \u53d1\u5e03\u3002",
+            "artifacts": [
+                "HdrHistogram"
+            ]
+        },
+        {
+            "id": "latencyutils",
+            "name": "LatencyUtils",
+            "category": "data",
+            "summary": "\u5ef6\u8fdf\u6d4b\u91cf\u5de5\u5177\u5e93",
+            "homepage": "https://github.com/LatencyUtils/LatencyUtils",
+            "version": "2.0.3",
+            "licenseIds": [
+                "CC0-1.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "LatencyUtils"
+            ]
+        },
+        {
+            "id": "hibernate-validator",
+            "name": "Hibernate Validator",
+            "category": "data",
+            "summary": "Bean Validation \u5b9e\u73b0\uff08\u542b Classmate \u4e0e JBoss Logging\uff09",
+            "homepage": "https://hibernate.org/validator/",
+            "version": "1.6.0 / 3.5.3.Final / 8.0.1.Final",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/hibernate.png",
+            "notice": null,
+            "artifacts": [
+                "hibernate-validator",
+                "classmate",
+                "jboss-logging"
+            ]
+        },
+        {
+            "id": "jakarta-validation",
+            "name": "Jakarta Validation API",
+            "category": "data",
+            "summary": "Jakarta Bean Validation \u63a5\u53e3",
+            "homepage": "https://beanvalidation.org/",
+            "version": "3.0.2",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "jakarta.validation-api"
+            ]
+        },
+        {
+            "id": "jakarta-annotation",
+            "name": "Jakarta Annotation API",
+            "category": "data",
+            "summary": "Jakarta \u516c\u5171\u6ce8\u89e3\u63a5\u53e3",
+            "homepage": "https://jakarta.ee/specifications/annotations/",
+            "version": "2.1.1",
+            "licenseIds": [
+                "EPL-2.0",
+                "GPL-2.0-with-Classpath-Exception"
+            ],
+            "icon": null,
+            "notice": "EPL-2.0 \u4e0e GPLv2 + Classpath Exception \u53cc\u8bb8\u53ef\u3002",
+            "artifacts": [
+                "jakarta.annotation-api"
+            ]
+        },
+        {
+            "id": "jakarta-mail",
+            "name": "Jakarta Mail",
+            "category": "data",
+            "summary": "Jakarta Mail API \u4e0e Angus Activation \u5b9e\u73b0",
+            "homepage": "https://eclipse-ee4j.github.io/mail/",
+            "version": "2.0.1 / 2.0.2 / 2.1.2",
+            "licenseIds": [
+                "EPL-2.0",
+                "EDL-1.0"
+            ],
+            "icon": null,
+            "notice": "Jakarta Mail \u91c7\u7528 EPL-2.0\uff1bActivation \u7ec4\u4ef6\u91c7\u7528 EDL-1.0\u3002",
+            "artifacts": [
+                "jakarta.mail",
+                "angus-activation",
+                "jakarta.activation-api"
+            ]
+        },
+        {
+            "id": "javamail",
+            "name": "JavaMail (javax.mail)",
+            "category": "data",
+            "summary": "\u517c\u5bb9\u65e7\u7248 javax.mail \u7684\u90ae\u4ef6 API \u4e0e Activation",
+            "homepage": "https://javaee.github.io/javamail/",
+            "version": "1.1 / 1.6.2",
+            "licenseIds": [
+                "CDDL-1.1",
+                "CDDL-1.0"
+            ],
+            "icon": null,
+            "notice": "javax.mail \u91c7\u7528 CDDL-1.1\uff1bactivation \u91c7\u7528 CDDL-1.0\u3002",
+            "artifacts": [
+                "javax.mail",
+                "activation"
+            ]
+        },
+        {
+            "id": "jline",
+            "name": "JLine",
+            "category": "data",
+            "summary": "\u7ec8\u7aef\u4ea4\u4e92\u3001\u8865\u5168\u4e0e\u884c\u7f16\u8f91\u5e93",
+            "homepage": "https://github.com/jline/jline3",
+            "version": "3.23.0",
+            "licenseIds": [
+                "BSD-3-Clause"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "jline"
+            ]
+        },
+        {
+            "id": "antlr",
+            "name": "ANTLR / StringTemplate",
+            "category": "data",
+            "summary": "ANTLR 3 \u8fd0\u884c\u65f6\u4e0e StringTemplate 4",
+            "homepage": "https://www.antlr.org/",
+            "version": "3.5.2 / 4.3.1",
+            "licenseIds": [
+                "BSD-3-Clause"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "antlr-runtime",
+                "ST4"
+            ]
+        },
+        {
+            "id": "snakeyaml",
+            "name": "SnakeYAML",
+            "category": "data",
+            "summary": "YAML \u89e3\u6790\u4e0e\u751f\u6210",
+            "homepage": "https://bitbucket.org/snakeyaml/snakeyaml",
+            "version": "2.2",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "snakeyaml"
+            ]
+        },
+        {
+            "id": "gson",
+            "name": "Gson",
+            "category": "data",
+            "summary": "JSON \u5e8f\u5217\u5316\u5e93",
+            "homepage": "https://github.com/google/gson",
+            "version": "2.10.1",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "gson"
+            ]
+        },
+        {
+            "id": "commons-io",
+            "name": "Apache Commons IO",
+            "category": "data",
+            "summary": "IO \u5de5\u5177\u5e93",
+            "homepage": "https://commons.apache.org/proper/commons-io/",
+            "version": "2.11.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/apache.png",
+            "notice": null,
+            "artifacts": [
+                "commons-io"
+            ]
+        },
+        {
+            "id": "commons-math",
+            "name": "Apache Commons Math",
+            "category": "data",
+            "summary": "\u6570\u5b66\u8ba1\u7b97\u4e0e\u7edf\u8ba1\u5de5\u5177\u5e93",
+            "homepage": "https://commons.apache.org/proper/commons-math/",
+            "version": "3.6.1",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/apache.png",
+            "notice": null,
+            "artifacts": [
+                "commons-math3"
+            ]
+        },
+        {
+            "id": "jsch",
+            "name": "JSch",
+            "category": "data",
+            "summary": "SSH \u4e0e SFTP \u5ba2\u6237\u7aef\uff08MWiede \u7ef4\u62a4\u5206\u652f\uff09",
+            "homepage": "https://github.com/mwiede/jsch",
+            "version": "0.2.20",
+            "licenseIds": [
+                "BSD-3-Clause",
+                "ISC"
+            ],
+            "icon": null,
+            "notice": "JSch \u91c7\u7528 BSD \u98ce\u683c\u8bb8\u53ef\uff1b\u5185\u542b jBCrypt\uff08ISC\uff09\u3002",
+            "artifacts": [
+                "jsch"
+            ]
+        },
+        {
+            "id": "jspecify",
+            "name": "JSpecify",
+            "category": "data",
+            "summary": "Java \u7a7a\u503c\u5206\u6790\u6ce8\u89e3",
+            "homepage": "https://jspecify.dev/",
+            "version": "1.0.0",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                "jspecify"
+            ]
+        },
+        {
+            "id": "gradle",
+            "name": "Gradle",
+            "category": "build",
+            "summary": "\u9879\u76ee\u6784\u5efa\u4e0e\u6253\u5305\u5de5\u5177",
+            "homepage": "https://gradle.org/",
+            "version": "8.14.3",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": "about/icons/gradle.png",
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "junit",
+            "name": "JUnit 5",
+            "category": "build",
+            "summary": "Java \u5355\u5143\u6d4b\u8bd5\u6846\u67b6",
+            "homepage": "https://junit.org/junit5/",
+            "version": "5.10.1",
+            "licenseIds": [
+                "EPL-2.0"
+            ],
+            "icon": "about/icons/junit5.png",
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "lombok",
+            "name": "Project Lombok",
+            "category": "build",
+            "summary": "\u7f16\u8bd1\u671f\u6837\u677f\u4ee3\u7801\u751f\u6210\u5de5\u5177",
+            "homepage": "https://projectlombok.org/",
+            "version": "1.18.38",
+            "licenseIds": [
+                "MIT"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "fabric-loom",
+            "name": "Fabric Loom",
+            "category": "build",
+            "summary": "Fabric \u6a21\u7ec4 Gradle \u6784\u5efa\u63d2\u4ef6",
+            "homepage": "https://github.com/FabricMC/fabric-loom",
+            "version": "1.10.5",
+            "licenseIds": [
+                "MIT"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "forgegradle",
+            "name": "ForgeGradle",
+            "category": "build",
+            "summary": "Forge \u6a21\u7ec4 Gradle \u6784\u5efa\u63d2\u4ef6",
+            "homepage": "https://github.com/MinecraftForge/ForgeGradle",
+            "version": "6.0.54",
+            "licenseIds": [
+                "LGPL-2.1"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "moddevgradle",
+            "name": "ModDevGradle",
+            "category": "build",
+            "summary": "NeoForge \u6a21\u7ec4 Gradle \u6784\u5efa\u63d2\u4ef6",
+            "homepage": "https://github.com/neoforged/ModDevGradle",
+            "version": "2.0.152",
+            "licenseIds": [
+                "LGPL-2.1"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "paper-api",
+            "name": "Paper API",
+            "category": "platform",
+            "summary": "Paper / Purpur / Folia \u7b49\u63d2\u4ef6\u5f00\u53d1\u63a5\u53e3\uff08\u7f16\u8bd1\u671f\uff09",
+            "homepage": "https://papermc.io/",
+            "version": "1.21.1-R0.1-SNAPSHOT",
+            "licenseIds": [
+                "GPL-3.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "packetevents",
+            "name": "PacketEvents",
+            "category": "platform",
+            "summary": "\u670d\u52a1\u7aef\u7f51\u7edc\u6570\u636e\u5305\u76d1\u542c\u63a5\u53e3\uff08\u7f16\u8bd1\u671f\uff09",
+            "homepage": "https://github.com/Retrooper/packetevents",
+            "version": "2.7.0",
+            "licenseIds": [
+                "GPL-3.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "fabric-api",
+            "name": "Fabric API & Loader",
+            "category": "platform",
+            "summary": "Fabric \u6a21\u7ec4\u63a5\u53e3\u4e0e\u52a0\u8f7d\u5668\uff08\u7f16\u8bd1\u671f\uff09",
+            "homepage": "https://fabricmc.net/",
+            "version": "API 0.116.0+1.21.1 / Loader 0.16.10",
+            "licenseIds": [
+                "Apache-2.0"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "forge",
+            "name": "Minecraft Forge",
+            "category": "platform",
+            "summary": "Forge \u6a21\u7ec4\u5f00\u53d1\u63a5\u53e3\uff08\u7f16\u8bd1\u671f\uff09",
+            "homepage": "https://minecraftforge.net/",
+            "version": "1.21.1-52.1.22",
+            "licenseIds": [
+                "LGPL-2.1"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        },
+        {
+            "id": "neoforge",
+            "name": "NeoForge",
+            "category": "platform",
+            "summary": "NeoForge \u6a21\u7ec4\u5f00\u53d1\u63a5\u53e3\uff08\u7f16\u8bd1\u671f\uff09",
+            "homepage": "https://neoforged.net/",
+            "version": "21.1.72",
+            "licenseIds": [
+                "LGPL-2.1"
+            ],
+            "icon": null,
+            "notice": null,
+            "artifacts": [
+                
+            ]
+        }
+    ]
+}

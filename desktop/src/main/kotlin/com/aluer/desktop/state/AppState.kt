@@ -116,6 +116,7 @@ enum class AppPage(val title: String, val subtitle: String) {
     SERVER("服务器", "实例、控制台、配置与插件"),
     LOGS("日志", "引擎、服务端与安装器日志"),
     SETTINGS("设置", "引擎连接、主题与配置"),
+    ABOUT("关于", "开发者、构建信息与开源许可"),
 }
 
 private const val MAX_LOG_ENTRIES = 5_000
@@ -573,7 +574,7 @@ class AppState(
                     }
                 }
                 val page = _currentPage.value
-                if (page != AppPage.OVERVIEW && page != AppPage.SETTINGS && page != AppPage.LOGS) {
+                if (page != AppPage.OVERVIEW && page != AppPage.SETTINGS && page != AppPage.LOGS && page != AppPage.ABOUT) {
                     refreshPageInternal(page, showLoading = false, notifyError = false)
                 }
             }
@@ -739,6 +740,7 @@ class AppState(
         when (page) {
             AppPage.OVERVIEW -> Unit
             AppPage.SETTINGS -> Unit
+            AppPage.ABOUT -> Unit
             AppPage.LOGS -> {
                 startLogStreaming()
                 if (_logs.value.error != null || _logs.value.entries.isEmpty()) {
@@ -785,6 +787,7 @@ class AppState(
             AppPage.AUDIT -> refreshAuditInternal(showLoading, notifyError)
             AppPage.LOGS -> refreshLogsInternal(showLoading, notifyError)
             AppPage.SETTINGS -> Unit
+            AppPage.ABOUT -> Unit
         }
     }
 
@@ -794,7 +797,7 @@ class AppState(
         scope.launch {
             refreshOverviewInternal(showLoading = _overview.value.data == null, notifyError = true)
             refreshHealthInternal()
-            if (page != AppPage.OVERVIEW && page != AppPage.SETTINGS) {
+            if (page != AppPage.OVERVIEW && page != AppPage.SETTINGS && page != AppPage.ABOUT) {
                 refreshPageInternal(page, showLoading = false, notifyError = true)
             }
         }

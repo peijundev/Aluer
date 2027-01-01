@@ -66,6 +66,7 @@ import com.aluer.desktop.state.AppState
 import com.aluer.desktop.state.ConnectionKind
 import com.aluer.desktop.state.ConnectionStatus
 import com.aluer.desktop.state.DeploymentWizardMode
+import com.aluer.desktop.ui.pages.AboutPage
 import com.aluer.desktop.ui.pages.AcpPage
 import com.aluer.desktop.ui.pages.AgentsPage
 import com.aluer.desktop.ui.pages.AuditPage
@@ -115,7 +116,7 @@ fun settingsNavSections(): List<SettingsNavSection> = listOf(
     ),
     SettingsNavSection(
         title = "系统",
-        pages = listOf(AppPage.SETTINGS),
+        pages = listOf(AppPage.SETTINGS, AppPage.ABOUT),
     ),
 )
 
@@ -186,6 +187,12 @@ fun settingsNavEntries(): List<SettingsNavEntry> = listOf(
         label = "设置",
         summary = "引擎连接、主题与配置",
         keywords = listOf("settings", "config", "配置", "主题", "令牌", "刷新", "连接", "环境变量"),
+    ),
+    SettingsNavEntry(
+        page = AppPage.ABOUT,
+        label = "关于",
+        summary = "开发者、构建信息与开源许可",
+        keywords = listOf("about", "关于", "作者", "开发者", "许可", "许可证", "license", "第三方", "开源", "peijun", "uimyora", "联系", "组件"),
     ),
 )
 
@@ -351,6 +358,7 @@ fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
                                         AppPage.AUDIT -> AuditPage(appState)
                                         AppPage.LOGS -> LogsPage(appState)
                                         AppPage.SETTINGS -> SettingsPage(appState)
+                                        AppPage.ABOUT -> AboutPage()
                                     }
                                 }
                             }
@@ -594,7 +602,7 @@ private fun SettingsSidePane(
                         }
                     }
                 }
-                item(key = "about") {
+                item(key = "version-footer") {
                     Text(
                         text = "Aluer ServerUtility · 版本 6.0.0",
                         style = MaterialTheme.typography.labelSmall,
@@ -959,6 +967,18 @@ private fun NavGlyph(page: AppPage, color: Color) {
                     Offset(w * 0.46f, h * 0.64f),
                     Offset(w * 0.7f, h * 0.64f),
                     strokeWidth = 1.5.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+            AppPage.ABOUT -> {
+                drawCircle(color = color, radius = w * 0.38f, center = Offset(w / 2f, h / 2f), style = stroke)
+                val dot = 1.25.dp.toPx()
+                drawCircle(color = color, radius = dot, center = Offset(w / 2f, h * 0.28f))
+                drawLine(
+                    color,
+                    Offset(w / 2f, h * 0.44f),
+                    Offset(w / 2f, h * 0.72f),
+                    strokeWidth = 1.8.dp.toPx(),
                     cap = androidx.compose.ui.graphics.StrokeCap.Round,
                 )
             }

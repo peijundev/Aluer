@@ -42,6 +42,9 @@ jobs:
       - name: 生成自包含发布产物
         run: ./gradlew dist --console=plain
 
+      - name: 校验关于页组件目录
+        run: ./gradlew validateAboutCatalog --console=plain
+
       - name: 校验发布产物
         run: |
           test -s dist/aluer-serverutility.jar

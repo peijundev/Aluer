@@ -1,0 +1,716 @@
+{
+  "categories": [
+    {
+      "id": "core",
+      "title": "核心框架与运行时",
+      "description": "应用框架、语言运行时与桌面图形基础"
+    },
+    {
+      "id": "data",
+      "title": "Web、数据与日志",
+      "description": "Web 容器、序列化、校验、日志与基础工具库"
+    },
+    {
+      "id": "build",
+      "title": "构建与测试工具",
+      "description": "用于构建、打包与测试项目的工具链"
+    },
+    {
+      "id": "platform",
+      "title": "Minecraft 平台接口",
+      "description": "Agent 与各 Minecraft 服务端平台对接时引用的接口"
+    }
+  ],
+  "components": [
+    {
+      "id": "spring-boot",
+      "name": "Spring Boot",
+      "category": "core",
+      "summary": "Spring Boot 自动配置、执行器与 Gradle 构建插件",
+      "homepage": "https://spring.io/projects/spring-boot",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "spring-boot",
+        "spring-boot-actuator",
+        "spring-boot-actuator-autoconfigure",
+        "spring-boot-autoconfigure",
+        "spring-boot-configuration-processor",
+        "spring-boot-jarmode-layertools"
+      ],
+      "icon": "about/icons/springboot.png"
+    },
+    {
+      "id": "spring-framework",
+      "name": "Spring Framework",
+      "category": "core",
+      "summary": "Spring 核心容器、Web MVC、WebSocket 与消息支持",
+      "homepage": "https://spring.io/projects/spring-framework",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "spring-aop",
+        "spring-beans",
+        "spring-context",
+        "spring-context-support",
+        "spring-core",
+        "spring-expression",
+        "spring-jcl",
+        "spring-messaging",
+        "spring-web",
+        "spring-webmvc",
+        "spring-websocket"
+      ],
+      "icon": "about/icons/spring.png"
+    },
+    {
+      "id": "spring-shell",
+      "name": "Spring Shell",
+      "category": "core",
+      "summary": "交互式命令行框架，用于终端 CLI 与命令补全",
+      "homepage": "https://spring.io/projects/spring-shell",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "spring-shell-autoconfigure",
+        "spring-shell-core",
+        "spring-shell-standard",
+        "spring-shell-standard-commands",
+        "spring-shell-starter",
+        "spring-shell-table"
+      ],
+      "icon": "about/icons/spring.png"
+    },
+    {
+      "id": "apache-tomcat",
+      "name": "Apache Tomcat",
+      "category": "core",
+      "summary": "内嵌 Servlet 容器、EL 与 WebSocket 实现",
+      "homepage": "https://tomcat.apache.org/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "tomcat-embed-core",
+        "tomcat-embed-el",
+        "tomcat-embed-websocket"
+      ],
+      "icon": "about/icons/apachetomcat.png"
+    },
+    {
+      "id": "kotlin",
+      "name": "Kotlin",
+      "category": "core",
+      "summary": "Kotlin 标准库、反射库与 Gradle 编译插件",
+      "homepage": "https://kotlinlang.org/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "kotlin-stdlib",
+        "kotlin-reflect"
+      ],
+      "icon": "about/icons/kotlin.png"
+    },
+    {
+      "id": "kotlinx-coroutines",
+      "name": "Kotlin Coroutines",
+      "category": "core",
+      "summary": "Kotlin 协程运行时",
+      "homepage": "https://github.com/Kotlin/kotlinx.coroutines",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "kotlinx-coroutines-core-jvm"
+      ]
+    },
+    {
+      "id": "kotlinx-serialization",
+      "name": "Kotlin Serialization",
+      "category": "core",
+      "summary": "Kotlin 多平台序列化与 JSON 支持",
+      "homepage": "https://github.com/Kotlin/kotlinx.serialization",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "kotlinx-serialization-core-jvm",
+        "kotlinx-serialization-json-jvm"
+      ]
+    },
+    {
+      "id": "kotlinx-datetime",
+      "name": "kotlinx-datetime",
+      "category": "core",
+      "summary": "Kotlin 日期时间库",
+      "homepage": "https://github.com/Kotlin/kotlinx-datetime",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "kotlinx-datetime-jvm"
+      ]
+    },
+    {
+      "id": "atomicfu",
+      "name": "AtomicFU",
+      "category": "core",
+      "summary": "Kotlin 原子操作与无锁数据结构支持",
+      "homepage": "https://github.com/Kotlin/kotlinx.atomicfu",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "atomicfu-jvm"
+      ]
+    },
+    {
+      "id": "jetbrains-annotations",
+      "name": "JetBrains Annotations",
+      "category": "core",
+      "summary": "JetBrains 注解库",
+      "homepage": "https://github.com/JetBrains/java-annotations",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "annotations"
+      ],
+      "icon": "about/icons/jetbrains.png"
+    },
+    {
+      "id": "jbr-api",
+      "name": "JBR API",
+      "category": "core",
+      "summary": "JetBrains Runtime 扩展服务接口（提供桌面集成能力）",
+      "homepage": "https://github.com/JetBrains/JetBrainsRuntimeApi",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "jbr-api"
+      ],
+      "icon": "about/icons/jetbrains.png"
+    },
+    {
+      "id": "jetbrains-runtime",
+      "name": "JetBrains Runtime (JBR)",
+      "category": "core",
+      "summary": "桌面原生包内置的 Java 21 运行时（OpenJDK 分支）",
+      "homepage": "https://github.com/JetBrains/JetBrainsRuntime",
+      "licenseIds": [
+        "GPL-2.0-with-Classpath-Exception"
+      ],
+      "artifacts": [],
+      "version": "21.0.13.1-b1163.136",
+      "icon": "about/icons/openjdk.png",
+      "notice": "JBR 基于 OpenJDK，采用 GPLv2 + Classpath Exception；桌面原生包分发未修改的官方构建。"
+    },
+    {
+      "id": "compose-multiplatform",
+      "name": "Compose Multiplatform",
+      "category": "core",
+      "summary": "声明式桌面 UI、Material 3、布局与动画运行时",
+      "homepage": "https://www.jetbrains.com/lp/compose-multiplatform/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "animation-core-desktop",
+        "animation-desktop",
+        "desktop-jvm",
+        "foundation-desktop",
+        "foundation-layout-desktop",
+        "material-desktop",
+        "material-ripple-desktop",
+        "material3-desktop",
+        "runtime-annotation-jvm",
+        "runtime-desktop",
+        "runtime-retain-desktop",
+        "runtime-saveable-desktop",
+        "ui-backhandler-desktop",
+        "ui-desktop",
+        "ui-geometry-desktop",
+        "ui-graphics-desktop",
+        "ui-skiko-desktop",
+        "ui-text-desktop",
+        "ui-tooling-preview-desktop",
+        "ui-unit-desktop",
+        "ui-util-desktop"
+      ],
+      "icon": "about/icons/jetbrains.png"
+    },
+    {
+      "id": "skiko",
+      "name": "Skiko",
+      "category": "core",
+      "summary": "Compose 的 Skia 绑定与桌面图形渲染运行时",
+      "homepage": "https://github.com/JetBrains/skiko",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "skiko-awt",
+        "skiko-awt-runtime-all"
+      ],
+      "icon": "about/icons/jetbrains.png"
+    },
+    {
+      "id": "androidx-compose",
+      "name": "AndroidX / JetBrains Compose 基础库",
+      "category": "core",
+      "summary": "Lifecycle、SavedState、NavigationEvent、Collection、Annotation 等基础组件",
+      "homepage": "https://developer.android.com/jetpack/androidx",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "core-common",
+        "annotation-jvm",
+        "collection-jvm",
+        "graphics-shapes-desktop",
+        "lifecycle-common-jvm",
+        "lifecycle-runtime-compose-desktop",
+        "lifecycle-runtime-desktop",
+        "lifecycle-viewmodel-compose-desktop",
+        "lifecycle-viewmodel-desktop",
+        "lifecycle-viewmodel-savedstate-desktop",
+        "navigationevent-compose-desktop",
+        "navigationevent-desktop",
+        "savedstate-compose-desktop",
+        "savedstate-desktop"
+      ]
+    },
+    {
+      "id": "jackson",
+      "name": "Jackson",
+      "category": "data",
+      "summary": "JSON 数据绑定、Kotlin 模块与 Java 时间类型支持",
+      "homepage": "https://github.com/FasterXML/jackson",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "jackson-annotations",
+        "jackson-core",
+        "jackson-databind",
+        "jackson-datatype-jdk8",
+        "jackson-datatype-jsr310",
+        "jackson-module-kotlin",
+        "jackson-module-parameter-names"
+      ]
+    },
+    {
+      "id": "logback",
+      "name": "Logback",
+      "category": "data",
+      "summary": "SLF4J 的日志实现（classic 与 core）",
+      "homepage": "https://logback.qos.ch/",
+      "licenseIds": [
+        "EPL-1.0",
+        "LGPL-2.1"
+      ],
+      "artifacts": [
+        "logback-classic",
+        "logback-core"
+      ],
+      "notice": "Logback 采用 EPL-1.0 与 LGPL-2.1 双许可。"
+    },
+    {
+      "id": "slf4j",
+      "name": "SLF4J",
+      "category": "data",
+      "summary": "简单日志门面与 JUL 桥接",
+      "homepage": "https://www.slf4j.org/",
+      "licenseIds": [
+        "MIT"
+      ],
+      "artifacts": [
+        "slf4j-api",
+        "jul-to-slf4j"
+      ]
+    },
+    {
+      "id": "log4j-api",
+      "name": "Apache Log4j API",
+      "category": "data",
+      "summary": "Log4j 日志 API 与 SLF4J 桥接",
+      "homepage": "https://logging.apache.org/log4j/2.x/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "log4j-api",
+        "log4j-to-slf4j"
+      ]
+    },
+    {
+      "id": "micrometer",
+      "name": "Micrometer",
+      "category": "data",
+      "summary": "应用指标观测与直方图计量支持",
+      "homepage": "https://micrometer.io/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "micrometer-commons",
+        "micrometer-core",
+        "micrometer-jakarta9",
+        "micrometer-observation"
+      ]
+    },
+    {
+      "id": "hdrhistogram",
+      "name": "HdrHistogram",
+      "category": "data",
+      "summary": "高动态范围直方图指标记录库",
+      "homepage": "https://github.com/HdrHistogram/HdrHistogram",
+      "licenseIds": [
+        "CC0-1.0",
+        "BSD-2-Clause"
+      ],
+      "artifacts": [
+        "HdrHistogram"
+      ],
+      "notice": "HdrHistogram 以 CC0 1.0 或 BSD-2-Clause 发布。"
+    },
+    {
+      "id": "latencyutils",
+      "name": "LatencyUtils",
+      "category": "data",
+      "summary": "延迟测量工具库",
+      "homepage": "https://github.com/LatencyUtils/LatencyUtils",
+      "licenseIds": [
+        "CC0-1.0"
+      ],
+      "artifacts": [
+        "LatencyUtils"
+      ]
+    },
+    {
+      "id": "hibernate-validator",
+      "name": "Hibernate Validator",
+      "category": "data",
+      "summary": "Bean Validation 实现（含 Classmate 与 JBoss Logging）",
+      "homepage": "https://hibernate.org/validator/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "hibernate-validator",
+        "classmate",
+        "jboss-logging"
+      ],
+      "icon": "about/icons/hibernate.png"
+    },
+    {
+      "id": "jakarta-validation",
+      "name": "Jakarta Validation API",
+      "category": "data",
+      "summary": "Jakarta Bean Validation 接口",
+      "homepage": "https://beanvalidation.org/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "jakarta.validation-api"
+      ]
+    },
+    {
+      "id": "jakarta-annotation",
+      "name": "Jakarta Annotation API",
+      "category": "data",
+      "summary": "Jakarta 公共注解接口",
+      "homepage": "https://jakarta.ee/specifications/annotations/",
+      "licenseIds": [
+        "EPL-2.0",
+        "GPL-2.0-with-Classpath-Exception"
+      ],
+      "artifacts": [
+        "jakarta.annotation-api"
+      ],
+      "notice": "EPL-2.0 与 GPLv2 + Classpath Exception 双许可。"
+    },
+    {
+      "id": "jakarta-mail",
+      "name": "Jakarta Mail",
+      "category": "data",
+      "summary": "Jakarta Mail API 与 Angus Activation 实现",
+      "homepage": "https://eclipse-ee4j.github.io/mail/",
+      "licenseIds": [
+        "EPL-2.0",
+        "EDL-1.0"
+      ],
+      "artifacts": [
+        "jakarta.mail",
+        "angus-activation",
+        "jakarta.activation-api"
+      ],
+      "notice": "Jakarta Mail 采用 EPL-2.0；Activation 组件采用 EDL-1.0。"
+    },
+    {
+      "id": "javamail",
+      "name": "JavaMail (javax.mail)",
+      "category": "data",
+      "summary": "兼容旧版 javax.mail 的邮件 API 与 Activation",
+      "homepage": "https://javaee.github.io/javamail/",
+      "licenseIds": [
+        "CDDL-1.1",
+        "CDDL-1.0"
+      ],
+      "artifacts": [
+        "javax.mail",
+        "activation"
+      ],
+      "notice": "javax.mail 采用 CDDL-1.1；activation 采用 CDDL-1.0。"
+    },
+    {
+      "id": "jline",
+      "name": "JLine",
+      "category": "data",
+      "summary": "终端交互、补全与行编辑库",
+      "homepage": "https://github.com/jline/jline3",
+      "licenseIds": [
+        "BSD-3-Clause"
+      ],
+      "artifacts": [
+        "jline"
+      ]
+    },
+    {
+      "id": "antlr",
+      "name": "ANTLR / StringTemplate",
+      "category": "data",
+      "summary": "ANTLR 3 运行时与 StringTemplate 4",
+      "homepage": "https://www.antlr.org/",
+      "licenseIds": [
+        "BSD-3-Clause"
+      ],
+      "artifacts": [
+        "antlr-runtime",
+        "ST4"
+      ]
+    },
+    {
+      "id": "snakeyaml",
+      "name": "SnakeYAML",
+      "category": "data",
+      "summary": "YAML 解析与生成",
+      "homepage": "https://bitbucket.org/snakeyaml/snakeyaml",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "snakeyaml"
+      ]
+    },
+    {
+      "id": "gson",
+      "name": "Gson",
+      "category": "data",
+      "summary": "JSON 序列化库",
+      "homepage": "https://github.com/google/gson",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "gson"
+      ]
+    },
+    {
+      "id": "commons-io",
+      "name": "Apache Commons IO",
+      "category": "data",
+      "summary": "IO 工具库",
+      "homepage": "https://commons.apache.org/proper/commons-io/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "commons-io"
+      ],
+      "icon": "about/icons/apache.png"
+    },
+    {
+      "id": "commons-math",
+      "name": "Apache Commons Math",
+      "category": "data",
+      "summary": "数学计算与统计工具库",
+      "homepage": "https://commons.apache.org/proper/commons-math/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "commons-math3"
+      ],
+      "icon": "about/icons/apache.png"
+    },
+    {
+      "id": "jsch",
+      "name": "JSch",
+      "category": "data",
+      "summary": "SSH 与 SFTP 客户端（MWiede 维护分支）",
+      "homepage": "https://github.com/mwiede/jsch",
+      "licenseIds": [
+        "BSD-3-Clause",
+        "ISC"
+      ],
+      "artifacts": [
+        "jsch"
+      ],
+      "notice": "JSch 采用 BSD 风格许可；内含 jBCrypt（ISC）。"
+    },
+    {
+      "id": "jspecify",
+      "name": "JSpecify",
+      "category": "data",
+      "summary": "Java 空值分析注解",
+      "homepage": "https://jspecify.dev/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [
+        "jspecify"
+      ]
+    },
+    {
+      "id": "gradle",
+      "name": "Gradle",
+      "category": "build",
+      "summary": "项目构建与打包工具",
+      "homepage": "https://gradle.org/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [],
+      "version": "8.14.3",
+      "icon": "about/icons/gradle.png"
+    },
+    {
+      "id": "junit",
+      "name": "JUnit 5",
+      "category": "build",
+      "summary": "Java 单元测试框架",
+      "homepage": "https://junit.org/junit5/",
+      "licenseIds": [
+        "EPL-2.0"
+      ],
+      "artifacts": [],
+      "version": "5.10.1",
+      "icon": "about/icons/junit5.png"
+    },
+    {
+      "id": "lombok",
+      "name": "Project Lombok",
+      "category": "build",
+      "summary": "编译期样板代码生成工具",
+      "homepage": "https://projectlombok.org/",
+      "licenseIds": [
+        "MIT"
+      ],
+      "artifacts": [],
+      "version": "1.18.38"
+    },
+    {
+      "id": "fabric-loom",
+      "name": "Fabric Loom",
+      "category": "build",
+      "summary": "Fabric 模组 Gradle 构建插件",
+      "homepage": "https://github.com/FabricMC/fabric-loom",
+      "licenseIds": [
+        "MIT"
+      ],
+      "artifacts": [],
+      "version": "1.10.5"
+    },
+    {
+      "id": "forgegradle",
+      "name": "ForgeGradle",
+      "category": "build",
+      "summary": "Forge 模组 Gradle 构建插件",
+      "homepage": "https://github.com/MinecraftForge/ForgeGradle",
+      "licenseIds": [
+        "LGPL-2.1"
+      ],
+      "artifacts": [],
+      "version": "6.0.54"
+    },
+    {
+      "id": "moddevgradle",
+      "name": "ModDevGradle",
+      "category": "build",
+      "summary": "NeoForge 模组 Gradle 构建插件",
+      "homepage": "https://github.com/neoforged/ModDevGradle",
+      "licenseIds": [
+        "LGPL-2.1"
+      ],
+      "artifacts": [],
+      "version": "2.0.152"
+    },
+    {
+      "id": "paper-api",
+      "name": "Paper API",
+      "category": "platform",
+      "summary": "Paper / Purpur / Folia 等插件开发接口（编译期）",
+      "homepage": "https://papermc.io/",
+      "licenseIds": [
+        "GPL-3.0"
+      ],
+      "artifacts": [],
+      "version": "1.21.1-R0.1-SNAPSHOT"
+    },
+    {
+      "id": "packetevents",
+      "name": "PacketEvents",
+      "category": "platform",
+      "summary": "服务端网络数据包监听接口（编译期）",
+      "homepage": "https://github.com/Retrooper/packetevents",
+      "licenseIds": [
+        "GPL-3.0"
+      ],
+      "artifacts": [],
+      "version": "2.7.0"
+    },
+    {
+      "id": "fabric-api",
+      "name": "Fabric API & Loader",
+      "category": "platform",
+      "summary": "Fabric 模组接口与加载器（编译期）",
+      "homepage": "https://fabricmc.net/",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "artifacts": [],
+      "version": "API 0.116.0+1.21.1 / Loader 0.16.10"
+    },
+    {
+      "id": "forge",
+      "name": "Minecraft Forge",
+      "category": "platform",
+      "summary": "Forge 模组开发接口（编译期）",
+      "homepage": "https://minecraftforge.net/",
+      "licenseIds": [
+        "LGPL-2.1"
+      ],
+      "artifacts": [],
+      "version": "1.21.1-52.1.22"
+    },
+    {
+      "id": "neoforge",
+      "name": "NeoForge",
+      "category": "platform",
+      "summary": "NeoForge 模组开发接口（编译期）",
+      "homepage": "https://neoforged.net/",
+      "licenseIds": [
+        "LGPL-2.1"
+      ],
+      "artifacts": [],
+      "version": "21.1.72"
+    }
+  ]
+}
