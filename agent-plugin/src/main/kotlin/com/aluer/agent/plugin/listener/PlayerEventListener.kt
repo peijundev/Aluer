@@ -51,7 +51,7 @@ class PlayerEventListener(private val client: AgentClient) : Listener {
         client.sendEvent(AgentEvents.PLAYER_QUIT, AgentEventPayloads.playerQuit(player.name, player.uniqueId.toString()))
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPlayerMove(event: PlayerMoveEvent) {
         val player = event.player
         val from = event.from

@@ -118,14 +118,15 @@ fun HooksPage(appState: AppState) {
 
         if (hooksState.error != null && boot != null) {
             InlineErrorBanner(
-                message = "刷新 Hook 定义失败（显示上次数据）：${hooksState.error}",
+                message = "刷新自动化规则失败，当前显示上次数据。",
+                details = hooksState.error,
                 onRetry = { appState.refreshCurrent() },
             )
         }
 
         SectionCard(
             title = "Hook 定义",
-            subtitle = "GET /api/hooks · 触发点 ${boot?.points?.size ?: 0} 个",
+            subtitle = "可用触发点 ${boot?.points?.size ?: 0} 个",
             actions = {
                 if (boot != null) {
                     SeverityBadge(
@@ -223,7 +224,7 @@ fun HooksPage(appState: AppState) {
 
         SectionCard(
             title = "运行历史",
-            subtitle = "GET /api/hooks/history?limit=50（最新在前）",
+            subtitle = "最近 50 次运行，最新在前",
         ) {
             val history = historyState.data.orEmpty()
             when {
@@ -309,7 +310,7 @@ private fun HookHistoryTable(history: List<HookHistoryItem>) {
 private fun HookTestResultCard(outcome: HookTestOutcome, onClose: () -> Unit) {
     SectionCard(
         title = "测试结果：${outcome.hookId}",
-        subtitle = if (outcome.runId.isNotBlank()) "runId=${outcome.runId}" else "POST /api/hooks/{id}/test",
+        subtitle = if (outcome.runId.isNotBlank()) "运行 ID：${outcome.runId}" else "试运行未返回运行 ID",
         actions = {
             if (!outcome.loading) {
                 SeverityBadge(
@@ -332,7 +333,7 @@ private fun HookTestResultCard(outcome: HookTestOutcome, onClose: () -> Unit) {
                 }
                 if (outcome.error.isNotBlank()) {
                     Spacer(Modifier.height(AluerSpacing.sm))
-                    InlineErrorBanner(message = "错误：${outcome.error}")
+                    InlineErrorBanner(message = "试运行失败，请查看诊断信息后重试。", details = outcome.error)
                 }
                 if (outcome.skippedReason.isNotBlank()) {
                     Spacer(Modifier.height(AluerSpacing.sm))

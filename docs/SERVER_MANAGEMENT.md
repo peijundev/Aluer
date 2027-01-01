@@ -57,6 +57,10 @@
 | `GET /api/server/instances/{id}/icon` | 返回 `server-icon.png` 原始 PNG 字节（无图标返回 404） |
 | `PUT /api/server/instances/{id}/icon` | 上传图标 `{pngBase64, restart?}`（支持 data URL 前缀）；校验 PNG 签名/IHDR/IEND、必须为 64×64 像素且 ≤ 512 KB，原子写入 `server-icon.png` |
 | `DELETE /api/server/instances/{id}/icon?restart=` | 删除服务器图标 |
+| `GET /api/server/geyser/availability?platform=&gameVersion=` | 部署向导解析指定平台/游戏版本的 Geyser 与 Floodgate 上游可用性及原因 |
+| `GET /api/server/instances/{id}/geyser` | 实例 Geyser/Floodgate 状态、版本、Bedrock/Java/auth-type 自动配置、Fabric API 状态、警告与异步安装进度/日志 |
+| `POST /api/server/instances/{id}/geyser/install` | 异步安装/更新并自动配置 `{floodgate?, bedrockPort?, restart?}`；运行中需 `restart=true`（先优雅停止再安装并重启），否则 409；返回 202 与任务状态 |
+| `DELETE /api/server/instances/{id}/geyser?removeConfig=false` | 卸载 Geyser/Floodgate JAR；默认保留配置目录，运行中禁止卸载 |
 
 - 可编辑的 `server.properties` 常用项：`motd`（多行 MOTD/简介，写入以 `\n` 转义）、`online-mode`（正版验证）、`max-players`、`white-list`/`enforce-whitelist`、`difficulty`、`gamemode`/`force-gamemode`/`hardcore`/`pvp`/`allow-flight`/`allow-nether`、`enable-status`/`hide-online-players`/`enable-command-block`、`level-name`/`level-seed`/`level-type`/`view-distance`/`simulation-distance`/`spawn-protection`/`max-world-size`/`generate-structures`/`player-idle-timeout`、`network-compression-threshold`/`rate-limit`/`enforce-secure-profile`/`prevent-proxy-connections`/`use-native-transport`/`require-resource-pack`/`resource-pack`/`resource-pack-prompt`，以及 `server.properties` 中的其他自定义键（“其他属性”分组）。端口与 RCON 字段由实例状态维护，通过 `PUT /api/server/instances/{id}` 修改实例端口。
 
@@ -68,8 +72,7 @@
 ## 4. 界面
 
 - GUI 新增 **服务器** 页面：左侧实例列表与状态；右侧实例详情（启动/重启/停止/删除/设为默认）、安装向导（版本/预发布开关/build/Java 准备/内存端口/下载）、EULA 同意、版本切换、服务器配置卡片（MOTD 多行编辑、64×64 PNG 服务器图标上传/预览/删除、正版验证开关、分组表单与“保存 / 保存并重启生效”）、黑底实时控制台（命令输入、快捷命令、命令输出）、服务器身份广播、在线玩家列表与原生操作、白名单开关。
-- Web 控制台新增 `/server` 页面，提供同等的实例管理、安装/EULA、版本切换入口、服务器配置与图标编辑、控制台、广播与玩家操作（轮询刷新）。
-- 总览/日志页可与新接口共用；旧单实例向导仍可使用 `/api/setup/*`（委托默认实例）。
+- 总览/日志页可与新接口共用；旧单实例向导仍可使用 `/api/setup/*`（委托默认实例）。桌面端连接远程引擎（`SVC=1` 服务模式）时，服务器页的操作全部通过远程 `/api/server/*` 执行。
 
 ## 5. 兼容性与迁移说明
 
@@ -83,5 +86,15 @@
 ## 6. 多平台与插件/模组管理
 
 - 支持平台：Paper、Purpur、Folia、Leaves、Leaf、Velocity（无 Agent 的跨服入口端）、Fabric、Forge、NeoForge；平台目录接口 `/api/server/platforms`、`/api/server/platforms/{platform}/versions` 与 `.../loaders`，CLI `server platforms/versions/loaders`。
-- 插件/模组管理：`GET/POST /api/server/instances/{id}/addons`、`POST .../addons/{fileName}/toggle`、`DELETE .../addons/{fileName}`、`GET .../addons/{fileName}/download`；GUI/Web 服务器页提供上传/列表/启停/删除；CLI `server addon list|upload|toggle|remove`。
-- 详细能力矩阵、安全约束、多端 Agent 支持状态与 TODO 见 `docs/PLATFORMS.md`。
+- 插件/模组管理：`GET/POST /api/server/instances/{id}/addons`、`POST .../addons/{fileName}/toggle`、`DELETE .../addons/{fileName}`、`GET .../addons/{fileName}/download`；GUI 服务器页提供上传/列表/启停/删除；CLI `server addon list|upload|toggle|remove`。
+- 详细能力矩阵、安全约束与多端 Agent 支持状态见 `docs/PLATFORMS.md`。
+
+## 5. Geyser / Floodgate 基岩版互通
+
+服务器页（桌面，含远程连接模式）提供“基岩版互通（Geyser / Floodgate）”卡片，部署/首次安装表单也提供同款选项；自动配置并保留 `config.yml` 其他自定义项。
+
+- 支持平台：Paper/Purpur/Folia/Leaves/Leaf（Spigot 插件）、Velocity（代理插件）、Fabric/NeoForge（模组）；Forge 上游无产物，界面显示不可用并拒绝安装。
+- 自动配置：`bedrock.port` 为用户输入（默认 19132）；同服平台写 `java.address=127.0.0.1`、`java.port=实例端口`（旧配置沿用 `remote` 段）；`java.auth-type` 在安装 Floodgate 时为 `floodgate`，否则按 `online-mode` 选择 `online`/`offline`。Velocity 不写 Java 连接地址/端口。
+- Fabric 缺失 Fabric API 时自动下载匹配游戏版本；Floodgate 首次启动生成 `key.pem`，如 Geyser 未连接基岩玩家请重启一次服务端。
+- 运行中安装需要勾选自动重启（API `restart=true`）：后台任务先优雅停止服务端，安装完成后重新启动；运行中未指定重启返回 409。GUI 安装复用任务进度/日志窗口。
+- CLI：`server geyser status <id>`、`server geyser install <id> [--floodgate] [--bedrock-port <端口>] [--restart]`、`server geyser remove <id> [--remove-config]`。

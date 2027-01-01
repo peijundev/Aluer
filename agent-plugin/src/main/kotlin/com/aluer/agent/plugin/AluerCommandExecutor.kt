@@ -62,6 +62,8 @@ class AluerCommandExecutor(
             "status" -> handleStatus(sender)
             "scan" -> handleScan(sender, args.copyOfRange(1, args.size))
             "info" -> handleInfo(sender)
+            "reload" -> handleReload(sender)
+            "defense" -> handleDefense(sender)
             else -> {
                 sendHelp(sender)
                 true
@@ -191,6 +193,33 @@ class AluerCommandExecutor(
         return true
     }
 
+    /** 重新加载 config.yml 并热更新 Agent 连接配置 */
+    private fun handleReload(sender: CommandSender): Boolean {
+        return try {
+            val updated = plugin.reloadAgentConfig()
+            sender.sendMessage(
+                "$prefix${ChatColor.GREEN}配置已重新加载${ChatColor.GRAY} · 引擎: ${updated.serverUrl} · Agent ID: ${updated.agentId}"
+            )
+            true
+        } catch (e: Throwable) {
+            sender.sendMessage("$prefix${ChatColor.RED}重新加载失败: ${e.message ?: e.javaClass.simpleName}")
+            true
+        }
+    }
+
+    /** 展示当前 Agent 侧的防护/拦截状态摘要 */
+    private fun handleDefense(sender: CommandSender): Boolean {
+        sender.sendMessage("$prefix${ChatColor.YELLOW}═══ 当前防御状态 ═══")
+        sender.sendMessage("$prefix Agent: ${if (plugin.isServerConnected()) "${ChatColor.GREEN}已连接" else "${ChatColor.RED}未连接"}")
+        sender.sendMessage("$prefix 在线玩家: ${ChatColor.AQUA}${server.onlinePlayers.size}")
+        sender.sendMessage("$prefix TPS: ${ChatColor.AQUA}${String.format(Locale.ROOT, "%.1f", getTps())}")
+        sender.sendMessage("$prefix 白名单: ${if (bridge.isWhitelistEnabled()) "${ChatColor.RED}启用" else "${ChatColor.GREEN}关闭"}")
+        sender.sendMessage(
+            "$prefix 已启用监听: ${ChatColor.WHITE}8 类事件 · 聊天/命令/告示牌/速度/攻击距离即时拦截 · CPS/摔落告警"
+        )
+        return true
+    }
+
     /** 展示插件版本与连接状态 */
     private fun handleInfo(sender: CommandSender): Boolean {
         sender.sendMessage("$prefix${ChatColor.GOLD}Aluer ServerUtility Agent v${plugin.getAgentVersion()}")
@@ -210,6 +239,8 @@ class AluerCommandExecutor(
         sender.sendMessage("${ChatColor.YELLOW}/aluer status${ChatColor.GRAY} — 查看Agent状态")
         sender.sendMessage("${ChatColor.YELLOW}/aluer scan <玩家>${ChatColor.GRAY} — 玩家信息")
         sender.sendMessage("${ChatColor.YELLOW}/aluer info${ChatColor.GRAY} — 系统信息")
+        sender.sendMessage("${ChatColor.YELLOW}/aluer defense${ChatColor.GRAY} — 当前防御状态")
+        sender.sendMessage("${ChatColor.YELLOW}/aluer reload${ChatColor.GRAY} — 重新加载配置并热更新")
         sender.sendMessage("${ChatColor.YELLOW}/aluerplayers${ChatColor.GRAY} — 在线玩家列表")
         sender.sendMessage("${ChatColor.YELLOW}/aluerblock <player|ip> <目标>${ChatColor.GRAY} — 封禁")
         sender.sendMessage("${ChatColor.YELLOW}/aluerunblock <player|ip> <目标>${ChatColor.GRAY} — 解封")

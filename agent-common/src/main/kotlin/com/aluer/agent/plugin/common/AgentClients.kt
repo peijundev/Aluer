@@ -22,6 +22,11 @@ fun interface AgentHeartbeatSupplier {
     fun get(): AgentHeartbeatMetrics
 }
 
+/** Java 友好的配置更新持久化回调（供 CONFIG_SYNC / 本地 reload 使用）。 */
+fun interface AgentConfigUpdateListener {
+    fun onConfigUpdated(config: AgentConfig)
+}
+
 /** 创建 [AgentClient] 的 Java 友好工厂。 */
 object AgentClients {
     @JvmStatic
@@ -30,10 +35,20 @@ object AgentClients {
         handler: AgentCommandHandler,
         runtimeInfo: AgentRuntimeInfoSupplier,
         heartbeat: AgentHeartbeatSupplier,
+    ): AgentClient = create(config, handler, runtimeInfo, heartbeat, AgentConfigUpdateListener { })
+
+    @JvmStatic
+    fun create(
+        config: AgentConfig,
+        handler: AgentCommandHandler,
+        runtimeInfo: AgentRuntimeInfoSupplier,
+        heartbeat: AgentHeartbeatSupplier,
+        configListener: AgentConfigUpdateListener,
     ): AgentClient = AgentClient(
         config = config,
         commandHandler = { command, requestId -> handler.handle(command, requestId) },
         runtimeInfoProvider = { runtimeInfo.get() },
         heartbeatMetricsProvider = { heartbeat.get() },
+        onConfigUpdated = { updated -> configListener.onConfigUpdated(updated) },
     )
 }

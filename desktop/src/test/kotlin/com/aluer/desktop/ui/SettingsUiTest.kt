@@ -13,7 +13,7 @@ class SettingsUiTest {
     @Test
     fun `导航分组覆盖全部页面且每页只出现一次`() {
         val sections = settingsNavSections()
-        assertEquals(listOf("设备与运行", "安全与网络", "系统"), sections.map { it.title })
+        assertEquals(listOf("运行", "自动化", "安全", "排障", "系统"), sections.map { it.title })
         val groupedPages = sections.flatMap { it.pages }
         assertEquals(AppPage.entries.toSet(), groupedPages.toSet())
         assertEquals(groupedPages.size, groupedPages.distinct().size)
@@ -40,7 +40,7 @@ class SettingsUiTest {
     fun `grouped 搜索保持分组顺序并移除空分组`() {
         val grouped = groupSettingsNav(filterSettingsNav("claude"))
         assertEquals(1, grouped.size)
-        assertEquals("设备与运行", grouped.first().first.title)
+        assertEquals("自动化", grouped.first().first.title)
         assertEquals(listOf(AppPage.ACP), grouped.first().second.map { it.page })
         assertTrue(groupSettingsNav(filterSettingsNav("不存在")).isEmpty())
     }
@@ -48,15 +48,15 @@ class SettingsUiTest {
     @Test
     fun `连接状态摘要优先实时流并覆盖异常`() {
         assertEquals(
-            "实时流" to "success",
+            "实时更新" to "success",
             connectionSummary(ConnectionStatus(kind = ConnectionKind.CONNECTED), StreamState.Connected(1L)),
         )
         assertEquals(
-            "轮询" to "success",
+            "定时刷新" to "success",
             connectionSummary(ConnectionStatus(kind = ConnectionKind.CONNECTED), StreamState.Disconnected),
         )
         assertEquals(
-            "SSE 重连中" to "warning",
+            "实时连接重试中" to "warning",
             connectionSummary(
                 ConnectionStatus(kind = ConnectionKind.CONNECTED),
                 StreamState.Reconnecting(2, 2000L, "timeout"),

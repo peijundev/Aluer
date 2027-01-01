@@ -33,6 +33,27 @@ class StartupModeTest {
     }
 
     @Test
+    fun `GUI 启动时保留已保存的远程目标否则使用本地引擎`() {
+        val remoteStored = DesktopSettings(
+            engineUrl = "http://192.168.1.50:8080",
+            token = "remote-token",
+            launchMode = DesktopSettings.MODE_REMOTE,
+            darkTheme = false,
+        )
+        val remote = DesktopSettings.resolveInitialSettings(remoteStored, "http://127.0.0.1:18080", "local-token")
+        assertEquals("http://192.168.1.50:8080", remote.engineUrl)
+        assertEquals("remote-token", remote.token)
+        assertEquals(DesktopSettings.MODE_REMOTE, remote.launchMode)
+        assertFalse(remote.darkTheme)
+
+        val localStored = DesktopSettings(engineUrl = "http://127.0.0.1:8080", token = "old", launchMode = DesktopSettings.MODE_REMOTE)
+        val local = DesktopSettings.resolveInitialSettings(localStored, "http://127.0.0.1:18080", "local-token")
+        assertEquals("http://127.0.0.1:18080", local.engineUrl)
+        assertEquals("local-token", local.token)
+        assertEquals(DesktopSettings.MODE_LOCAL, local.launchMode)
+    }
+
+    @Test
     fun `解析 local remote verbose 与 agent-jar 参数`() {
         val parsed = LaunchArgs.parse(
             arrayOf("--local", "--verbose", "--agent-jar", "/opt/aluer/serverguard-agent.jar"),

@@ -26,7 +26,7 @@ import com.aluer.defense.TokenBucketRateLimiter;
  *   TokenBucketRateLimiter     — 令牌桶速率限制
  *   BotFingerprintDetector     — 机器人指纹检测
  *
- * 由于 V5.0 服务类尚未实现，本测试内联检测逻辑直接验证算法正确性。
+ * 使用内联生产数据场景验证对应安全服务类的算法与阈值行为。
  * 共 22 个测试用例。
  */
 class V50ServerProtectionTest {

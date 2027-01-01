@@ -8,6 +8,10 @@ import com.aluer.protocol.setup.JavaRuntimeDto
 import com.aluer.protocol.setup.PaperBuildDto
 import com.aluer.protocol.setup.SetupJobStatus
 import com.aluer.protocol.setup.SetupPhases
+import com.aluer.protocol.server.ServerPlatform
+import com.aluer.selfhost.geyser.GeyserCatalogClient
+import com.aluer.selfhost.geyser.GeyserProvisioner
+import com.aluer.selfhost.geyser.ResolvedGeyserArtifact
 import com.aluer.service.RconClient
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -60,7 +64,7 @@ class SelfHostedSetupServiceTest {
         )
     }
 
-    private class FakeProcessManager : MinecraftServerProcessManager(logSink = {}, defaultStartupTimeoutSeconds = 5) {
+    private open class FakeProcessManager : MinecraftServerProcessManager(logSink = {}, defaultStartupTimeoutSeconds = 5) {
         @Volatile
         var running = false
         @Volatile
@@ -100,6 +104,34 @@ class SelfHostedSetupServiceTest {
 
         override fun shutdown() {
             running = false
+        }
+    }
+
+    private class BlockingProcessManager : FakeProcessManager() {
+        val started = CountDownLatch(1)
+
+        override fun start(
+            serverDir: Path,
+            javaPath: String,
+            memoryMb: Int,
+            jarName: String,
+            timeoutSeconds: Long,
+            jobId: String?,
+            jvmFlags: List<String>,
+            platform: String,
+            loaderVersion: String,
+            gameVersion: String,
+        ): ServerStartResult {
+            startCalls.incrementAndGet()
+            started.countDown()
+            try {
+                Thread.sleep(30_000)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return ServerStartResult(false, false, null, "等待服务端启动被中断")
+            }
+            running = true
+            return ServerStartResult(true, false, 4243L, "模拟启动成功")
         }
     }
 
@@ -213,6 +245,7 @@ class SelfHostedSetupServiceTest {
         secrets: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
         agentWaitTimeoutSeconds: Long = 0L,
         defaultServerDirProvider: (() -> String)? = null,
+        geyserProvisioner: GeyserProvisioner = GeyserProvisioner(),
     ): Fixture {
         val agentJar = tempDir.resolve("dist/serverguard-agent.jar")
         if (!Files.exists(agentJar)) writeAgentJar(agentJar)
@@ -236,6 +269,7 @@ class SelfHostedSetupServiceTest {
             secretRegistrar = { secret -> if (secret.isNotBlank()) secrets.add(secret) },
             agentWaitTimeoutSeconds = agentWaitTimeoutSeconds,
             defaultServerDirProvider = defaultServerDirProvider ?: { DefaultAluerPaths.defaultServerDir() },
+            geyserProvisioner = geyserProvisioner,
         )
         return Fixture(config, stateStore, processManager, rconTakeover, logs, secrets, service)
     }
@@ -261,6 +295,147 @@ class SelfHostedSetupServiceTest {
         fixture.config.selfhost.setServerDirDefault(configured)
         assertEquals(configured, fixture.service.buildDefaults().serverDir)
     }
+
+    @Test
+    fun `deployment installs geyser and floodgate before eula`(@TempDir tempDir: Path) {
+        val paperBytes = ByteArray(16 * 1024) { (it % 89).toByte() }
+        val paperSha = MessageDigest.getInstance("SHA-256").digest(paperBytes).joinToString("") { "%02x".format(it) }
+        val geyserBytes = zipJar(
+            "plugin.yml" to "name: Geyser\nversion: 2.13.0-b1360\nmain: org.geysermc.geyser.GeyserMain\n",
+        )
+        val floodgateBytes = zipJar(
+            "plugin.yml" to "name: Floodgate\nversion: 2.2.5\nmain: org.geysermc.floodgate.Plugin\n",
+        )
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val routes = mapOf("/paper.jar" to paperBytes, "/geyser.jar" to geyserBytes, "/floodgate.jar" to floodgateBytes)
+        routes.forEach { (path, bytes) ->
+            http.createContext(path) { exchange ->
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+        }
+        http.start()
+        try {
+            val base = "http://127.0.0.1:${http.address.port}"
+            val paperApi = FakePaperApiClient(
+                runtimes = listOf(JavaRuntimeDto(path = "/fake/jdk21/bin/java", version = "21.0.2", majorVersion = 21)),
+                buildUrl = "$base/paper.jar",
+                buildSize = paperBytes.size.toLong(),
+                buildSha = paperSha,
+            )
+            val catalog = object : GeyserCatalogClient() {
+                override fun resolveGeyser(platform: ServerPlatform, gameVersion: String): ResolvedGeyserArtifact =
+                    ResolvedGeyserArtifact(
+                        project = "geyser",
+                        version = "2.13.0-b1360",
+                        buildId = 1360,
+                        fileName = "Geyser-Spigot.jar",
+                        url = "$base/geyser.jar",
+                        sha512 = sha512Hex(geyserBytes),
+                        sizeBytes = geyserBytes.size.toLong(),
+                        source = "Test",
+                    )
+
+                override fun resolveFloodgate(platform: ServerPlatform, gameVersion: String): ResolvedGeyserArtifact =
+                    ResolvedGeyserArtifact(
+                        project = "floodgate",
+                        version = "2.2.5",
+                        buildId = 143,
+                        fileName = "floodgate-spigot.jar",
+                        url = "$base/floodgate.jar",
+                        sha512 = sha512Hex(floodgateBytes),
+                        sizeBytes = floodgateBytes.size.toLong(),
+                        source = "Test",
+                    )
+            }
+            val provisioner = GeyserProvisioner(catalog = catalog, cacheDirProvider = { tempDir.resolve("geyser-cache") })
+            val fix = fixture(tempDir, paperApi = paperApi, geyserProvisioner = provisioner)
+            val serverDir = tempDir.resolve("server")
+            val start = fix.service.startDownload(
+                DownloadRequestDto(
+                    version = "1.21.1",
+                    serverDir = serverDir.toString(),
+                    memoryMb = 1024,
+                    serverPort = 25565,
+                    rconPort = 25575,
+                    installGeyser = true,
+                    installFloodgate = true,
+                    geyserBedrockPort = 19133,
+                ),
+            )
+            assertNotNull(start.job)
+            waitUntil(description = "下载与 Geyser 安装完成") { fix.service.status().phase == SetupPhases.EULA_PENDING }
+            assertTrue(Files.isRegularFile(serverDir.resolve("plugins/Geyser-Spigot.jar")))
+            assertTrue(Files.isRegularFile(serverDir.resolve("plugins/floodgate-spigot.jar")))
+            val config = Files.readString(serverDir.resolve("plugins/Geyser-Spigot/config.yml"))
+            assertTrue(config.contains("port: 19133"))
+            assertTrue(config.contains("auth-type: floodgate"))
+            assertTrue(config.contains("port: 25565"))
+            assertTrue(fix.logs.entries.any { it.message.contains("[Geyser]") })
+            val status = fix.service.status()
+            val job = status.job ?: status.activeJob
+            assertEquals(SetupJobStatus.SUCCEEDED, job?.status)
+            assertTrue(job?.message.orEmpty().contains("Geyser"))
+        } finally {
+            http.stop(0)
+        }
+    }
+
+    @Test
+    fun `deployment geyser options reject invalid combinations`(@TempDir tempDir: Path) {
+        val paperApi = FakePaperApiClient(
+            runtimes = listOf(JavaRuntimeDto(path = "/fake/jdk21/bin/java", version = "21.0.2", majorVersion = 21)),
+            buildUrl = "http://127.0.0.1:1/paper.jar",
+            buildSize = 1L,
+            buildSha = "0".repeat(64),
+        )
+        val fix = fixture(tempDir, paperApi = paperApi)
+        assertThrows(SetupValidationException::class.java) {
+            fix.service.startDownload(
+                DownloadRequestDto(
+                    version = "1.21.1",
+                    serverDir = tempDir.resolve("server-a").toString(),
+                    installFloodgate = true,
+                ),
+            )
+        }
+        assertThrows(SetupValidationException::class.java) {
+            fix.service.startDownload(
+                DownloadRequestDto(
+                    version = "1.21.1",
+                    serverDir = tempDir.resolve("server-b").toString(),
+                    platform = "FORGE",
+                    installGeyser = true,
+                ),
+            )
+        }
+        assertThrows(SetupValidationException::class.java) {
+            fix.service.startDownload(
+                DownloadRequestDto(
+                    version = "1.21.1",
+                    serverDir = tempDir.resolve("server-c").toString(),
+                    serverPort = 19132,
+                    installGeyser = true,
+                    geyserBedrockPort = 19132,
+                ),
+            )
+        }
+    }
+
+    private fun zipJar(vararg entries: Pair<String, String>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        JarOutputStream(out).use { jos ->
+            for ((name, content) in entries) {
+                jos.putNextEntry(JarEntry(name))
+                jos.write(content.toByteArray(Charsets.UTF_8))
+                jos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun sha512Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-512").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun waitUntil(timeoutMs: Long = 5000, description: String = "条件", condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -531,6 +706,60 @@ class SelfHostedSetupServiceTest {
             assertTrue(fix.service.status().rconConnected)
             assertEquals(2, fix.processManager.startCalls.get())
             assertTrue(fix.processManager.isRunning())
+        } finally {
+            fix.service.shutdown()
+        }
+    }
+
+    @Test
+    fun `默认启动超时为 10 分钟`() {
+        assertEquals(600, ServerGuardConfig().selfhost.startupTimeoutSeconds)
+    }
+
+    @Test
+    fun `cancelActiveTask 可中断初始化启动等待并清理已启动进程`(@TempDir tempDir: Path) {
+        val paperApi = FakePaperApiClient(emptyList(), "http://127.0.0.1:1/paper.jar", 1, "a".repeat(64))
+        val serverDir = tempDir.resolve("server")
+        Files.createDirectories(serverDir)
+        Files.writeString(serverDir.resolve("paper.jar"), "fake-jar")
+        val now = System.currentTimeMillis()
+        SelfHostedStateStore(tempDir.resolve("state/selfhost.json")).save(
+            SelfHostedState(
+                phase = SetupPhases.FAILED,
+                paperVersion = "1.21.1",
+                paperBuild = 133,
+                paperChannel = "STABLE",
+                jarName = "paper.jar",
+                paperSha256 = "",
+                serverDir = serverDir.toString(),
+                javaPath = "/fake/jdk21/bin/java",
+                memoryMb = 1024,
+                serverPort = 25565,
+                rconHost = "127.0.0.1",
+                rconPort = 25575,
+                rconPassword = "pw-123456",
+                agentId = "agent-id",
+                agentToken = "token-123456",
+                eulaAcceptedAt = now - 1000,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        val config = enabledConfig()
+        val processManager = BlockingProcessManager()
+        val fix = fixture(tempDir, config = config, paperApi = paperApi, processManager = processManager)
+        try {
+            assertNotNull(fix.service.initialize().job)
+            assertTrue(processManager.started.await(5, TimeUnit.SECONDS))
+            assertTrue(fix.service.cancelActiveTask(), "初始化任务应可中断")
+            waitUntil(description = "初始化任务标记为已中断") {
+                val status = fix.service.status()
+                status.activeJob?.status == SetupJobStatus.CANCELLED && status.phase == SetupPhases.FAILED
+            }
+            val status = fix.service.status()
+            assertTrue(status.lastError.orEmpty().contains("中断"))
+            assertTrue(processManager.stopCalls.get() >= 1, "中断初始化应停止已启动的服务端进程")
+            assertFalse(fix.service.cancelActiveTask(), "无活动任务时中断应返回 false")
         } finally {
             fix.service.shutdown()
         }

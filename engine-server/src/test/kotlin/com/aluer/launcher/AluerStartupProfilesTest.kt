@@ -94,6 +94,25 @@ class AluerStartupProfilesTest {
     }
 
     @Test
+    fun `SVC=1 强制进入无头服务模式并优先于图形环境与显式 Profile`() {
+        val resolved = AluerStartupProfiles.resolve(
+            args = arrayOf("--gui", "--spring.profiles.active=desktop", "--server.port=18080", "--spring.profiles.active", "cli"),
+            env = mapOf("SVC" to "1"),
+            systemProperty = "desktop",
+            displayAvailable = true,
+            ttyAttached = true,
+        )
+        assertTrue(resolved.serviceMode)
+        assertEquals(listOf("server"), resolved.profiles)
+        assertEquals(listOf("--server.port=18080"), resolved.args)
+        assertEquals("--gui", resolved.uiFlag)
+
+        val normal = AluerStartupProfiles.resolve(emptyArray(), emptyMap(), null, true, true)
+        assertTrue(!normal.serviceMode)
+        assertEquals(listOf("desktop"), normal.profiles)
+    }
+
+    @Test
     fun `强制无头环境变量覆盖图形显示探测`() {
         val forced = AluerStartupProfiles.resolve(
             args = emptyArray(),

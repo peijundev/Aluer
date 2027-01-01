@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 全量日志查询、SSE 实时流与 Verbose 级别设置接口。
  *
- * TODO(aluer-logs): Web 控制台可复用 /api/logs/ 接口提供与桌面端同款日志页（本期仅桌面端实现）。
+ * 桌面端日志页使用本组接口（history 历史回补、stream 实时续传、settings Verbose）。
  */
 @RestController
 @RequestMapping("/api/logs")

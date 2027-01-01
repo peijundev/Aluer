@@ -51,7 +51,8 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=/opt/serverutility
-ExecStart=/usr/bin/java -jar /opt/serverutility/aluer-serverutility.jar --spring.profiles.active=server
+Environment=SVC=1
+ExecStart=/usr/bin/java -jar /opt/serverutility/aluer-serverutility.jar
 ExecStop=/bin/kill -15 $MAINPID
 Restart=always
 RestartSec=10
@@ -75,8 +76,8 @@ if systemctl is-active --quiet aluer; then
     echo "  ✓ 部署成功!"
     echo "========================================="
     echo ""
-    echo "访问地址: http://你的服务器IP:8080"
-    echo "API测试:  curl http://localhost:8080/api/status"
+    echo "远程连接材料: journalctl -u aluer -n 80 --no-pager"
+    echo "在另一台机器打开 Aluer 桌面端，选择“连接已有引擎”并填写日志中的引擎地址与访问令牌"
     echo ""
     echo "管理命令:"
     echo "  查看状态: systemctl status aluer"

@@ -10,9 +10,14 @@ import com.aluer.agent.plugin.common.AgentJsonConfig;
 import com.aluer.agent.plugin.common.ChatDecision;
 import com.aluer.agent.plugin.common.ChatGuard;
 import com.aluer.agent.plugin.config.AgentConfig;
+import com.aluer.protocol.agent.AgentCommandPayload;
+import com.aluer.protocol.agent.AgentCommandResultPayload;
 import com.aluer.protocol.agent.AgentEvents;
 import com.aluer.protocol.agent.AgentMetricsPayload;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -23,11 +28,16 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.entity.EntityTeleportEvent;
+import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.ServerChatEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -40,6 +50,7 @@ import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.loading.FMLPaths;
 import org.slf4j.Logger;
@@ -49,7 +60,9 @@ import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /** Forge 服务端 Agent 运行时。 */
 public final class ForgeAgentRuntime {
@@ -73,8 +86,7 @@ public final class ForgeAgentRuntime {
         return INSTANCE;
     }
 
-    // TODO(aluer-agent-parity): 接入物品栏点击/拖拽与告示牌长度拦截事件（Forge/NeoForge 需事件总线或 Mixin 补齐）。
-    public synchronized void register() {
+        public synchronized void register() {
         if (registered) return;
         registered = true;
         MinecraftForge.EVENT_BUS.register(this);
@@ -102,9 +114,10 @@ public final class ForgeAgentRuntime {
         this.dispatcher = new AgentCommandDispatcher(backend);
         AgentClient created = AgentClients.create(
             config,
-            (command, requestId) -> dispatcher.handle(command),
+            (command, requestId) -> runOnServerThread(srv, command, requestId),
             () -> new AgentRuntimeInfo("6.0.0", srv.getServerVersion(), "Forge", srv.getPort()),
-            () -> new AgentHeartbeatMetrics(sampleTps(srv), srv.getPlayerCount())
+            () -> new AgentHeartbeatMetrics(sampleTps(srv), srv.getPlayerCount()),
+            updated -> AgentJsonConfig.INSTANCE.write(configPath, updated)
         );
         this.client = created;
         created.connect();
@@ -164,21 +177,7 @@ public final class ForgeAgentRuntime {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         GameType mode = player.gameMode.getGameModeForPlayer();
         boolean inVehicle = player.isPassenger();
-        if (horizontal > 16.0) {
-            AgentClient c = client;
-            if (c != null) {
-                c.sendEvent(AgentEvents.PLAYER_TELEPORT, AgentEventPayloads.INSTANCE.playerTeleport(
-                    player.getScoreboardName(), from.x, from.y, from.z, to.x, to.y, to.z, "UNKNOWN"));
-            }
-            return;
-        }
-        if (horizontal > AgentEventPayloads.MAX_INSTANT_SPEED &&
-            mode == GameType.SURVIVAL && !player.isFallFlying() && !inVehicle) {
-            sendAlert("SECURITY_SPEED",
-                "即时拦截：玩家 " + player.getScoreboardName() + " 水平速度 "
-                    + String.format(Locale.ROOT, "%.3f", horizontal) + " blocks/tick",
-                0.95, player.getScoreboardName());
-        }
+
         AgentClient c = client;
         if (c != null) {
             c.sendEvent(AgentEvents.PLAYER_MOVE, AgentEventPayloads.INSTANCE.playerMove(
@@ -311,8 +310,9 @@ public final class ForgeAgentRuntime {
         ForgeCommandRegistrar.register(event.getDispatcher());
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (event.isCanceled()) return;
         if (!(event.getPlayer() instanceof ServerPlayer player)) return;
         AgentClient c = client;
         if (c != null) {
@@ -322,8 +322,9 @@ public final class ForgeAgentRuntime {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
+        if (event.isCanceled()) return;
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         AgentClient c = client;
         if (c != null) {
@@ -380,6 +381,112 @@ public final class ForgeAgentRuntime {
             var pos = event.getChunk().getPos();
             c.sendEvent(AgentEvents.CHUNK_UNLOAD, AgentEventPayloads.INSTANCE.chunkUnload(
                 levelName(event.getLevel()), pos.x, pos.z));
+        }
+    }
+
+    private AgentCommandResultPayload runOnServerThread(
+        MinecraftServer srv, AgentCommandPayload command, String requestId
+    ) {
+        AgentCommandDispatcher d = this.dispatcher;
+        if (d == null) {
+            return new AgentCommandResultPayload(command.getCommand(), false, "Agent dispatcher 未就绪", System.currentTimeMillis());
+        }
+        if (srv.isSameThread()) {
+            return d.handle(command);
+        }
+        try {
+            CompletableFuture<AgentCommandResultPayload> future = srv.submit(() -> d.handle(command));
+            return future.get(10, TimeUnit.SECONDS);
+        } catch (Throwable error) {
+            LOGGER.warn("[命令执行] 主线程执行命令 {} 失败: {}", command.getCommand(), error.getMessage());
+            return new AgentCommandResultPayload(
+                command.getCommand(), false, "Server thread execution failed: " + error.getMessage(), System.currentTimeMillis()
+            );
+        }
+    }
+
+    /** 重新读取 JSON 配置并热更新 AgentClient（供 /aluer reload 使用）。 */
+    public AgentConfig reloadConfigFromDisk() {
+        Path path = FMLPaths.CONFIGDIR.get().resolve(AgentJsonConfig.FILE_NAME);
+        AgentConfig updated = AgentJsonConfig.INSTANCE.loadOrCreate(path);
+        AgentClient current = client;
+        if (current != null) current.reconfigure(updated);
+        return updated;
+    }
+
+    /** 在移动数据包提交前进行速度校验；返回 true 时由 Mixin 取消数据包。 */
+    public boolean handleMovePacket(ServerPlayer player, ServerboundMovePlayerPacket packet) {
+        if (player == null || !packet.hasPosition()) return false;
+        double fromX = player.getX(), fromY = player.getY(), fromZ = player.getZ();
+        double toX = packet.getX(fromX), toY = packet.getY(fromY), toZ = packet.getZ(fromZ);
+        double dx = toX - fromX, dz = toZ - fromZ;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        GameType mode = player.gameMode.getGameModeForPlayer();
+        if (horizontal > AgentEventPayloads.MAX_INSTANT_SPEED &&
+            mode == GameType.SURVIVAL && !player.isFallFlying() && !player.isPassenger()) {
+            sendAlert("SECURITY_SPEED",
+                "即时拦截：玩家 " + player.getScoreboardName() + " 水平速度 "
+                    + String.format(Locale.ROOT, "%.3f", horizontal) + " blocks/tick",
+                0.95, player.getScoreboardName());
+            return true;
+        }
+        return false;
+    }
+
+    public void handleInventoryClick(ServerPlayer player, ServerboundContainerClickPacket packet) {
+        AgentClient c = client;
+        if (c == null) return;
+        String action = packet.getClickType().name();
+        if (action.contains("QUICK_CRAFT")) {
+            c.sendEvent(AgentEvents.INVENTORY_DRAG, AgentEventPayloads.INSTANCE.inventoryDrag(
+                player.getScoreboardName(), Math.max(1, packet.getChangedSlots().size())));
+        } else {
+            ItemStack current = packet.getCarriedItem() == null ? ItemStack.EMPTY : packet.getCarriedItem();
+            String currentItem = current.isEmpty() ? "AIR" : BuiltInRegistries.ITEM.getKey(current.getItem()).toString();
+            ItemStack cursor = player.containerMenu.getCarried();
+            String cursorItem = cursor.isEmpty() ? "AIR" : BuiltInRegistries.ITEM.getKey(cursor.getItem()).toString();
+            c.sendEvent(AgentEvents.INVENTORY_CLICK, AgentEventPayloads.INSTANCE.inventoryClick(
+                player.getScoreboardName(), player.containerMenu.getClass().getSimpleName(), action,
+                packet.getSlotNum(), currentItem, cursorItem));
+        }
+    }
+
+    /** 返回 true 时取消告示牌更新数据包。 */
+    public boolean handleSignUpdate(ServerPlayer player, ServerboundSignUpdatePacket packet) {
+        for (String line : packet.getLines()) {
+            if (AgentEventPayloads.INSTANCE.isSignLineTooLong(line)) {
+                sendAlert("SECURITY_SIGN_EXPLOIT",
+                    "即时拦截：玩家 " + player.getScoreboardName() + " 告示牌文本异常长",
+                    0.9, player.getScoreboardName());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @SubscribeEvent
+    public void onEntityTeleport(EntityTeleportEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        AgentClient c = client;
+        if (c != null) {
+            c.sendEvent(AgentEvents.PLAYER_TELEPORT, AgentEventPayloads.INSTANCE.playerTeleport(
+                player.getScoreboardName(),
+                event.getPrevX(), event.getPrevY(), event.getPrevZ(),
+                event.getTargetX(), event.getTargetY(), event.getTargetZ(),
+                "TELEPORT"));
+        }
+    }
+
+    @SubscribeEvent
+    public void onProjectileImpact(ProjectileImpactEvent event) {
+        if (!(event.getProjectile() instanceof FishingHook hook)) return;
+        if (!(hook.getPlayerOwner() instanceof ServerPlayer player)) return;
+        if (!(event.getRayTraceResult() instanceof EntityHitResult hit)) return;
+        if (hit.getEntity() == null) return;
+        AgentClient c = client;
+        if (c != null) {
+            c.sendEvent(AgentEvents.PLAYER_FISH, AgentEventPayloads.INSTANCE.playerFish(
+                player.getScoreboardName(), "CAUGHT_ENTITY"));
         }
     }
 

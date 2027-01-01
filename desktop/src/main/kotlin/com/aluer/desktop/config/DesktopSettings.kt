@@ -109,15 +109,37 @@ data class DesktopSettings(
         const val MIN_REFRESH_SECONDS = 1
         const val MAX_REFRESH_SECONDS = 300
 
+        /** 判断地址是否指向本机回环地址。 */
+        fun isLoopbackUrl(raw: String): Boolean {
+            val host = runCatching { URI(raw.trim()).host }.getOrNull()?.lowercase()
+            return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+        }
+
+        /**
+         * 计算同进程 GUI 启动时的初始连接设置。
+         *
+         * WHY：桌面 GUI 与本地 Spring 引擎同进程启动，但用户可能已在“连接已有引擎”中
+         * 保存了远程地址与令牌。只有未保存远程目标时才把 GUI 指向本地引擎，避免重启后
+         * 远程管理连接被本地引擎覆盖。
+         */
+        fun resolveInitialSettings(stored: DesktopSettings, localEngineUrl: String, localEngineToken: String): DesktopSettings {
+            if (stored.launchMode == MODE_REMOTE && !isLoopbackUrl(stored.engineUrl) && stored.engineUrl.isNotBlank()) {
+                return stored.copy(embedded = false).normalized()
+            }
+            return stored.copy(
+                engineUrl = localEngineUrl.trim().trimEnd('/'),
+                token = localEngineToken,
+                launchMode = MODE_LOCAL,
+                embedded = false,
+            ).normalized()
+        }
+
         /** 归一化启动模式：非法/空值按引擎地址是否本机回环推断。 */
         fun normalizeLaunchMode(raw: String?, engineUrl: String): String {
             return when (raw?.trim()?.uppercase()) {
                 MODE_LOCAL -> MODE_LOCAL
                 MODE_REMOTE -> MODE_REMOTE
-                else -> {
-                    val host = runCatching { URI(engineUrl.trim()).host }.getOrNull()?.lowercase()
-                    if (host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]") MODE_LOCAL else MODE_REMOTE
-                }
+                else -> if (isLoopbackUrl(engineUrl)) MODE_LOCAL else MODE_REMOTE
             }
         }
 

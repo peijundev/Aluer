@@ -46,7 +46,7 @@ private fun moduleSeverity(status: String): String {
     }
 }
 
-/** 模块页：展示 `/api/console/modules` 的 Mirage Shield、内核、任务总线、SSH 等模块目录与信号强度。 */
+/** 模块页：展示防护模式、内核与扩展模块的当前状态和活动强度。 */
 @Composable
 fun ModulesPage(appState: AppState) {
     val modulesState by appState.modules.collectAsState()
@@ -69,7 +69,7 @@ fun ModulesPage(appState: AppState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "数据来源：GET /api/console/modules；signal 为模块当前负载/活动强度（0–100）",
+                    text = "数值表示模块当前活动强度（0–100）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -79,7 +79,8 @@ fun ModulesPage(appState: AppState) {
 
         if (modulesState.error != null && items.isNotEmpty()) {
             InlineErrorBanner(
-                message = "刷新模块失败（显示上次数据）：${modulesState.error}",
+                message = "刷新模块失败，当前显示上次数据。",
+                details = modulesState.error,
                 onRetry = { appState.refreshCurrent() },
             )
         }
@@ -102,19 +103,19 @@ fun ModulesPage(appState: AppState) {
                     KpiCard(
                         title = "模块总数",
                         value = items.size.toString(),
-                        subtitle = "来自引擎模块目录",
+                        subtitle = "引擎返回的模块",
                         severityKey = "info",
                         modifier = Modifier.weight(1f),
                     )
                     KpiCard(
                         title = "活跃模块",
                         value = active.toString(),
-                        subtitle = "状态为 ACTIVE / RUNNING",
+                        subtitle = "状态为运行中",
                         severityKey = if (active > 0) "success" else "warning",
                         modifier = Modifier.weight(1f),
                     )
                     KpiCard(
-                        title = "平均信号",
+                        title = "平均活动强度",
                         value = averageSignal.toString(),
                         unit = "/ 100",
                         severityKey = Format.riskSeverity(averageSignal),
@@ -122,7 +123,7 @@ fun ModulesPage(appState: AppState) {
                         modifier = Modifier.weight(1f),
                     )
                     KpiCard(
-                        title = "最高信号",
+                        title = "最高活动强度",
                         value = peak?.signal?.toString() ?: "0",
                         unit = "/ 100",
                         subtitle = peak?.name ?: "-",

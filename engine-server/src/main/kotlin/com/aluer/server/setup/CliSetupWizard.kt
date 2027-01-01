@@ -222,6 +222,31 @@ class CliSetupWizard(
             break
         }
 
+        var installGeyser = false
+        var installFloodgate = false
+        var geyserBedrockPort = 19132
+        if (platform.supportsGeyser) {
+            out.println()
+            out.println("基岩版互通（Geyser）可选配置：")
+            val enable = ask(input, out, "是否安装 Geyser 并自动配置? [y/N]: ")
+            installGeyser = enable?.lowercase(Locale.ROOT) in setOf("y", "yes", "true", "1")
+            if (installGeyser) {
+                val floodgate = ask(input, out, "是否同时安装 Floodgate（正版服允许基岩玩家加入）? [y/N]: ")
+                installFloodgate = floodgate?.lowercase(Locale.ROOT) in setOf("y", "yes", "true", "1")
+                while (true) {
+                    val port = askIntInRange(input, out, "Geyser Bedrock 端口", 19132, 1, 65535) ?: return cancel(out)
+                    geyserBedrockPort = port
+                    val conflictsServer = port == serverPort
+                    val conflictsRcon = platform.supportsRcon && port == rconPort
+                    if (!conflictsServer && !conflictsRcon) break
+                    out.println("Geyser Bedrock 端口不能与服务器/RCON 端口相同，请重新输入。")
+                }
+            }
+        } else {
+            out.println()
+            out.println("提示：${platform.displayName} 上游没有 Geyser/Floodgate 产物，跳过基岩版互通安装。")
+        }
+
         out.println()
         out.println("即将部署：")
         out.println("  服务端品牌: ${platform.displayName}")
@@ -231,6 +256,13 @@ class CliSetupWizard(
         out.println("  端口: server=$serverPort" + if (platform.supportsRcon) ", rcon=$rconPort" else "（代理控制台模式）")
         out.println("  目录: $serverDir")
         out.println("  Java: ${javaPath ?: "自动选择 / 托管下载"}")
+        out.println(
+            "  Geyser: " + if (installGeyser) {
+                "安装" + (if (installFloodgate) "（同时安装 Floodgate）" else "") + "，Bedrock 端口 $geyserBedrockPort"
+            } else {
+                "不安装"
+            },
+        )
         val confirm = ask(input, out, "开始下载并初始化? [Y/n]: ")
         if (confirm == null || confirm.lowercase(Locale.ROOT) in setOf("n", "no")) {
             out.println("已取消初始化向导")
@@ -249,6 +281,9 @@ class CliSetupWizard(
                     javaPath = javaPath,
                     platform = platform.id,
                     loaderVersion = loaderVersion,
+                    installGeyser = installGeyser,
+                    installFloodgate = installFloodgate,
+                    geyserBedrockPort = if (installGeyser) geyserBedrockPort else null,
                 ),
             )
         } catch (e: Exception) {
@@ -314,6 +349,9 @@ class CliSetupWizard(
         acceptEula: Boolean = false,
         platform: String = "PAPER",
         loaderVersion: String = "",
+        installGeyser: Boolean = false,
+        installFloodgate: Boolean = false,
+        geyserBedrockPort: Int? = null,
         out: PrintStream = System.out,
     ): String {
         if (version.isBlank()) return "缺少 --version 参数（例如 selfhost install --version 1.21.1 --accept-eula）"
@@ -331,6 +369,9 @@ class CliSetupWizard(
                     javaPath = javaPath?.trim()?.takeIf { it.isNotEmpty() },
                     platform = platform,
                     loaderVersion = loaderVersion,
+                    installGeyser = installGeyser,
+                    installFloodgate = installFloodgate,
+                    geyserBedrockPort = geyserBedrockPort,
                 ),
             )
             out.println(start.message ?: "已开始下载 $platform ${version.trim()}")

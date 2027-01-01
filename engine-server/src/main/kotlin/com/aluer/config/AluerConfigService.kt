@@ -826,7 +826,7 @@ class AluerConfigService(
             "schedule" to "计划任务",
             "chatFilter" to "聊天过滤",
             "security" to "安全防护",
-            "dashboard" to "仪表盘与 Web 控制台",
+            "dashboard" to "仪表盘与远程 API",
             "webhook" to "Webhook",
             "report" to "报告",
             "plugin" to "插件系统",

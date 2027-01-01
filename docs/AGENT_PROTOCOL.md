@@ -39,12 +39,12 @@
 | `ALERT` | Agent → 引擎 | `AgentAlertPayload` | alertType/message/confidence/source |
 | `COMMAND` | 引擎 → Agent | `AgentCommandPayload` | command/target/reason/parameters，带 `requestId` |
 | `COMMAND_RESULT` | Agent → 引擎 | `AgentCommandResultPayload` | command/success/details/timestamp，必须回传原 `requestId` |
-| `CONFIG_SYNC` | 双向 | `AgentConfigSyncPayload` | settings(JsonObject)；当前 Agent 仅记录忽略，预留热配置 |
+| `CONFIG_SYNC` | 双向 | `AgentConfigSyncPayload` | settings(JsonObject)；引擎可通过 `POST /api/agents/{id}/config-sync` 下发，Agent 热更新并持久化已知配置键，保留未知字段 |
 | `ERROR` | 双向 | `AgentErrorPayload` | code/message/requestId? |
 
 错误码（`AgentErrorCodes`）：`INVALID_MESSAGE`、`UNSUPPORTED_PROTOCOL`、`AUTH_FAILED`、`HANDSHAKE_REQUIRED`、`AGENT_ID_MISMATCH`、`LEGACY_PROTOCOL`、`UNKNOWN_MESSAGE_TYPE`。
 
-能力标识（`AgentCapabilities`）：`events`、`metrics`、`commands`、`alerts`、`config_sync`。当前插件声明 `events`/`metrics`/`commands`/`alerts`。
+能力标识（`AgentCapabilities`）：`events`、`metrics`、`commands`、`alerts`、`config_sync`。四端 Agent 均声明这五项能力。
 
 ## 3. 命令与事件
 
@@ -73,7 +73,8 @@
 
 ## 6. 部署
 
-`operations:deploy` 的 `AgentDeployService` 将独立插件 JAR 复制到服务端 `plugins/<agentJarName>`：
-- 源 JAR 查找顺序：`serverguard.minecraft.agent-jar-path`（配置后仅使用该路径）→ 系统属性 `serverguard.agent.jar` → 环境变量 `SERVERGUARD_AGENT_JAR_PATH` → 引擎 JAR 同级目录 `serverguard-agent.jar` → 当前目录与 `agent-plugin/build/libs/serverguard-agent.jar`。
-- 部署时计算 SHA-256，写出 `<jar>.sha256` 边车文件，并从 `plugin.yml` 提取版本/主类；已一致时跳过复制。
-- 构建产物：`agent-plugin/build/libs/serverguard-agent.jar`，为独立 fat 插件 JAR（包含 Kotlin 标准库、kotlinx.serialization、protocol 与 core 平台类、插件类、`plugin.yml`、`config.yml`，排除 gson/slf4j-api/paper-api 与测试类）。
+`operations:deploy` 的 `AgentDeployService` 把匹配平台与版本的 Agent 部署到服务端 `plugins/` 或 `mods/`：
+- Agent 内嵌在 `aluer-serverutility.jar` 中，启动或部署前由 `EmbeddedAgentExtractor` 释放到 `<AluerDir>/tools/` 并校验 SHA-256；查找时优先使用 `tools/`。
+- 兼容或开发回退：`serverguard.minecraft.agent-jar-path` → 系统属性 `serverguard.agent.jar` → 环境变量 `SERVERGUARD_AGENT_JAR_PATH` → 引擎同级目录 → 模块 `build/libs`。
+- 部署时计算 SHA-256，写出 `.sha256` 文件，并读取平台元数据确认版本与入口；内容一致时跳过复制。
+- `agent-plugin` 等模块的 `build/libs` 产物是构建中间产物，不是对外发布的独立制品；不匹配平台版本时降级为 RCON/控制台托管。

@@ -130,7 +130,8 @@ fun AgentsPage(appState: AppState) {
 
         if (agentsState.error != null && items.isNotEmpty()) {
             InlineErrorBanner(
-                message = "刷新 Agent 列表失败（显示上次数据）：${agentsState.error}",
+                message = "刷新 Agent 列表失败，当前显示上次数据。",
+                details = agentsState.error,
                 onRetry = { appState.refreshCurrent() },
             )
         }
@@ -221,7 +222,8 @@ private fun AgentDetailArea(
     }
     if (detailState.error != null) {
         InlineErrorBanner(
-            message = "刷新详情失败：${detailState.error}",
+            message = "刷新详情失败，请重试。",
+            details = detailState.error,
             onRetry = { appState.refreshAgentDetail() },
         )
         Spacer(Modifier.height(AluerSpacing.sm))

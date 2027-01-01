@@ -226,7 +226,7 @@ fun LogsPage(appState: AppState) {
         }
 
         if (logs.error != null && logs.entries.isNotEmpty()) {
-            InlineErrorBanner(message = "日志流异常：${logs.error}")
+            InlineErrorBanner(message = "日志流已中断，请检查引擎连接后重试。", details = logs.error)
         }
         if (logs.dropped > 0) {
             Text(

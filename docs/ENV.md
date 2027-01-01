@@ -2,7 +2,7 @@
 
 ## 1. 目标
 
-Environment Manager 用于在管理界面一键"载入一整个 env"：环境档案（Profile）、`.env` 变量加载与注入、工作区上下文载入、Minecraft 服务器环境载入统一建模，并由引擎与桌面/Web 客户端共享同一份 Profile 定义。
+Environment Manager 用于在管理界面一键"载入一整个 env"：环境档案（Profile）、`.env` 变量加载与注入、工作区上下文载入、Minecraft 服务器环境载入统一建模，并由引擎与桌面客户端共享同一份 Profile 定义（远程连接时作用于远程引擎）。
 
 ## 2. Profile 模型（`protocol` 模块 `com.aluer.protocol.env`）
 
@@ -40,5 +40,5 @@ Environment Manager 用于在管理界面一键"载入一整个 env"：环境档
 
 - `AcpEngineService` 使用 `EnvironmentProfileStore` 列出/读取/保存/删除 Profile，并通过 `EnvironmentLoadService` 解析变量与工作区上下文后启动 ACP Agent。
 - REST：`GET/POST/DELETE /api/acp/profiles`、`GET /api/acp/profiles/{id}`（返回均脱敏）。
-- GUI（合并于 `serverguard.jar`）与 Web 控制台均提供 Profile 列表、脱敏结构查看与 JSON 编辑保存入口；合并本体内 GUI 直接连接同进程引擎并按 Profile 配置。
+- 桌面 GUI（合并于 `aluer-serverutility.jar`）提供 Profile 列表、脱敏结构查看与 JSON 编辑保存入口；本机模式连接同进程引擎，连接远程引擎时通过远程 API 管理 Profile。
 - 载入流程对应管理界面操作顺序：选择 Profile → 解析 `.env` 与内联变量 → 挂载工作区规则与 MCP Servers → 启动配置的 ACP Agent → 绑定 Hooks → 查看就绪检查与 Minecraft 服务器快照结果。

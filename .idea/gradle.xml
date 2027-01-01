@@ -25,6 +25,14 @@
             <option value="$PROJECT_DIR$/intelligence/kernel" />
             <option value="$PROJECT_DIR$/intelligence/ml" />
             <option value="$PROJECT_DIR$/operations" />
+            <option value="$PROJECT_DIR$/operations/bedrock" />
+            <option value="$PROJECT_DIR$/operations/bedrock/bds" />
+            <option value="$PROJECT_DIR$/operations/bedrock/common" />
+            <option value="$PROJECT_DIR$/operations/bedrock/endlink" />
+            <option value="$PROJECT_DIR$/operations/bedrock/endstone" />
+            <option value="$PROJECT_DIR$/operations/bedrock/levilamina" />
+            <option value="$PROJECT_DIR$/operations/bedrock/nukkit" />
+            <option value="$PROJECT_DIR$/operations/bedrock/pocketmine" />
             <option value="$PROJECT_DIR$/operations/cli" />
             <option value="$PROJECT_DIR$/operations/console" />
             <option value="$PROJECT_DIR$/operations/deploy" />

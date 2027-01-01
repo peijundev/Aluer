@@ -7,17 +7,14 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
-
-import java.nio.file.Path;
 
 /**
  * 插件系统 Spring 集成引导。
  *
  * <p>在引擎启动时：</p>
  * <ol>
- *   <li>构造 {@link PluginManager}（插件目录取自 {@code serverguard.plugin.directory}）。</li>
+ *   <li>使用 {@link PluginBeansConfig} 注册的 {@link PluginManager} Bean（插件目录取自 {@code serverguard.plugin.directory}）。</li>
  *   <li>将插件告警管道对接至 {@link ServerGuardService#publishAlert}（统一告警管道）。</li>
  *   <li>若 {@code serverguard.plugin.enabled=true}，扫描插件目录并启用所有插件。</li>
  * </ol>
@@ -35,12 +32,10 @@ public class PluginSystemService {
 
     public PluginSystemService(ServerGuardConfig config,
                                ObjectProvider<ServerGuardService> serverGuardServiceProvider,
-                               ApplicationContext applicationContext) {
+                               PluginManager pluginManager) {
         this.config = config;
         this.serverGuardServiceProvider = serverGuardServiceProvider;
-        this.pluginManager = new PluginManager(resolvePluginsDirectory(config));
-        // 通过依赖注入把容器 Bean 查找能力交给 PluginManager，避免静态 ServiceRegistry 全局状态
-        this.pluginManager.setServiceLookup(applicationContext::getBean);
+        this.pluginManager = pluginManager;
     }
 
     @PostConstruct
@@ -74,15 +69,5 @@ public class PluginSystemService {
 
     public PluginManager getPluginManager() {
         return pluginManager;
-    }
-
-    private static Path resolvePluginsDirectory(ServerGuardConfig config) {
-        String dir = config != null && config.getPlugin() != null
-                ? config.getPlugin().getDirectory()
-                : null;
-        if (dir == null || dir.isBlank()) {
-            return Path.of("serverguard", "plugins");
-        }
-        return Path.of(dir);
     }
 }

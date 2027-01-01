@@ -3,25 +3,16 @@
 # =============================================================================
 # Aluer ServerUtility — 多阶段构建镜像
 #
-#   阶段 1（web-console）：Node 20 构建 Material 3 Web 控制台，产物输出到 engine-server 静态资源目录
-#   阶段 2（builder）    ：Gradle 8.14.3 + JDK 21 打包内嵌全部 Agent 产物的一体化 aluer-serverutility.jar
-#   阶段 3（runtime）    ：eclipse-temurin JRE 21 运行（单一产物，Agent 在启动/部署时释放到 tools/）
+#   阶段 1（builder）：Gradle 8.14.3 + JDK 21 打包内嵌全部 Agent 产物的一体化 aluer-serverutility.jar
+#   阶段 2（runtime）：eclipse-temurin JRE 21 以 SVC=1 服务模式运行（单产物，Agent 释放到 tools/）
 #
 #   构建：  docker build -t aluer/serverguard:6.0.0 .
-#   运行：  docker run -p 8080:8080 aluer/serverguard:6.0.0
+#   运行：  docker run -e SVC=1 -p 8080:8080 -v aluer-data:/opt/serverguard/data \
+#             -v aluer-server:/opt/serverguard/server aluer/serverguard:6.0.0
+#   启动后从 docker logs 查看远程引擎地址与访问令牌，再在另一台机器的 Aluer 桌面端连接。
 # =============================================================================
 
-# ---------- 阶段 1：Web 控制台构建 ----------
-FROM node:20-alpine AS web-console
-WORKDIR /app/web-console
-# 先复制依赖清单，利用 Docker 层缓存
-COPY web-console/package.json web-console/package-lock.json ./
-RUN npm ci
-# 复制前端源码并构建；vite.config.js 的 outDir 指向 ../engine-server/src/main/resources/static
-COPY web-console/ ./
-RUN npm run build
-
-# ---------- 阶段 2：引擎与 Agent 打包 ----------
+# ---------- 阶段 1：引擎与 Agent 打包 ----------
 FROM gradle:8.14.3-jdk21 AS builder
 WORKDIR /app
 # 先复制构建配置，利用 Gradle 依赖缓存
@@ -42,14 +33,12 @@ COPY agent-forge ./agent-forge
 COPY agent-neoforge ./agent-neoforge
 COPY engine-server ./engine-server
 COPY desktop ./desktop
-# 使用阶段 1 产出的 Web 控制台静态资源覆盖引擎资源目录
-COPY --from=web-console /app/engine-server/src/main/resources/static ./engine-server/src/main/resources/static
 RUN gradle :aluer:bootJar --no-daemon --console=plain
 
-# ---------- 阶段 3：运行时 ----------
+# ---------- 阶段 2：运行时 ----------
 FROM eclipse-temurin:21-jre
 LABEL org.opencontainers.image.title="Aluer ServerUtility" \
-      org.opencontainers.image.description="AI-powered Minecraft multi-platform Server Protection System" \
+      org.opencontainers.image.description="Minecraft multi-platform server utility with desktop remote management" \
       org.opencontainers.image.version="6.0.0" \
       org.opencontainers.image.licenses="GPL-3.0"
 
@@ -57,10 +46,15 @@ WORKDIR /opt/serverguard
 COPY --from=builder /app/engine-server/build/libs/aluer-serverutility.jar ./aluer-serverutility.jar
 
 # 数据目录：
+#   /opt/serverguard/data                —— 配置、状态、服务令牌、缓存与日志数据
+#   /opt/serverguard/server              —— 受管 Minecraft 服务端实例目录
 #   /opt/serverguard/reports             —— 攻击报告输出（report.dir）
 #   /opt/serverguard/serverguard/plugins —— 第三方插件目录（plugin.directory）
 #   引擎日志写入 /var/log/serverguard.log（logging.file.name）
-RUN mkdir -p /opt/serverguard/reports /opt/serverguard/serverguard/plugins
+RUN mkdir -p /opt/serverguard/data /opt/serverguard/server /opt/serverguard/reports /opt/serverguard/serverguard/plugins
+
+# 服务模式：无头启动、监听 0.0.0.0、启用自托管并输出远程连接材料
+ENV SVC=1
 
 # 可选挂载点（说明性）：
 #   /minecraft —— Agent 模式：挂载 Minecraft 服务端目录，供引擎自动注入 agent jar
@@ -68,4 +62,4 @@ RUN mkdir -p /opt/serverguard/reports /opt/serverguard/serverguard/plugins
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "aluer-serverutility.jar", "--spring.profiles.active=server"]
+ENTRYPOINT ["java", "-jar", "aluer-serverutility.jar"]

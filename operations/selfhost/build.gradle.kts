@@ -29,6 +29,7 @@ dependencies {
     api(project(":protocol"))
     implementation(project(":operations:deploy"))
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.snakeyaml)
     implementation(libs.slf4j.api)
 
     testImplementation(libs.junit.jupiter)

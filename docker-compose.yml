@@ -6,7 +6,9 @@
 #   - aluer-minecraft  ：Paper 1.21.1 服务端（itzg/minecraft-server，开启 RCON）
 #
 # 引擎通过 RCON 连接 Minecraft 服务端进行外部监控（零侵入，无需装插件）。
-# 启动后访问 Web 控制台：http://localhost:8080
+# 服务模式启动后在日志中查看远程引擎地址与访问令牌：
+#   docker compose logs -f serverguard
+# 然后在另一台机器的 Aluer 桌面端选择“连接已有引擎”完成初始化和远程管理。
 #
 # 注意：生产环境请务必修改 RCON_PASSWORD 与各密钥。
 # =============================================================================
@@ -19,24 +21,28 @@ services:
     image: aluer/serverguard:6.0.0
     container_name: aluer
     ports:
-      - "8080:8080"                       # Web 控制台 + Agent WebSocket
+      - "8080:8080"                       # 远程 API / SSE / Agent WebSocket
     environment:
+      # SVC=1 启用无头服务模式（监听 0.0.0.0、开启自托管、输出远程连接材料）
+      SVC: "1"
       # 运行模式：external（外部 RCON 监控）
       SERVERGUARD_MODE: external
       # RCON 连接参数（覆盖 application.yml 默认的 localhost）
       SERVERGUARD_MINECRAFT_RCON_HOST: minecraft
       SERVERGUARD_MINECRAFT_RCON_PORT: "25575"
       RCON_PASSWORD: change-me-please
-      # 控制台/API 访问令牌（生产环境强烈建议配置；留空不校验）
+      # API 访问令牌；留空时服务模式自动生成并持久化到 data/state/service-token
       SERVERGUARD_API_TOKEN: change-me-api-token
       # Agent 协议 v2 连接令牌（与客户端的 serverguard-agent config.yml token 保持一致）
       SERVERGUARD_AGENT_TOKEN: change-me-agent-token
-      # ACP Hooks：AI 能力经本机 ACP Agent 执行，可在 Web/Deskop 的 Hooks 页面配置
+      # ACP Hooks：AI 能力经本机 ACP Agent 执行，可在桌面端的 Hooks 页面配置
       # 邮件告警（可选）
       # ALUER_ALERT_SMTP_USERNAME: your@example.com
       # ALUER_ALERT_SMTP_PASSWORD: your-smtp-password
       # ALUER_ALERT_EMAIL_PRIMARY: admin@example.com
     volumes:
+      - serverguard-data:/opt/serverguard/data              # 配置、状态、服务令牌与缓存持久化
+      - serverguard-server:/opt/serverguard/server          # 受管 Minecraft 服务端实例持久化
       - serverguard-reports:/opt/serverguard/reports        # 攻击报告持久化
       - serverguard-plugins:/opt/serverguard/serverguard    # 第三方插件持久化
       - serverguard-logs:/var/log                           # 引擎日志持久化
@@ -62,6 +68,8 @@ services:
     restart: unless-stopped
 
 volumes:
+  serverguard-data:
+  serverguard-server:
   serverguard-reports:
   serverguard-plugins:
   serverguard-logs:

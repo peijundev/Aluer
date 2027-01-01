@@ -14,6 +14,11 @@ import com.aluer.desktop.data.ConfigSnapshot
 import com.aluer.desktop.data.ConfigUpdateResult
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.data.EngineApiClient
+import com.aluer.desktop.data.BedrockDeployRequestInfo
+import com.aluer.desktop.data.DeploymentModels
+import com.aluer.desktop.data.DeploymentRuntimesPayload
+import com.aluer.desktop.data.DeploymentTaskInfo
+import com.aluer.desktop.data.DeploymentTargetsPayload
 import com.aluer.desktop.data.EngineApiException
 import com.aluer.desktop.data.HealthReport
 import com.aluer.desktop.data.HookBootstrap
@@ -42,6 +47,7 @@ import com.aluer.desktop.data.ServerPlatformOption
 import com.aluer.desktop.data.PlatformLoaderCatalog
 import com.aluer.desktop.data.PlatformVersionCatalog
 import com.aluer.desktop.data.ServerConfigSaveResult
+import com.aluer.desktop.data.ServerGeyserInfo
 import com.aluer.desktop.data.ServerInstanceInfo
 import com.aluer.desktop.data.ServerInstancesPayload
 import com.aluer.desktop.data.ServerModels
@@ -86,6 +92,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -97,17 +104,17 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** 导航页面枚举。标题与图标由 UI 层根据此枚举映射。 */
 enum class AppPage(val title: String, val subtitle: String) {
-    OVERVIEW("总览", "实时态势、护盾、健康与快捷处置"),
-    AGENTS("Agents", "Minecraft / ACP Agent 清单、事件与受控命令"),
-    ACP("ACP 工作台", "Environment Profile、ACP Agent 与 Prompt"),
-    HOOKS("Hooks", "生命周期 Hook 定义、测试与运行历史"),
-    ENVIRONMENT("环境", "Environment Profile 脱敏展示与 JSON 编辑"),
-    MODULES("模块", "Mirage Shield、内核与协同模块目录"),
-    NETWORK("网络", "风险 IP、网络事件、查询与隔离释放"),
-    AUDIT("审计", "审计事件、网络事件、护盾切换与告警过滤"),
-    SERVER("服务器", "多平台实例管理、控制台、广播与玩家原生控制"),
-    LOGS("日志", "全量引擎、Minecraft、安装器、ACP 与桌面日志（Debug/Verbose）"),
-    SETTINGS("设置", "连接、主题、刷新与全量配置"),
+    OVERVIEW("总览", "当前状态、待处理事件与运行指标"),
+    AGENTS("Agent 列表", "Minecraft Agent 与 ACP Agent 的连接状态和命令"),
+    ACP("ACP 助手", "连接 Claude Code / Codex 并管理提示词"),
+    HOOKS("自动化规则", "触发条件、动作与运行历史"),
+    ENVIRONMENT("环境配置", "工作区、变量与 ACP 环境"),
+    MODULES("防护模块", "防护模式、内核与扩展模块"),
+    NETWORK("网络", "风险 IP、连接事件与隔离"),
+    AUDIT("审计", "安全事件与告警记录"),
+    SERVER("服务器", "实例、控制台、配置与插件"),
+    LOGS("日志", "引擎、服务端与安装器日志"),
+    SETTINGS("设置", "引擎连接、主题与配置"),
 }
 
 private const val MAX_LOG_ENTRIES = 5_000
@@ -139,6 +146,32 @@ data class ConnectionStatus(
     val kind: ConnectionKind = ConnectionKind.CONNECTING,
     val message: String = "正在连接引擎…",
     val updatedAt: Long = 0L,
+)
+
+/** 远程引擎连接结果：决定继续远程部署初始化，还是直接进入管理界面。 */
+data class RemoteConnectOutcome(
+    val ok: Boolean,
+    val message: String,
+    val needsDeployment: Boolean = false,
+    val hasInitializedServer: Boolean = false,
+    val setupStatus: SetupStatus? = null,
+)
+
+/** 部署向导模式：首次启动部署与“新建实例”共用同一外壳，但新增实例不得修改 onboarding。 */
+enum class DeploymentWizardMode { FIRST_RUN, ADD_INSTANCE }
+
+data class DeploymentWizardRequest(val mode: DeploymentWizardMode = DeploymentWizardMode.ADD_INSTANCE)
+
+/** Java 版“新建实例”部署轮询状态（下载/EULA 等待均回到服务器页继续处理）。 */
+data class JeAddDeploymentInfo(
+    val instanceId: String = "",
+    val name: String = "",
+    val phase: String = "",
+    val progressPercent: Int = 0,
+    val message: String = "",
+    val error: String = "",
+    val terminal: Boolean = false,
+    val success: Boolean = false,
 )
 
 /** Snackbar 消息，severityKey 对齐语义色（info/success/warning/critical/unknown）。 */
@@ -296,6 +329,12 @@ class AppState(
     private val _serverAddons = MutableStateFlow(DataState<ServerAddonsInfo>())
     val serverAddons: StateFlow<DataState<ServerAddonsInfo>> = _serverAddons.asStateFlow()
 
+    private val _serverGeyser = MutableStateFlow(DataState<ServerGeyserInfo>())
+    val serverGeyser: StateFlow<DataState<ServerGeyserInfo>> = _serverGeyser.asStateFlow()
+
+    private val _geyserAvailability = MutableStateFlow(DataState<ServerGeyserInfo>())
+    val geyserAvailability: StateFlow<DataState<ServerGeyserInfo>> = _geyserAvailability.asStateFlow()
+
     private val _serverPlatforms = MutableStateFlow(DataState<List<ServerPlatformOption>>())
     val serverPlatforms: StateFlow<DataState<List<ServerPlatformOption>>> = _serverPlatforms.asStateFlow()
 
@@ -305,8 +344,29 @@ class AppState(
     private val _platformLoaders = MutableStateFlow(DataState<PlatformLoaderCatalog>())
     val platformLoaders: StateFlow<DataState<PlatformLoaderCatalog>> = _platformLoaders.asStateFlow()
 
+    private val _deploymentWizard = MutableStateFlow<DeploymentWizardRequest?>(null)
+    val deploymentWizard: StateFlow<DeploymentWizardRequest?> = _deploymentWizard.asStateFlow()
+
+    private val _deploymentTargets = MutableStateFlow(DataState<DeploymentTargetsPayload>())
+    val deploymentTargets: StateFlow<DataState<DeploymentTargetsPayload>> = _deploymentTargets.asStateFlow()
+
+    private val _deploymentRuntimes = MutableStateFlow(DataState<DeploymentRuntimesPayload>())
+    val deploymentRuntimes: StateFlow<DataState<DeploymentRuntimesPayload>> = _deploymentRuntimes.asStateFlow()
+
+    private val _deploymentTask = MutableStateFlow<DeploymentTaskInfo?>(null)
+    val deploymentTask: StateFlow<DeploymentTaskInfo?> = _deploymentTask.asStateFlow()
+
+    private val _deploymentActionError = MutableStateFlow<String?>(null)
+    val deploymentActionError: StateFlow<String?> = _deploymentActionError.asStateFlow()
+
+    private val _jeAddDeployment = MutableStateFlow<DataState<JeAddDeploymentInfo>?>(null)
+    val jeAddDeployment: StateFlow<DataState<JeAddDeploymentInfo>?> = _jeAddDeployment.asStateFlow()
+
     private val _busyActions = MutableStateFlow<Set<String>>(emptySet())
     val busyActions: StateFlow<Set<String>> = _busyActions.asStateFlow()
+
+    private val _taskProgress = MutableStateFlow<TaskProgress?>(null)
+    val taskProgress: StateFlow<TaskProgress?> = _taskProgress.asStateFlow()
 
     val embeddedState: StateFlow<EmbeddedState> = embeddedManager.state
     val embeddedLogs: StateFlow<List<String>> = embeddedManager.logs
@@ -336,10 +396,18 @@ class AppState(
     private val logStreamingStarted = AtomicBoolean(false)
     private val logGeneration = AtomicLong(0L)
     private val localLogSeq = AtomicLong(0L)
+    private val taskSeq = AtomicLong(0L)
+    private val taskLogSeq = AtomicLong(0L)
+    private var taskAutoDismissJob: Job? = null
+    private var activeTaskJob: Job? = null
+    private var activeTaskKey: String? = null
+    private var activeTaskInterrupt: (() -> Unit)? = null
     private val pendingLogLock = Any()
     private val pendingLogs = ArrayList<LogEntry>()
     private var logFlushJob: Job? = null
     private var setupPollJob: Job? = null
+    private var deploymentTaskPollJob: Job? = null
+    private var jeAddPollJob: Job? = null
     @Volatile
     private var wizardForced: Boolean = false
 
@@ -393,6 +461,12 @@ class AppState(
         logStreamClient = null
         setupPollJob?.cancel()
         setupPollJob = null
+        deploymentTaskPollJob?.cancel()
+        deploymentTaskPollJob = null
+        jeAddPollJob?.cancel()
+        jeAddPollJob = null
+        taskAutoDismissJob?.cancel()
+        taskAutoDismissJob = null
         embeddedManager.shutdownBlocking()
         scope.cancel()
     }
@@ -522,16 +596,31 @@ class AppState(
         lastOverviewTimestamp.set(0L)
         _overview.value = DataState(loading = true)
         _health.value = DataState()
+        _setupStatus.value = DataState()
+        _paperVersions.value = DataState()
+        _paperBuilds.value = DataState()
+        _eula.value = DataState()
         _serverInstances.value = DataState()
         _serverPlayers.value = DataState()
         _serverConfig.value = DataState()
         _serverConfigSaveResult.value = null
         _serverAddons.value = DataState()
+        _serverJavaRuntimes.value = DataState()
+        _serverGeyser.value = DataState()
+        _geyserAvailability.value = DataState()
+        _lastServerCommand.value = null
         _serverPlatforms.value = DataState()
         _platformVersions.value = DataState()
         _platformLoaders.value = DataState()
+        _deploymentTargets.value = DataState()
+        _deploymentRuntimes.value = DataState()
+        _deploymentTask.value = null
+        _deploymentActionError.value = null
+        _jeAddDeployment.value = null
         _selectedServerId.value = null
         _configSnapshot.value = DataState()
+        _taskProgress.value = null
+        _logs.value = LogsState()
     }
 
     private fun appendMemory(parsed: OverviewData) {
@@ -720,6 +809,11 @@ class AppState(
                 refreshHealthInternal()
                 refreshAuditInternal(false, false)
             },
+            task = TaskSpec(
+                title = "切换护盾模式 → $normalizedMode",
+                subtitle = "Mirage Shield",
+                message = "正在校验并提交护盾模式切换…",
+            ),
         )
     }
 
@@ -763,6 +857,11 @@ class AppState(
                     inspectNetworkIp(ip.trim(), showNotification = false)
                 }
             },
+            task = TaskSpec(
+                title = "执行快捷操作 → $normalized",
+                subtitle = "安全处置",
+                message = "正在提交快捷操作…",
+            ),
         )
     }
 
@@ -974,6 +1073,12 @@ class AppState(
                 refreshAcpAgentsInternal(false, false)
                 refreshProfilesInternal(false, false)
             },
+            task = TaskSpec(
+                title = "启动 ACP Agent → $agentId",
+                subtitle = "Profile $profileId",
+                message = "正在启动 ACP Agent 并等待握手…",
+                logSources = setOf(LogSources.ACP),
+            ),
         )
     }
 
@@ -990,6 +1095,12 @@ class AppState(
                 refreshAcpAgentsInternal(false, false)
                 refreshProfilesInternal(false, false)
             },
+            task = TaskSpec(
+                title = "停止 ACP Agent → $agentId",
+                subtitle = "ACP 工作台",
+                message = "正在停止 ACP Agent…",
+                logSources = setOf(LogSources.ACP),
+            ),
         )
     }
 
@@ -1007,25 +1118,45 @@ class AppState(
         val key = "acp-prompt"
         if (key in _busyActions.value) return
         _busyActions.update { it + key }
+        val timeout = timeoutSeconds.coerceIn(5, 600)
+        val taskId = beginTask(
+            key = key,
+            title = "执行 ACP Prompt → $id",
+            subtitle = "ACP 工作台",
+            message = "正在向 ACP Agent 发送 Prompt 并等待结果…",
+            logSources = setOf(LogSources.ACP),
+        )
+        logTask(taskId, LogLevels.INFO, "发送 Prompt（超时 ${timeout} 秒）")
         _promptResult.value = DataState(loading = true)
         scope.launch {
+            bindCurrentTask(
+                taskId = taskId,
+                key = key,
+                interrupt = { _promptResult.value = DataState(loading = false, error = "Prompt 已中断") },
+            )
             try {
                 val result = api().post(
                     "/api/acp/agents/${EngineApiClient.encodePathSegment(id)}/prompt",
                     buildJsonObject {
                         put("prompt", prompt)
-                        put("timeoutSeconds", timeoutSeconds.coerceIn(5, 600))
+                        put("timeoutSeconds", timeout)
                     },
                 )
                 val parsed = ModelsJson.parsePromptResult(result.asObj())
                 _promptResult.value = DataState(data = parsed, loading = false, error = null)
-                notify("Prompt 已完成（${parsed.stopReason.ifBlank { parsed.status }}）", "success")
+                val summary = "Prompt 已完成（${parsed.stopReason.ifBlank { parsed.status }}）"
+                notify(summary, "success")
+                finishTask(taskId, true, summary)
                 refreshAcpAgentsInternal(false, false)
             } catch (c: CancellationException) {
+                if (_promptResult.value.loading) {
+                    _promptResult.value = DataState(loading = false, error = "Prompt 已中断")
+                }
                 throw c
             } catch (e: Exception) {
                 val msg = e.readable()
                 _promptResult.value = DataState(loading = false, error = msg)
+                finishTask(taskId, false, "Prompt 执行失败：$msg")
                 notify("Prompt 执行失败：$msg", "critical")
             } finally {
                 _busyActions.update { it - key }
@@ -1148,6 +1279,12 @@ class AppState(
                 "已一键连接 $name${if (mode.isBlank()) "" else "（$mode）"}"
             },
             after = { refreshAcpIntegrationsInternal(false) },
+            task = TaskSpec(
+                title = "一键连接 ACP → $kind",
+                subtitle = "检测系统 Agent、写入 Profile 并启动握手",
+                message = "正在检测系统 ACP Agent 并准备连接…",
+                logSources = setOf(LogSources.ACP),
+            ),
         )
     }
 
@@ -1355,6 +1492,7 @@ class AppState(
         body: JsonElement? = null,
         fallbackMessage: String = "操作成功",
         after: suspend () -> Unit = {},
+        task: TaskSpec? = null,
     ) {
         runAction(
             key = key,
@@ -1370,6 +1508,19 @@ class AppState(
                 }
                 op.message.ifBlank { fallbackMessage }
             },
+            task = task,
+        )
+    }
+
+    private fun serverTaskSpec(action: String, id: String): TaskSpec {
+        val item = _serverInstances.value.data?.items?.firstOrNull { it.id == id }
+        val label = item?.name?.takeIf { it.isNotBlank() } ?: id
+        return TaskSpec(
+            title = "$action：$label",
+            subtitle = "实例 $id",
+            message = "正在$action…",
+            logSources = setOf(LogSources.MINECRAFT),
+            instanceIds = setOf(id),
         )
     }
 
@@ -1475,15 +1626,160 @@ class AppState(
     }
 
     fun startServerInstance(id: String) {
-        postServerOperation("server-start-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/start", fallbackMessage = "已提交启动任务")
+        postServerOperation(
+            "server-start-$id",
+            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/start",
+            fallbackMessage = "已提交启动任务",
+            task = serverTaskSpec("启动服务器", id),
+        )
     }
 
     fun stopServerInstance(id: String) {
-        postServerOperation("server-stop-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/stop", fallbackMessage = "服务端已停止")
+        postServerOperation(
+            "server-stop-$id",
+            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/stop",
+            fallbackMessage = "服务端已停止",
+            task = serverTaskSpec("停止服务器", id),
+        )
     }
 
     fun restartServerInstance(id: String) {
-        postServerOperation("server-restart-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/restart", fallbackMessage = "已提交重启任务")
+        postServerOperation(
+            "server-restart-$id",
+            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/restart",
+            fallbackMessage = "已提交重启任务",
+            task = serverTaskSpec("重启服务器", id),
+        )
+    }
+
+    private data class StopAllResult(
+        val stopped: Int,
+        val total: Int,
+        val failures: List<String>,
+    )
+
+    /** 关闭所有运行中的服务器实例，并在任务窗口逐个展示进度与结果。 */
+    fun stopAllServers() {
+        val key = "server-stop-all"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        val taskId = beginTask(
+            key = key,
+            title = "关闭所有服务器",
+            subtitle = "停止全部运行中的服务器实例",
+            message = "正在获取服务器实例列表…",
+            logSources = setOf(LogSources.MINECRAFT),
+        )
+        scope.launch {
+            bindCurrentTask(taskId, key)
+            try {
+                val result = stopAllServersInternal(taskId)
+                val summary = when {
+                    result.total == 0 -> "没有正在运行的服务器"
+                    result.failures.isEmpty() -> "已关闭 ${result.stopped} 个服务器"
+                    else -> "已关闭 ${result.stopped}/${result.total} 个服务器，${result.failures.size} 个失败"
+                }
+                finishTask(taskId, result.failures.isEmpty(), summary)
+                notify(summary, if (result.failures.isEmpty()) "success" else "warning")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val message = e.readable()
+                finishTask(taskId, false, "关闭所有服务器失败：$message")
+                notify("关闭所有服务器失败：$message", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    private suspend fun stopAllServersInternal(taskId: String): StopAllResult {
+        logTask(taskId, LogLevels.INFO, "正在获取服务器实例列表…")
+        val payload = ServerModels.parseInstances(api().get("/api/server/instances"))
+        val targets = payload.items.filter { it.serverRunning || it.rconConnected }
+        if (targets.isEmpty()) {
+            updateTask(taskId, message = "没有正在运行的服务器", progress = 1f)
+            logTask(taskId, LogLevels.INFO, "没有正在运行的服务器")
+            return StopAllResult(stopped = 0, total = 0, failures = emptyList())
+        }
+        logTask(taskId, LogLevels.INFO, "发现 ${targets.size} 个运行中的服务器，开始逐个停止…")
+        updateTask(
+            taskId,
+            message = "准备停止 ${targets.size} 个服务器…",
+            completedSteps = 0,
+            totalSteps = targets.size,
+        )
+        var stopped = 0
+        val failures = mutableListOf<String>()
+        targets.forEachIndexed { index, instance ->
+            updateTask(
+                taskId,
+                message = "正在停止 ${instance.name}（${index + 1}/${targets.size}）…",
+                completedSteps = index,
+                totalSteps = targets.size,
+            )
+            logTask(taskId, LogLevels.INFO, "停止 ${instance.name}（${instance.id}）…")
+            try {
+                val response = api().post("/api/server/instances/${EngineApiClient.encodePathSegment(instance.id)}/stop")
+                val operation = ServerModels.parseOperation(response)
+                stopped += 1
+                logTask(taskId, LogLevels.INFO, operation.message.ifBlank { "${instance.name} 已停止" })
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val detail = "${instance.name}（${instance.id}）：${e.readable()}"
+                failures += detail
+                logTask(taskId, LogLevels.ERROR, "停止失败：$detail")
+            }
+            updateTask(taskId, completedSteps = index + 1, totalSteps = targets.size)
+        }
+        runCatching { refreshServerInstancesInternal(false, false) }
+        return StopAllResult(stopped = stopped, total = targets.size, failures = failures)
+    }
+
+    /**
+     * 关闭 Aluer：先优雅停止所有运行中的服务器，再退出桌面与引擎。
+     *
+     * 退出动作由桌面入口注入（关闭 Compose application 并触发 Spring context 退出）；
+     * 即使个别服务器停止失败也继续退出，Spring 的 @PreDestroy 会兜底回收受管进程。
+     */
+    fun shutdownApplication(onExit: () -> Unit) {
+        val key = "app-shutdown"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        val taskId = beginTask(
+            key = key,
+            title = "关闭 Aluer",
+            subtitle = "停止所有服务器并退出桌面与引擎",
+            message = "正在停止所有运行中的服务器…",
+            logSources = setOf(LogSources.MINECRAFT),
+        )
+        scope.launch {
+            bindCurrentTask(taskId, key)
+            try {
+                val result = stopAllServersInternal(taskId)
+                logTask(taskId, LogLevels.INFO, "正在关闭桌面与引擎…")
+                updateTask(taskId, message = "正在关闭桌面与引擎…", progress = 1f)
+                val summary = if (result.failures.isEmpty()) {
+                    "服务器已全部停止，正在退出 Aluer"
+                } else {
+                    "已尝试停止全部服务器（${result.failures.size} 个失败），正在退出 Aluer"
+                }
+                finishTask(taskId, result.failures.isEmpty(), summary)
+                delay(900L)
+                onExit()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val message = e.readable()
+                finishTask(taskId, false, "关闭 Aluer 时出错：$message")
+                notify("关闭 Aluer 时出错：$message", "critical")
+                delay(1200L)
+                onExit()
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
     }
 
     fun downloadToServerInstance(
@@ -1495,6 +1791,9 @@ class AppState(
         rconPort: Int?,
         javaPath: String?,
         loaderVersion: String = "",
+        installGeyser: Boolean = false,
+        installFloodgate: Boolean = false,
+        geyserBedrockPort: Int? = null,
     ) {
         val body = buildJsonObject {
             put("version", version)
@@ -1505,6 +1804,11 @@ class AppState(
             serverPort?.let { put("serverPort", it) }
             rconPort?.let { put("rconPort", it) }
             javaPath?.takeIf { it.isNotBlank() }?.let { put("javaPath", it) }
+            if (installGeyser) {
+                put("installGeyser", true)
+                put("installFloodgate", installFloodgate)
+                geyserBedrockPort?.let { put("geyserBedrockPort", it) }
+            }
         }
         postServerOperation(
             "server-download-$id",
@@ -1554,8 +1858,50 @@ class AppState(
         postServerOperation("server-init-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/initialize", fallbackMessage = "已开始初始化")
     }
 
-    fun cancelServerDownload(id: String) {
-        postServerOperation("server-cancel-$id", "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/download/cancel", fallbackMessage = "已请求取消下载")
+    /** 中断实例当前的下载/初始化/启动/部署任务。 */
+    fun interruptServerTask(id: String) {
+        val key = "server-task-cancel-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().post("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/task/cancel")
+                val op = ServerModels.parseOperation(result)
+                notify(op.message.ifBlank { "已请求中断任务" }, "info")
+                refreshServerInstancesInternal(false, false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("中断任务失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    /** 兼容旧调用方：中断当前实例任务。 */
+    fun cancelServerDownload(id: String) = interruptServerTask(id)
+
+    /** 中断 Geyser 安装任务。 */
+    fun interruptServerGeyser(id: String) {
+        val key = "server-geyser-cancel-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val result = api().post("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/geyser/cancel")
+                val op = ServerModels.parseGeyserOperation(result)
+                notify(op.message.ifBlank { "已请求中断 Geyser 安装" }, "info")
+                loadServerGeyserInternal(id, notifyError = false)
+                refreshServerInstancesInternal(false, false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("中断 Geyser 安装失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
     }
 
     fun loadEulaForServer(id: String) {
@@ -1815,6 +2161,182 @@ class AppState(
                 throw c
             } catch (e: Exception) {
                 notify("删除插件/模组失败：${e.readable()}", "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    // ─── Geyser / Floodgate ────────────────────────────
+
+    fun loadServerGeyser(id: String) {
+        scope.launch { loadServerGeyserInternal(id, notifyError = true) }
+    }
+
+    /** 部署向导：查询指定平台与游戏版本的 Geyser/Floodgate 上游可用性。 */
+    fun loadGeyserAvailability(platform: String, gameVersion: String) {
+        val version = gameVersion.trim()
+        if (platform.isBlank() || version.isEmpty()) {
+            _geyserAvailability.value = DataState()
+            return
+        }
+        _geyserAvailability.beginLoading(_geyserAvailability.value.data == null)
+        scope.launch {
+            try {
+                val element = api().get(
+                    "/api/server/geyser/availability",
+                    mapOf("platform" to platform, "gameVersion" to version),
+                )
+                _geyserAvailability.value = DataState(
+                    data = ServerModels.parseGeyserStatus(element),
+                    loading = false,
+                    error = null,
+                )
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _geyserAvailability.value = DataState(
+                    data = null,
+                    loading = false,
+                    error = e.readable(),
+                )
+            }
+        }
+    }
+
+    private suspend fun fetchServerGeyser(id: String): ServerGeyserInfo =
+        ServerModels.parseGeyserStatus(api().get("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/geyser"))
+
+    private suspend fun loadServerGeyserInternal(id: String, notifyError: Boolean) {
+        val existing = _serverGeyser.value.data
+        _serverGeyser.beginLoading(existing == null || existing.instanceId != id)
+        try {
+            _serverGeyser.value = DataState(data = fetchServerGeyser(id), loading = false, error = null)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            _serverGeyser.failWith(e.readable())
+            if (notifyError) notify("加载 Geyser 状态失败：${e.readable()}", "warning")
+        }
+    }
+
+    /** 安装/更新 Geyser（可选 Floodgate）；后台异步执行并轮询任务进度，任务日志窗口展示实时日志。 */
+    fun installServerGeyser(
+        id: String,
+        floodgate: Boolean,
+        bedrockPort: Int,
+        restart: Boolean,
+    ) {
+        val key = "server-geyser-install-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        val instanceName = _serverInstances.value.data?.items?.firstOrNull { it.id == id }?.name ?: id
+        val taskId = beginTask(
+            key = key,
+            title = if (floodgate) "安装 Geyser 与 Floodgate" else "安装 Geyser",
+            subtitle = "实例 $instanceName · Bedrock 端口 $bedrockPort",
+            message = "提交 Geyser 安装任务…",
+            logSources = setOf(LogSources.INSTALLER),
+            instanceIds = setOf(id),
+            totalSteps = 5,
+        )
+        scope.launch {
+            bindCurrentTask(
+                taskId = taskId,
+                key = key,
+                interrupt = {
+                    scope.launch {
+                        runCatching { api().post("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/geyser/cancel") }
+                        runCatching { loadServerGeyserInternal(id, notifyError = false) }
+                        delay(600L)
+                        runCatching { loadServerGeyserInternal(id, notifyError = false) }
+                    }
+                },
+            )
+            val path = "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/geyser"
+            try {
+                updateTask(taskId, message = "提交 Geyser 安装任务…", completedSteps = 0)
+                val body = buildJsonObject {
+                    put("floodgate", floodgate)
+                    put("bedrockPort", bedrockPort)
+                    put("restart", restart)
+                }
+                val operation = ServerModels.parseGeyserOperation(api().post("$path/install", body))
+                operation.geyser?.let { _serverGeyser.value = DataState(data = it, loading = false, error = null) }
+                logTask(taskId, LogLevels.INFO, operation.message.ifBlank { "已开始安装 Geyser" })
+                updateTask(taskId, message = operation.message.ifBlank { "正在安装 Geyser…" }, completedSteps = 1)
+
+                var status = operation.geyser ?: fetchServerGeyser(id)
+                _serverGeyser.value = DataState(data = status, loading = false, error = null)
+                val deadline = System.currentTimeMillis() + 15 * 60 * 1000L
+                while (status.installing) {
+                    if (System.currentTimeMillis() > deadline) {
+                        throw IllegalStateException("等待 Geyser 安装超时（15 分钟）")
+                    }
+                    delay(700L)
+                    status = fetchServerGeyser(id)
+                    _serverGeyser.value = DataState(data = status, loading = false, error = null)
+                    val progress = (status.installProgressPercent / 100f).coerceIn(0f, 1f)
+                    updateTask(
+                        taskId = taskId,
+                        message = status.installMessage.ifBlank { "正在安装 Geyser…" },
+                        progress = progress,
+                    )
+                }
+                if (!status.installError.isNullOrBlank()) {
+                    throw IllegalStateException(status.installError)
+                }
+                updateTask(taskId, message = status.installMessage.ifBlank { "Geyser 安装完成" }, completedSteps = 5, progress = 1f)
+                finishTask(
+                    taskId,
+                    success = true,
+                    summary = status.installMessage.ifBlank { "Geyser 安装与自动配置完成" } +
+                        if (status.warnings.isNotEmpty()) "（${status.warnings.first()}）" else "",
+                )
+                notify(status.installMessage.ifBlank { "Geyser 安装完成" }, "success")
+                refreshServerInstancesInternal(showLoading = false, notifyError = false)
+                loadServerAddonsInternal(id, notifyError = false)
+                loadServerConfigInternal(id, notifyError = false)
+                loadServerGeyserInternal(id, notifyError = false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                try {
+                    val latest = fetchServerGeyser(id)
+                    _serverGeyser.value = DataState(data = latest, loading = false, error = null)
+                } catch (_: Exception) {
+                    // 状态刷新失败不覆盖任务错误
+                }
+                val detail = e.readable()
+                val summary = if (detail.startsWith("Geyser", ignoreCase = true)) detail else "Geyser 安装失败：$detail"
+                finishTask(taskId, success = false, summary = summary)
+                notify(summary, "critical")
+            } finally {
+                _busyActions.update { it - key }
+            }
+        }
+    }
+
+    fun uninstallServerGeyser(id: String, removeConfig: Boolean = false) {
+        val key = "server-geyser-remove-$id"
+        if (key in _busyActions.value) return
+        _busyActions.update { it + key }
+        scope.launch {
+            try {
+                val operation = ServerModels.parseGeyserOperation(
+                    api().delete(
+                        "/api/server/instances/${EngineApiClient.encodePathSegment(id)}/geyser",
+                        mapOf("removeConfig" to removeConfig.toString()),
+                    ),
+                )
+                operation.geyser?.let { _serverGeyser.value = DataState(data = it, loading = false, error = null) }
+                notify(operation.message.ifBlank { "已卸载 Geyser/Floodgate" }, "success")
+                loadServerAddonsInternal(id, notifyError = false)
+                loadServerConfigInternal(id, notifyError = false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("卸载 Geyser 失败：${e.readable()}", "critical")
             } finally {
                 _busyActions.update { it - key }
             }
@@ -2381,6 +2903,410 @@ class AppState(
         }
     }
 
+    // ─── 部署向导（JE/BE 分流与新建实例） ──────────────
+
+    /** 从服务器页“新建实例”进入完整部署向导；不重置 onboarding 状态。 */
+    fun openDeploymentWizard() {
+        _deploymentWizard.value = DeploymentWizardRequest(DeploymentWizardMode.ADD_INSTANCE)
+        _deploymentActionError.value = null
+        _deploymentTask.value = null
+        _deploymentRuntimes.value = DataState()
+        _jeAddDeployment.value = null
+        loadDeploymentTargets()
+    }
+
+    /** 关闭新增实例向导；取消时不写入任何实例。 */
+    fun closeDeploymentWizard() {
+        deploymentTaskPollJob?.cancel()
+        deploymentTaskPollJob = null
+        jeAddPollJob?.cancel()
+        jeAddPollJob = null
+        _deploymentWizard.value = null
+        _deploymentTask.value = null
+        _deploymentActionError.value = null
+        _jeAddDeployment.value = null
+    }
+
+    fun loadDeploymentTargets() {
+        _deploymentTargets.value = DataState(loading = true, data = _deploymentTargets.value.data, error = null)
+        scope.launch {
+            try {
+                val element = api().get("/api/deployment/targets", mapOf("edition" to "BEDROCK"))
+                val payload = DeploymentModels.parseTargets(element)
+                _deploymentTargets.value = DataState(data = payload, loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _deploymentTargets.value = DataState(
+                    data = _deploymentTargets.value.data,
+                    loading = false,
+                    error = e.readable(),
+                )
+            }
+        }
+    }
+
+    fun loadDeploymentRuntimes(target: String) {
+        val normalized = target.trim().uppercase()
+        if (normalized.isEmpty()) return
+        _deploymentRuntimes.value = DataState(loading = true, data = _deploymentRuntimes.value.data, error = null)
+        scope.launch {
+            try {
+                val element = api().get("/api/deployment/runtimes", mapOf("target" to normalized))
+                val payload = DeploymentModels.parseRuntimes(element)
+                _deploymentRuntimes.value = DataState(data = payload, loading = false, error = null)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                _deploymentRuntimes.value = DataState(
+                    data = _deploymentRuntimes.value.data,
+                    loading = false,
+                    error = e.readable(),
+                )
+            }
+        }
+    }
+
+    /** 准备运行时（托管下载或源码构建），返回异步任务并开始轮询。 */
+    fun prepareDeploymentRuntime(target: String, source: String, version: String = "", path: String = "") {
+        _deploymentActionError.value = null
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    put("target", target.trim().uppercase())
+                    put("source", source.trim().uppercase())
+                    if (version.isNotBlank()) put("version", version.trim())
+                    if (path.isNotBlank()) put("path", path.trim())
+                }
+                val result = api().post("/api/deployment/runtimes/prepare", body)
+                val task = DeploymentModels.parseTask(result)
+                if (task == null) {
+                    _deploymentActionError.value = "运行时任务响应格式无效"
+                } else {
+                    _deploymentTask.value = task
+                    pollDeploymentTask(task.id, refreshRuntimesFor = target)
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val message = e.readable()
+                _deploymentActionError.value = message
+                notify("准备运行时失败：$message", "critical")
+            }
+        }
+    }
+
+    /** 提交基岩版实例部署；返回异步任务并开始轮询。 */
+    fun startBedrockDeploy(request: BedrockDeployRequestInfo) {
+        _deploymentActionError.value = null
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    if (request.name.isNotBlank()) put("name", request.name.trim())
+                    if (request.id.isNotBlank()) put("id", request.id.trim())
+                    put("target", request.target.trim().uppercase())
+                    if (request.version.isNotBlank()) put("version", request.version.trim())
+                    put("runtimeSource", request.runtimeSource.trim().uppercase())
+                    if (request.runtimePath.isNotBlank()) put("runtimePath", request.runtimePath.trim())
+                    if (request.runtimeVersion.isNotBlank()) put("runtimeVersion", request.runtimeVersion.trim())
+                    request.serverPort?.let { put("serverPort", it) }
+                    request.extraPort?.let { put("extraPort", it) }
+                    request.rconPort?.let { put("rconPort", it) }
+                    request.memoryMb?.let { put("memoryMb", it) }
+                    put("autoStart", request.autoStart)
+                    put("acceptLicense", request.acceptLicense)
+                    if (request.properties.isNotEmpty()) {
+                        put("properties", JsonObject(request.properties.mapValues { JsonPrimitive(it.value) }))
+                    }
+                }
+                val result = api().post("/api/deployment/instances", body)
+                val obj = result as? JsonObject
+                val task = DeploymentModels.parseTask(obj?.get("task") ?: result)
+                if (task == null) {
+                    _deploymentActionError.value = "部署任务响应格式无效"
+                } else {
+                    _deploymentTask.value = task
+                    pollDeploymentTask(task.id, refreshRuntimesFor = null)
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val message = e.readable()
+                _deploymentActionError.value = message
+                notify("启动部署失败：$message", "critical")
+            }
+        }
+    }
+
+    fun cancelDeploymentTask() {
+        val task = _deploymentTask.value ?: return
+        if (!task.running) return
+        scope.launch {
+            try {
+                api().post("/api/deployment/tasks/${EngineApiClient.encodePathSegment(task.id)}/cancel")
+                notify("已请求中断部署任务", "info")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                notify("中断任务失败：${e.readable()}", "critical")
+            }
+        }
+    }
+
+    fun clearDeploymentTask() {
+        deploymentTaskPollJob?.cancel()
+        deploymentTaskPollJob = null
+        _deploymentTask.value = null
+        _deploymentActionError.value = null
+    }
+
+    private fun pollDeploymentTask(taskId: String, refreshRuntimesFor: String?) {
+        deploymentTaskPollJob?.cancel()
+        deploymentTaskPollJob = scope.launch {
+            var lastLogCount = -1
+            while (isActive) {
+                try {
+                    val element = api().get("/api/deployment/tasks/${EngineApiClient.encodePathSegment(taskId)}")
+                    val task = DeploymentModels.parseTask(element)
+                    if (task == null) {
+                        _deploymentActionError.value = "部署任务查询返回无效数据"
+                        break
+                    }
+                    _deploymentTask.value = task
+                    if (!task.running) {
+                        if (task.succeeded) {
+                            refreshServerInstancesInternal(false, false)
+                            if (!refreshRuntimesFor.isNullOrBlank()) {
+                                loadDeploymentRuntimes(refreshRuntimesFor)
+                            }
+                        }
+                        break
+                    }
+                    lastLogCount = task.logs.size
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    _deploymentActionError.value = e.readable()
+                    break
+                }
+                delay(if (lastLogCount < 0) 250L else 400L)
+            }
+        }
+    }
+
+    /** 完成 BE 部署：新增实例保留 onboarding；首次启动则标记 onboarding 已完成。 */
+    fun finishBedrockDeployment(instanceId: String, firstRun: Boolean = false) {
+        deploymentTaskPollJob?.cancel()
+        deploymentTaskPollJob = null
+        _deploymentWizard.value = null
+        _deploymentTask.value = null
+        _deploymentActionError.value = null
+        _deploymentRuntimes.value = DataState()
+        if (firstRun) {
+            runCatching { onboardingStore.markCompleted("bedrock") }
+            _onboarding.value = onboardingStore.load()
+            wizardForced = false
+            setupPollJob?.cancel()
+            setupPollJob = null
+        }
+        _selectedServerId.value = instanceId
+        _currentPage.value = AppPage.SERVER
+        scope.launch {
+            refreshServerInstancesInternal(false, false)
+            runCatching { refreshOverviewInternal(false, false) }
+            runCatching { refreshHealthInternal() }
+        }
+        if (!firstRun) notify("实例已创建并选中", "success")
+    }
+
+    /** Java 版“新建实例”：创建实例 → 触发下载 → 轮询该实例直到可进入 EULA/已就绪/失败。 */
+    fun startJeAddInstanceDeployment(
+        platformId: String,
+        platformName: String,
+        gameVersion: String,
+        loaderVersion: String,
+        memoryMb: Int,
+        serverPort: Int?,
+        rconPort: Int?,
+        javaPath: String?,
+        autoStart: Boolean = true,
+    ) {
+        jeAddPollJob?.cancel()
+        jeAddPollJob = null
+        _jeAddDeployment.value = DataState(loading = true)
+        var createdId: String? = null
+        var downloadStarted = false
+        jeAddPollJob = scope.launch {
+            try {
+                val createBody = buildJsonObject {
+                    put("name", "${platformName.ifBlank { platformId }} 实例")
+                    put("memoryMb", memoryMb)
+                    serverPort?.let { put("serverPort", it) }
+                    rconPort?.let { put("rconPort", it) }
+                    put("autoStart", autoStart)
+                    put("platform", platformId)
+                    put("paperVersion", gameVersion)
+                    put("gameVersion", gameVersion)
+                    if (loaderVersion.isNotBlank()) put("loaderVersion", loaderVersion)
+                }
+                val created = ServerModels.parseInstance(api().post("/api/server/instances", createBody).asObj())
+                if (created.id.isBlank()) error("创建实例响应缺少实例 ID")
+                createdId = created.id
+                _selectedServerId.value = created.id
+                _jeAddDeployment.value = DataState(
+                    data = JeAddDeploymentInfo(
+                        instanceId = created.id,
+                        name = created.name,
+                        phase = "DOWNLOADING",
+                        message = "实例已创建，正在启动下载任务…",
+                    ),
+                    loading = false,
+                )
+                val downloadBody = buildJsonObject {
+                    put("version", gameVersion)
+                    put("gameVersion", gameVersion)
+                    if (loaderVersion.isNotBlank()) put("loaderVersion", loaderVersion)
+                    put("memoryMb", memoryMb)
+                    serverPort?.let { put("serverPort", it) }
+                    rconPort?.let { put("rconPort", it) }
+                    javaPath?.takeIf { it.isNotBlank() }?.let { put("javaPath", it) }
+                }
+                api().post(
+                    "/api/server/instances/${EngineApiClient.encodePathSegment(created.id)}/download",
+                    downloadBody,
+                )
+                downloadStarted = true
+                pollJeAddDeployment(created.id, created.name)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                val message = e.readable()
+                val id = createdId
+                if (id != null && !downloadStarted) {
+                    runCatching {
+                        api().delete(
+                            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}",
+                            mapOf("deleteFiles" to "true"),
+                        )
+                    }
+                }
+                _jeAddDeployment.value = DataState(
+                    data = JeAddDeploymentInfo(
+                        instanceId = id.orEmpty(),
+                        phase = "FAILED",
+                        error = message,
+                        message = "创建/提交部署失败",
+                        terminal = true,
+                        success = false,
+                    ),
+                    loading = false,
+                    error = message,
+                )
+            }
+        }
+    }
+
+    private suspend fun pollJeAddDeployment(instanceId: String, name: String) {
+        var startedAt = System.currentTimeMillis()
+        while (coroutineContext.isActive) {
+            val element = api().get("/api/server/instances/${EngineApiClient.encodePathSegment(instanceId)}")
+            val instance = ServerModels.parseInstance(element.asObj())
+            val phase = instance.phase.uppercase()
+            val job = instance.activeJob
+            val success = phase in setOf("READY", "STOPPED", "EULA_PENDING")
+            val failed = phase == "FAILED" || (instance.lastError?.isNotBlank() == true && job == null &&
+                phase !in setOf("NOT_CONFIGURED", "DOWNLOADING", "INSTALLING", "INITIALIZING", "STARTING_SERVER", "CONNECTING_RCON"))
+            val terminal = success || failed
+            val info = JeAddDeploymentInfo(
+                instanceId = instanceId,
+                name = instance.name.ifBlank { name },
+                phase = phase,
+                progressPercent = job?.progressPercent ?: if (success) 100 else 0,
+                message = job?.message?.takeIf { it.isNotBlank() } ?: when (phase) {
+                    "DOWNLOADING" -> "正在下载服务端文件…"
+                    "INSTALLING" -> "正在安装服务端…"
+                    "INITIALIZING" -> "正在初始化服务端…"
+                    "EULA_PENDING" -> "下载完成，需要同意 Minecraft EULA"
+                    "READY" -> "服务端已就绪并启动"
+                    "STOPPED" -> "服务端已安装并停止"
+                    "FAILED" -> "部署失败"
+                    else -> phase
+                },
+                error = instance.lastError ?: job?.error.orEmpty(),
+                terminal = terminal,
+                success = success,
+            )
+            _jeAddDeployment.value = DataState(data = info, loading = false, error = if (failed) info.error.ifBlank { "部署失败" } else null)
+            if (terminal) break
+            if (System.currentTimeMillis() - startedAt > 30 * 60 * 1000L) {
+                _jeAddDeployment.value = DataState(
+                    data = info.copy(
+                        terminal = true,
+                        success = false,
+                        error = "等待实例部署超时（30 分钟）",
+                        message = "部署超时",
+                    ),
+                    loading = false,
+                    error = "等待实例部署超时（30 分钟）",
+                )
+                break
+            }
+            delay(600)
+        }
+    }
+
+    /** 进入刚部署的 Java 实例（下载完成或待同意 EULA）。 */
+    fun finishJeAddDeployment(instanceId: String) {
+        jeAddPollJob?.cancel()
+        jeAddPollJob = null
+        _jeAddDeployment.value = null
+        _deploymentWizard.value = null
+        _selectedServerId.value = instanceId
+        _currentPage.value = AppPage.SERVER
+        scope.launch {
+            refreshServerInstancesInternal(false, false)
+            runCatching { refreshOverviewInternal(false, false) }
+        }
+    }
+
+    fun cancelJeAddDeployment() {
+        jeAddPollJob?.cancel()
+        jeAddPollJob = null
+        _jeAddDeployment.value = null
+    }
+
+    /** 取消尚未完成的 Java 新增实例部署，并回滚实例记录与目录，避免留下半成品。 */
+    fun abortJeAddDeployment() {
+        val info = _jeAddDeployment.value?.data
+        jeAddPollJob?.cancel()
+        jeAddPollJob = null
+        _jeAddDeployment.value = null
+        val id = info?.instanceId.orEmpty()
+        if (id.isBlank()) return
+        scope.launch {
+            try {
+                val current = ServerModels.parseInstance(
+                    api().get("/api/server/instances/${EngineApiClient.encodePathSegment(id)}").asObj(),
+                )
+                val phase = current.phase.uppercase()
+                if (phase !in setOf("READY", "STOPPED", "EULA_PENDING")) {
+                    runCatching {
+                        api().post("/api/server/instances/${EngineApiClient.encodePathSegment(id)}/download/cancel")
+                    }
+                    runCatching {
+                        api().delete(
+                            "/api/server/instances/${EngineApiClient.encodePathSegment(id)}",
+                            mapOf("deleteFiles" to "true"),
+                        )
+                    }
+                    refreshServerInstancesInternal(false, false)
+                }
+            } catch (_: Exception) {
+                // 实例可能尚未创建或已被用户处理，忽略回滚查询失败
+            }
+        }
+    }
+
     // ─── 首次启动部署向导 / 自托管 ─────────────────────
 
     /** 开始轮询 /api/setup/status；仅向导显示期间调用。 */
@@ -2422,7 +3348,13 @@ class AppState(
 
     private fun maybeAutoCompleteFromStatus(status: SetupStatus) {
         if (!status.isReady || _onboarding.value.completed || wizardForced) return
-        completeOnboarding("selfhosted", silent = true)
+        completeOnboarding(if (isRemoteConnection()) "remote" else "selfhosted", silent = true)
+    }
+
+    /** 当前连接是否指向非本机回环的远程引擎。 */
+    private fun isRemoteConnection(): Boolean {
+        val current = _settings.value
+        return current.launchMode == DesktopSettings.MODE_REMOTE && !DesktopSettings.isLoopbackUrl(current.engineUrl)
     }
 
     fun loadPaperVersions(includePrereleases: Boolean = false) {
@@ -2490,6 +3422,9 @@ class AppState(
         javaPath: String = "",
         platform: String = "PAPER",
         loaderVersion: String = "",
+        installGeyser: Boolean = false,
+        installFloodgate: Boolean = false,
+        geyserBedrockPort: Int? = null,
     ) {
         val key = "setup-download"
         if (key in _busyActions.value) return
@@ -2506,6 +3441,11 @@ class AppState(
                     put("serverPort", serverPort)
                     put("rconPort", rconPort)
                     if (javaPath.isNotBlank()) put("javaPath", javaPath)
+                    if (installGeyser) {
+                        put("installGeyser", true)
+                        put("installFloodgate", installFloodgate)
+                        if (geyserBedrockPort != null) put("geyserBedrockPort", geyserBedrockPort)
+                    }
                 }
                 val result = api().post("/api/setup/selfhost/download", body)
                 val obj = result as? JsonObject
@@ -2534,24 +3474,32 @@ class AppState(
         }
     }
 
-    fun cancelDownload() {
-        val key = "setup-download-cancel"
+    /** 中断向导当前下载/安装/初始化任务。 */
+    fun interruptSetupTask() {
+        val key = "setup-task-interrupt"
         if (key in _busyActions.value) return
         _busyActions.update { it + key }
         scope.launch {
             try {
-                api().post("/api/setup/download/cancel")
-                notify("已取消下载", "info")
+                val result = api().post("/api/setup/download/cancel")
+                val obj = result as? JsonObject
+                val cancelled = obj?.boolOr("cancelled", false) ?: false
+                notify(if (cancelled) "已请求中断当前任务" else "当前没有可中断的任务", if (cancelled) "info" else "warning")
+                val stateEl = obj?.get("state") ?: result
+                applySetupStatusResponse(stateEl)
                 refreshSetupStatusInternal(notifyError = false)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                notify("取消下载失败：${e.readable()}", "critical")
+                notify("中断任务失败：${e.readable()}", "critical")
             } finally {
                 _busyActions.update { it - key }
             }
         }
     }
+
+    /** 兼容旧调用方：中断当前向导任务。 */
+    fun cancelDownload() = interruptSetupTask()
 
     /** 同意 EULA：引擎写 eula.txt 并自动进入初始化流程。 */
     fun agreeEula() {
@@ -2644,24 +3592,234 @@ class AppState(
         startSetupPolling()
     }
 
-    /** 向导“连接已有引擎”入口：保存连接参数并完成首次向导。 */
-    fun completeRemoteOnboarding(url: String, token: String): Boolean {
+    /**
+     * 向导“连接已有引擎”入口：验证连接、切换 API 目标并探测远程初始化状态。
+     *
+     * 若远程引擎启用了自托管且尚未初始化服务端，则保持首次向导未完成，让 SetupWizard
+     * 继续使用远程 `/api/setup` 接口完成平台选择、下载、EULA 与初始化；否则直接进入管理界面。
+     */
+    suspend fun connectRemoteEngine(url: String, token: String): RemoteConnectOutcome {
+        DesktopSettings.validateEngineUrl(url)?.let {
+            return RemoteConnectOutcome(ok = false, message = it)
+        }
+        val normalizedUrl = url.trim().trimEnd('/')
+        when (val probe = testConnection(normalizedUrl, token)) {
+            is ConnectionProbe.Failure -> return RemoteConnectOutcome(ok = false, message = probe.message)
+            is ConnectionProbe.Success -> Unit
+        }
         val updated = _settings.value.copy(
-            engineUrl = url.trim().trimEnd('/'),
+            engineUrl = normalizedUrl,
             token = token,
             launchMode = DesktopSettings.MODE_REMOTE,
+            embedded = false,
         )
-        val ok = saveConnectionSettings(updated)
-        if (ok) {
+        if (!saveConnectionSettings(updated, notifySaved = false)) {
+            return RemoteConnectOutcome(ok = false, message = "保存远程连接设置失败")
+        }
+        refreshSetupStatusInternal(notifyError = false)
+        refreshServerInstancesInternal(showLoading = false, notifyError = false)
+        val status = _setupStatus.value.data
+        val instances = _serverInstances.value.data
+        val selfhostEnabled = status?.enabled == true || instances?.enabled == true
+        val defaultReady = status != null && (
+            status.phase.equals("READY", true) ||
+                status.phase.equals("STOPPED", true) ||
+                status.serverRunning
+            )
+        val anyReady = instances?.items?.any {
+            it.phase.equals("READY", true) || it.phase.equals("STOPPED", true)
+        } == true
+        val hasInitialized = defaultReady || anyReady
+        val needsDeployment = selfhostEnabled && !hasInitialized
+        if (!needsDeployment) {
             runCatching { onboardingStore.markCompleted("remote") }
             _onboarding.value = onboardingStore.load()
             wizardForced = false
             setupPollJob?.cancel()
             setupPollJob = null
-            _currentPage.value = AppPage.OVERVIEW
-            notify("已连接引擎并完成部署向导", "success")
+            _currentPage.value = if (hasInitialized) AppPage.SERVER else AppPage.OVERVIEW
+            notify("已连接远程引擎，可开始管理", "success")
+            refreshCurrent()
+        } else {
+            notify("已连接远程引擎，请继续完成服务端初始化", "info")
         }
-        return ok
+        val message = when {
+            needsDeployment -> "连接成功，请继续在远程引擎上初始化服务端"
+            hasInitialized -> "已连接远程引擎，已检测到受管服务端"
+            !selfhostEnabled -> "已连接远程引擎（未启用自托管，可直接管理）"
+            else -> "已连接远程引擎"
+        }
+        return RemoteConnectOutcome(
+            ok = true,
+            message = message,
+            needsDeployment = needsDeployment,
+            hasInitializedServer = hasInitialized,
+            setupStatus = status,
+        )
+    }
+
+    // ─── 前台任务进度与日志 ─────────────────────────────
+
+    private data class TaskSpec(
+        val title: String,
+        val subtitle: String = "",
+        val message: String = "开始执行…",
+        val logSources: Set<String> = emptySet(),
+        val instanceIds: Set<String> = emptySet(),
+        val totalSteps: Int? = null,
+    )
+
+    /** 关闭任务日志窗口；运行中的任务需先中断，结束后的任务可由用户关闭。 */
+    fun dismissTask() {
+        val current = _taskProgress.value ?: return
+        if (current.outcome == TaskOutcome.RUNNING) return
+        taskAutoDismissJob?.cancel()
+        taskAutoDismissJob = null
+        clearActiveTaskRefs()
+        _taskProgress.value = null
+    }
+
+    /** 中断当前前台任务（任务窗口“中断任务”按钮）。 */
+    fun interruptActiveTask() {
+        val current = _taskProgress.value ?: return
+        if (current.outcome != TaskOutcome.RUNNING || current.interruptRequested) return
+        val job = activeTaskJob
+        val key = activeTaskKey
+        val handler = activeTaskInterrupt
+        clearActiveTaskRefs()
+        if (key != null) _busyActions.update { it - key }
+        _taskProgress.update { state ->
+            if (state?.id == current.id && state.outcome == TaskOutcome.RUNNING) {
+                state.copy(
+                    outcome = TaskOutcome.INTERRUPTED,
+                    interruptRequested = false,
+                    message = "任务已中断",
+                    finishedAt = System.currentTimeMillis(),
+                )
+            } else {
+                state
+            }
+        }
+        runCatching { handler?.invoke() }
+        runCatching { job?.cancel() }
+    }
+
+    private suspend fun bindCurrentTask(taskId: String?, key: String? = null, interrupt: (() -> Unit)? = null) {
+        if (taskId == null) return
+        val current = _taskProgress.value ?: return
+        if (current.id != taskId) return
+        if (current.outcome != TaskOutcome.RUNNING) {
+            coroutineContext[Job]?.cancel()
+            return
+        }
+        activeTaskJob = coroutineContext[Job]
+        activeTaskKey = key
+        activeTaskInterrupt = interrupt
+    }
+
+    private fun clearActiveTaskRefs() {
+        activeTaskJob = null
+        activeTaskKey = null
+        activeTaskInterrupt = null
+    }
+
+    private fun beginTask(
+        key: String,
+        title: String,
+        subtitle: String = "",
+        message: String = "开始执行…",
+        logSources: Set<String> = emptySet(),
+        instanceIds: Set<String> = emptySet(),
+        totalSteps: Int? = null,
+    ): String {
+        taskAutoDismissJob?.cancel()
+        taskAutoDismissJob = null
+        val taskId = "$key-${taskSeq.incrementAndGet()}"
+        _taskProgress.value = TaskProgress(
+            id = taskId,
+            title = title,
+            subtitle = subtitle,
+            message = message,
+            progress = totalSteps?.takeIf { it > 0 }?.let { 0f },
+            totalSteps = totalSteps,
+            startedAt = System.currentTimeMillis(),
+            logSources = logSources,
+            instanceIds = instanceIds,
+        )
+        // 任务窗口需要实时日志；日志页尚未打开时也按需启动日志流。
+        startLogStreaming()
+        return taskId
+    }
+
+    private fun updateTask(
+        taskId: String,
+        message: String? = null,
+        completedSteps: Int? = null,
+        totalSteps: Int? = null,
+        progress: Float? = null,
+    ) {
+        _taskProgress.update { current ->
+            if (current?.id != taskId) return@update current
+            val completed = completedSteps ?: current.completedSteps
+            val total = totalSteps ?: current.totalSteps
+            val nextProgress = progress ?: when {
+                total != null && total > 0 -> (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                else -> current.progress
+            }
+            current.copy(
+                message = message ?: current.message,
+                completedSteps = completed,
+                totalSteps = total,
+                progress = nextProgress,
+            )
+        }
+    }
+
+    private fun logTask(taskId: String, level: String, message: String) {
+        val entry = LogEntry(
+            seq = -1_000_000_000L - taskLogSeq.incrementAndGet(),
+            timestamp = System.currentTimeMillis(),
+            level = LogLevels.normalize(level),
+            source = LogSources.DESKTOP,
+            logger = "task",
+            thread = Thread.currentThread().name,
+            message = message,
+        )
+        _taskProgress.update { current ->
+            if (current?.id != taskId) {
+                current
+            } else {
+                current.copy(logs = (current.logs + entry).takeLast(500))
+            }
+        }
+    }
+
+    private fun finishTask(taskId: String, success: Boolean, summary: String) {
+        val current = _taskProgress.value ?: return
+        if (current.id != taskId) return
+        if (current.outcome != TaskOutcome.RUNNING) return
+        clearActiveTaskRefs()
+        logTask(taskId, if (success) LogLevels.INFO else LogLevels.ERROR, summary)
+        _taskProgress.update { state ->
+            if (state?.id != taskId) {
+                state
+            } else {
+                state.copy(
+                    outcome = if (success) TaskOutcome.SUCCEEDED else TaskOutcome.FAILED,
+                    message = summary,
+                    progress = if (success) 1f else state.progress,
+                    finishedAt = System.currentTimeMillis(),
+                )
+            }
+        }
+        taskAutoDismissJob?.cancel()
+        taskAutoDismissJob = null
+        if (success) {
+            taskAutoDismissJob = scope.launch {
+                delay(1600L)
+                if (_taskProgress.value?.id == taskId) _taskProgress.value = null
+            }
+        }
     }
 
     // ─── 通用动作执行器 ─────────────────────────────────
@@ -2673,31 +3831,57 @@ class AppState(
      * @param block 实际 API 调用
      * @param onSuccess 根据响应计算成功提示；返回 null 表示由调用方自行提示
      * @param after 成功后的状态刷新
+     * @param task 可选的前台任务描述；非 null 时显示任务日志窗口
      */
     private fun runAction(
         key: String,
         block: suspend (EngineApiClient) -> JsonElement,
         onSuccess: (JsonElement) -> String? = { "操作成功" },
         after: suspend () -> Unit = {},
+        task: TaskSpec? = null,
     ) {
         if (key in _busyActions.value) return
         _busyActions.update { it + key }
+        val taskId = task?.let {
+            beginTask(
+                key = key,
+                title = it.title,
+                subtitle = it.subtitle,
+                message = it.message,
+                logSources = it.logSources,
+                instanceIds = it.instanceIds,
+                totalSteps = it.totalSteps,
+            ).also { id -> logTask(id, LogLevels.INFO, it.message) }
+        }
         scope.launch {
+            bindCurrentTask(taskId, key)
             try {
                 val result = block(api())
                 val message = onSuccess(result)
                 if (message != null) notify(message, "success")
+                taskId?.let { updateTask(it, message = message ?: "操作完成，正在刷新状态…") }
+                var afterError: String? = null
                 try {
                     after()
                 } catch (c: CancellationException) {
                     throw c
                 } catch (error: Exception) {
-                    notify("操作成功，但后续刷新失败：${error.readable()}", "warning")
+                    afterError = error.readable()
+                    notify("操作成功，但后续刷新失败：$afterError", "warning")
+                }
+                if (taskId != null) {
+                    if (afterError == null) {
+                        finishTask(taskId, true, message ?: "操作成功")
+                    } else {
+                        finishTask(taskId, false, "操作成功，但后续刷新失败：$afterError")
+                    }
                 }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                notify("操作失败：${e.readable()}", "critical")
+                val message = e.readable()
+                taskId?.let { finishTask(it, false, "操作失败：$message") }
+                notify("操作失败：$message", "critical")
             } finally {
                 _busyActions.update { it - key }
             }
@@ -2795,7 +3979,7 @@ class AppState(
      * 校验引擎地址/间隔/端口，写入 `<Aluer目录>/data/desktop-settings.json`；
      * 当地址或令牌变化时重建 API 客户端与 SSE 连接并立即刷新数据。
      */
-    fun saveConnectionSettings(updated: DesktopSettings): Boolean {
+    fun saveConnectionSettings(updated: DesktopSettings, notifySaved: Boolean = true): Boolean {
         DesktopSettings.validateEngineUrl(updated.engineUrl)?.let {
             notify(it, "warning")
             return false
@@ -2828,7 +4012,7 @@ class AppState(
             if (old.refreshIntervalSeconds != normalized.refreshIntervalSeconds || old.autoRefresh != normalized.autoRefresh) {
                 restartPolling()
             }
-            notify("设置已保存", "success")
+            if (notifySaved) notify("设置已保存", "success")
             true
         } catch (e: Exception) {
             notify("保存设置失败：${e.message ?: "磁盘写入错误"}", "critical")
@@ -2868,7 +4052,46 @@ class AppState(
         val key = "embedded-start"
         if (key in _busyActions.value) return
         _busyActions.update { it + key }
+        val taskId = beginTask(
+            key = key,
+            title = "切换运行模式 → 启动内嵌引擎",
+            subtitle = "启动本地引擎子进程并等待健康检查",
+            message = "正在准备内嵌引擎…",
+            logSources = setOf(LogSources.DESKTOP),
+        )
+        logTask(taskId, LogLevels.INFO, "正在定位 JAR、工作目录与可用端口…")
         scope.launch {
+            bindCurrentTask(
+                taskId = taskId,
+                key = key,
+                interrupt = { scope.launch { runCatching { embeddedManager.stop() } } },
+            )
+            val initialLogCount = embeddedLogs.value.size
+            val logWatcher = launch {
+                var seen = initialLogCount
+                embeddedLogs.collect { lines ->
+                    if (lines.size < seen) seen = 0
+                    lines.drop(seen).forEach { line ->
+                        if (line.isNotBlank()) logTask(taskId, LogLevels.INFO, line.trim())
+                    }
+                    seen = lines.size
+                }
+            }
+            val stateWatcher = launch {
+                embeddedManager.state.collect { state ->
+                    when (state) {
+                        is EmbeddedState.Starting -> {
+                            updateTask(taskId, message = state.message.ifBlank { "正在启动内嵌引擎…" })
+                            logTask(taskId, LogLevels.INFO, state.message.ifBlank { "正在启动内嵌引擎…" })
+                        }
+                        is EmbeddedState.Running -> updateTask(taskId, message = "内嵌引擎已就绪：${state.baseUrl}")
+                        is EmbeddedState.Stopping -> updateTask(taskId, message = "正在停止内嵌引擎…")
+                        is EmbeddedState.Failed -> updateTask(taskId, message = "启动失败：${state.message}")
+                        is EmbeddedState.Exited -> updateTask(taskId, message = state.message)
+                        EmbeddedState.Stopped -> Unit
+                    }
+                }
+            }
             try {
                 val config = EmbeddedEngineConfig(
                     jarPath = jarPath,
@@ -2904,24 +4127,35 @@ class AppState(
                         if (old.refreshIntervalSeconds != _settings.value.refreshIntervalSeconds) restartPolling()
                         refreshOverviewInternal(showLoading = true, notifyError = false)
                         refreshHealthInternal()
-                        notify("内嵌引擎已就绪：${state.baseUrl}（PID ${state.pid}）", "success")
+                        val summary = "内嵌引擎已就绪：${state.baseUrl}（PID ${state.pid}）"
+                        logTask(taskId, LogLevels.INFO, summary)
+                        finishTask(taskId, true, summary)
+                        notify(summary, "success")
                     }
                     is EmbeddedState.Failed -> {
                         appendDesktopLog("ERROR", "内嵌引擎启动失败：${state.message}", "embedded")
+                        finishTask(taskId, false, "内嵌引擎启动失败：${state.message}")
                         notify("内嵌引擎启动失败：${state.message}", "critical")
                     }
                     is EmbeddedState.Exited -> {
                         appendDesktopLog("ERROR", state.message, "embedded")
+                        finishTask(taskId, false, state.message)
                         notify(state.message, "critical")
                     }
-                    else -> Unit
+                    else -> {
+                        finishTask(taskId, false, "内嵌引擎未启动")
+                    }
                 }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                appendDesktopLog("ERROR", "内嵌引擎启动失败：${e.readable()}", "embedded")
-                notify("内嵌引擎启动失败：${e.readable()}", "critical")
+                val message = e.readable()
+                appendDesktopLog("ERROR", "内嵌引擎启动失败：$message", "embedded")
+                finishTask(taskId, false, "内嵌引擎启动失败：$message")
+                notify("内嵌引擎启动失败：$message", "critical")
             } finally {
+                logWatcher.cancel()
+                stateWatcher.cancel()
                 _busyActions.update { it - key }
             }
         }
@@ -2932,7 +4166,16 @@ class AppState(
         val key = "embedded-stop"
         if (key in _busyActions.value) return
         _busyActions.update { it + key }
+        val taskId = beginTask(
+            key = key,
+            title = "切换运行模式 → 停止内嵌引擎",
+            subtitle = "断开内嵌引擎连接并回收子进程",
+            message = "正在停止内嵌引擎…",
+            logSources = setOf(LogSources.DESKTOP),
+        )
+        logTask(taskId, LogLevels.INFO, "正在请求内嵌引擎优雅停止…")
         scope.launch {
+            bindCurrentTask(taskId, key)
             try {
                 embeddedManager.stop()
                 // 内嵌引擎是用户显式停止的：主动断开 SSE，避免对已关闭端口持续指数退避重连。
@@ -2948,11 +4191,15 @@ class AppState(
                 _connection.value = ConnectionStatus(ConnectionKind.DISCONNECTED, "内嵌引擎已停止")
                 stopLogStreamClient()
                 appendDesktopLog("INFO", "内嵌引擎已停止", "embedded")
+                updateTask(taskId, message = "内嵌引擎已停止", progress = 1f)
+                finishTask(taskId, true, "内嵌引擎已停止")
                 notify("内嵌引擎已停止", "info")
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                notify("停止内嵌引擎失败：${e.readable()}", "critical")
+                val message = e.readable()
+                finishTask(taskId, false, "停止内嵌引擎失败：$message")
+                notify("停止内嵌引擎失败：$message", "critical")
             } finally {
                 _busyActions.update { it - key }
             }

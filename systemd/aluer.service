@@ -7,7 +7,8 @@ Requires=minecraft.service
 Type=simple
 User=root
 WorkingDirectory=/opt/serverguard
-ExecStart=/usr/bin/java -jar aluer-serverutility.jar --spring.profiles.active=server
+Environment=SVC=1
+ExecStart=/usr/bin/java -jar aluer-serverutility.jar
 Restart=always
 RestartSec=5
 

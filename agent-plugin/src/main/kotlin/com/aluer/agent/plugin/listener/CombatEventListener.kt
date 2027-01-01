@@ -16,7 +16,7 @@ import java.util.Locale
 class CombatEventListener(private val client: AgentClient) : Listener {
     private val attackTracker = AgentEventPayloads.AttackTracker()
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onEntityDamageByEntity(event: EntityDamageByEntityEvent) {
         val attacker = event.damager as? Player ?: return
         val victim = event.entity

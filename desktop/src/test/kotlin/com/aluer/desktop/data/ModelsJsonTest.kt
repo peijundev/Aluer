@@ -366,4 +366,47 @@ class ModelsJsonTest {
         assertNull(ModelsJson.parseOrNull("  "))
         assertEquals("{\"a\":1}", ModelsJson.parseOrNull("{\"a\":1}")?.toString())
     }
+
+    @Test
+    fun `解析 Geyser 状态与平台 Geyser 能力字段`() {
+        val platforms = ServerModels.parsePlatforms(
+            Json.parseToJsonElement(
+                """{"items":[
+                  {"id":"PAPER","displayName":"Paper","supportsGeyser":true,"supportsFloodgate":true},
+                  {"id":"FORGE","displayName":"Forge","supportsGeyser":false,"supportsFloodgate":false}
+                ]}""",
+            ),
+        )
+        assertTrue(platforms.first { it.id == "PAPER" }.supportsGeyser)
+        assertFalse(platforms.first { it.id == "FORGE" }.supportsGeyser)
+        assertFalse(platforms.first { it.id == "FORGE" }.supportsFloodgate)
+
+        val geyser = ServerModels.parseGeyserStatus(
+            Json.parseToJsonElement(
+                """{
+                  "instanceId":"lobby","platform":"FABRIC","gameVersion":"1.21.1",
+                  "supported":true,"geyserAvailable":true,"geyserInstalled":true,
+                  "geyserVersion":"2.13.4-b705","floodgateSupported":true,
+                  "floodgateAvailable":false,"floodgateUnavailableReason":"无兼容版本",
+                  "fabricApiRequired":true,"fabricApiInstalled":true,
+                  "bedrockPort":19133,"javaPort":25565,"authType":"online",
+                  "configPath":"/srv/mods/Geyser-Fabric/config.yml",
+                  "installing":false,"installLogs":["[INFO] done"],"warnings":["restart"]
+                }""",
+            ),
+        )
+        assertEquals("lobby", geyser.instanceId)
+        assertEquals("FABRIC", geyser.platform)
+        assertTrue(geyser.supported && geyser.geyserInstalled)
+        assertEquals("2.13.4-b705", geyser.geyserVersion)
+        assertTrue(geyser.floodgateSupported)
+        assertFalse(geyser.floodgateAvailable)
+        assertEquals("无兼容版本", geyser.floodgateUnavailableReason)
+        assertTrue(geyser.fabricApiRequired && geyser.fabricApiInstalled)
+        assertEquals(19133, geyser.bedrockPort)
+        assertEquals(25565, geyser.javaPort)
+        assertEquals("online", geyser.authType)
+        assertEquals(listOf("[INFO] done"), geyser.installLogs)
+        assertEquals(listOf("restart"), geyser.warnings)
+    }
 }

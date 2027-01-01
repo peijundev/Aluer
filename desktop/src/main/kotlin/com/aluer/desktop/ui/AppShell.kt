@@ -22,15 +22,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +49,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,12 +58,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aluer.desktop.config.DesktopSettings
 import com.aluer.desktop.data.StreamState
 import com.aluer.desktop.embedded.EmbeddedState
 import com.aluer.desktop.state.AppPage
 import com.aluer.desktop.state.AppState
 import com.aluer.desktop.state.ConnectionKind
 import com.aluer.desktop.state.ConnectionStatus
+import com.aluer.desktop.state.DeploymentWizardMode
 import com.aluer.desktop.ui.pages.AcpPage
 import com.aluer.desktop.ui.pages.AgentsPage
 import com.aluer.desktop.ui.pages.AuditPage
@@ -91,90 +98,98 @@ data class SettingsNavEntry(
 /** 左侧设置列表分组（纯函数，供 UI 与单元测试共用）。 */
 fun settingsNavSections(): List<SettingsNavSection> = listOf(
     SettingsNavSection(
-        title = "设备与运行",
-        pages = listOf(AppPage.OVERVIEW, AppPage.SERVER, AppPage.AGENTS, AppPage.ACP, AppPage.HOOKS),
+        title = "运行",
+        pages = listOf(AppPage.OVERVIEW, AppPage.SERVER, AppPage.AGENTS),
     ),
     SettingsNavSection(
-        title = "安全与网络",
-        pages = listOf(AppPage.ENVIRONMENT, AppPage.MODULES, AppPage.NETWORK, AppPage.AUDIT),
+        title = "自动化",
+        pages = listOf(AppPage.ACP, AppPage.HOOKS, AppPage.ENVIRONMENT),
+    ),
+    SettingsNavSection(
+        title = "安全",
+        pages = listOf(AppPage.MODULES, AppPage.NETWORK, AppPage.AUDIT),
+    ),
+    SettingsNavSection(
+        title = "排障",
+        pages = listOf(AppPage.LOGS),
     ),
     SettingsNavSection(
         title = "系统",
-        pages = listOf(AppPage.LOGS, AppPage.SETTINGS),
+        pages = listOf(AppPage.SETTINGS),
     ),
 )
 
-/** 全部设置入口元数据（页签标题与摘要用于搜索和列表项展示）。 */
+/** 全部页面入口元数据（标题、摘要与搜索别名用于导航和过滤）。 */
 fun settingsNavEntries(): List<SettingsNavEntry> = listOf(
     SettingsNavEntry(
         page = AppPage.OVERVIEW,
         label = "总览",
-        summary = "设备状态、护盾与健康概览",
-        keywords = listOf("overview", "首页", "状态", "健康", "护盾", "dashboard"),
+        summary = "当前状态、待处理事件与运行指标",
+        keywords = listOf("overview", "首页", "状态", "健康", "防护模式", "dashboard"),
     ),
     SettingsNavEntry(
         page = AppPage.SERVER,
         label = "服务器",
-        summary = "多平台实例、控制台与玩家管理",
+        summary = "实例、控制台、配置与插件",
         keywords = listOf("server", "paper", "minecraft", "控制台", "广播", "实例", "motd", "图标", "玩家"),
     ),
     SettingsNavEntry(
         page = AppPage.AGENTS,
-        label = "Agents",
-        summary = "Minecraft 与 ACP Agent 列表",
-        keywords = listOf("agent", "插件", "minecraft", "命令"),
+        label = "Agent 列表",
+        summary = "已连接的服务端 Agent 与命令",
+        keywords = listOf("agent", "agents", "插件", "minecraft", "命令", "采集端"),
     ),
     SettingsNavEntry(
         page = AppPage.ACP,
-        label = "ACP 工作台",
-        summary = "Claude Code / Codex 连接与 Prompt",
-        keywords = listOf("acp", "claude", "codex", "prompt", "profile", "agent", "一键连接"),
+        label = "ACP 助手",
+        summary = "连接 Claude Code / Codex 并管理提示词",
+        keywords = listOf("acp", "claude", "codex", "prompt", "profile", "agent", "助手"),
     ),
     SettingsNavEntry(
         page = AppPage.HOOKS,
-        label = "Hooks",
-        summary = "生命周期钩子与运行历史",
-        keywords = listOf("hook", "钩子", "触发器", "告警", "健康报告"),
+        label = "自动化规则",
+        summary = "触发条件、动作与运行记录",
+        keywords = listOf("hook", "hooks", "钩子", "触发器", "告警", "健康报告", "自动化"),
     ),
     SettingsNavEntry(
         page = AppPage.ENVIRONMENT,
-        label = "环境",
-        summary = "Environment Profile 与变量",
+        label = "环境配置",
+        summary = "工作区、变量与 ACP 环境",
         keywords = listOf("environment", "env", "profile", "环境", "变量", "工作区", "dotenv"),
     ),
     SettingsNavEntry(
         page = AppPage.MODULES,
-        label = "模块",
-        summary = "Mirage Shield 与扩展模块",
-        keywords = listOf("module", "模块", "mirage", "kernel", "内核"),
+        label = "防护模块",
+        summary = "防护模式、内核与扩展模块",
+        keywords = listOf("module", "模块", "mirage", "kernel", "内核", "防护"),
     ),
     SettingsNavEntry(
         page = AppPage.NETWORK,
         label = "网络",
-        summary = "风险 IP、事件与隔离",
+        summary = "风险 IP、连接事件与隔离",
         keywords = listOf("network", "ip", "网络", "隔离", "风险", "防火墙"),
     ),
     SettingsNavEntry(
         page = AppPage.AUDIT,
         label = "审计",
-        summary = "审计事件与安全告警",
+        summary = "安全事件与告警记录",
         keywords = listOf("audit", "审计", "日志", "告警", "事件"),
     ),
     SettingsNavEntry(
         page = AppPage.LOGS,
         label = "日志",
-        summary = "全量日志与 Debug/Verbose",
+        summary = "引擎、服务端与安装器日志",
         keywords = listOf("log", "日志", "debug", "verbose", "minecraft", "安装器"),
     ),
     SettingsNavEntry(
         page = AppPage.SETTINGS,
         label = "设置",
-        summary = "引擎连接、主题与全量配置",
+        summary = "引擎连接、主题与配置",
         keywords = listOf("settings", "config", "配置", "主题", "令牌", "刷新", "连接", "环境变量"),
     ),
 )
 
-/** Android 设置式左侧搜索：按标题、摘要与别名过滤全部导航入口。 */
+/** 左右侧栏搜索：按标题、摘要与别名过滤全部页面。 */
 fun filterSettingsNav(query: String, entries: List<SettingsNavEntry> = settingsNavEntries()): List<SettingsNavEntry> {
     val needle = query.trim().lowercase()
     if (needle.isEmpty()) return entries
@@ -198,26 +213,11 @@ fun groupSettingsNav(
     }
 }
 
-/** 每个设置入口的 Android Settings 图标容器强调色。 */
-private fun pageAccent(page: AppPage): Color = when (page) {
-    AppPage.OVERVIEW -> Color(0xFF1A73E8)
-    AppPage.SERVER -> Color(0xFF188038)
-    AppPage.AGENTS -> Color(0xFF9334E6)
-    AppPage.ACP -> Color(0xFF3949AB)
-    AppPage.HOOKS -> Color(0xFFD01884)
-    AppPage.ENVIRONMENT -> Color(0xFF00897B)
-    AppPage.MODULES -> Color(0xFFB06000)
-    AppPage.NETWORK -> Color(0xFF00838F)
-    AppPage.AUDIT -> Color(0xFF5F6368)
-    AppPage.LOGS -> Color(0xFF6D4C41)
-    AppPage.SETTINGS -> Color(0xFF546E7A)
-}
-
 /** 顶栏/侧栏共享的连接状态摘要（实时流 > 轮询 > 重连 > 连接中/异常 > 未连接）。 */
 fun connectionSummary(connection: ConnectionStatus, streamState: StreamState): Pair<String, String> = when {
-    streamState is StreamState.Connected -> "实时流" to "success"
-    streamState is StreamState.Reconnecting -> "SSE 重连中" to "warning"
-    connection.kind == ConnectionKind.CONNECTED -> "轮询" to "success"
+    streamState is StreamState.Connected -> "实时更新" to "success"
+    streamState is StreamState.Reconnecting -> "实时连接重试中" to "warning"
+    connection.kind == ConnectionKind.CONNECTED -> "定时刷新" to "success"
     connection.kind == ConnectionKind.CONNECTING || streamState is StreamState.Connecting -> "连接中" to "warning"
     connection.kind == ConnectionKind.DEGRADED -> "连接异常" to "warning"
     else -> "未连接" to "critical"
@@ -230,15 +230,27 @@ fun connectionSummary(connection: ConnectionStatus, streamState: StreamState): P
  * 右侧为 Android 大标题详情区（页面大标题 + 紧凑操作/溢出菜单 + 页面内容）。
  */
 @Composable
-fun AluerDesktopApp(appState: AppState) {
+fun AluerDesktopApp(appState: AppState, onExitApplication: () -> Unit = {}) {
     val settings by appState.settings.collectAsState()
+    val remoteTarget = settings.launchMode == DesktopSettings.MODE_REMOTE &&
+        !DesktopSettings.isLoopbackUrl(settings.engineUrl)
     val page by appState.currentPage.collectAsState()
     val connection by appState.connection.collectAsState()
     val streamState by appState.streamState.collectAsState()
     val embeddedState by appState.embeddedState.collectAsState()
     val onboarding by appState.onboarding.collectAsState()
+    val deploymentWizard by appState.deploymentWizard.collectAsState()
+    val logsState by appState.logs.collectAsState()
+    val taskProgress by appState.taskProgress.collectAsState()
+    val busyActions by appState.busyActions.collectAsState()
+    val serverInstances by appState.serverInstances.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var searchQuery by remember { mutableStateOf("") }
+    var confirmStopAll by remember { mutableStateOf(false) }
+    var confirmShutdown by remember { mutableStateOf(false) }
+    val runningServers = serverInstances.data?.items?.count { it.serverRunning || it.rconConnected } ?: 0
+    val stoppingAll = "server-stop-all" in busyActions
+    val shuttingDown = "app-shutdown" in busyActions
 
     LaunchedEffect(appState) {
         appState.messages.collect { message ->
@@ -250,82 +262,144 @@ fun AluerDesktopApp(appState: AppState) {
     }
 
     AluerTheme(darkTheme = settings.darkTheme) {
-        if (!onboarding.completed) {
-            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                SetupWizard(appState)
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-            return@AluerTheme
-        }
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
-            ) {
-                SettingsSidePane(
-                    appState = appState,
-                    selectedPage = page,
-                    connection = connection,
-                    streamState = streamState,
-                    embeddedState = embeddedState,
-                    searchQuery = searchQuery,
-                    onSearchChange = { searchQuery = it },
-                    onSelect = { target ->
-                        appState.selectPage(target)
-                        searchQuery = ""
-                    },
-                )
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    SettingsTopBarArea(
+        Box(modifier = Modifier.fillMaxSize()) {
+            val addInstanceWizard = deploymentWizard?.mode == DeploymentWizardMode.ADD_INSTANCE
+            if (addInstanceWizard) {
+                Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                    SetupWizard(
                         appState = appState,
-                        page = page,
-                        connection = connection,
-                        streamState = streamState,
-                        embeddedState = embeddedState,
-                        darkTheme = settings.darkTheme,
-                        autoRefresh = settings.autoRefresh,
-                        intervalSeconds = settings.refreshIntervalSeconds,
+                        mode = DeploymentWizardMode.ADD_INSTANCE,
+                        onCancel = { appState.closeDeploymentWizard() },
                     )
-                    Box(
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            } else if (!onboarding.completed) {
+                Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                    SetupWizard(appState)
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            } else {
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                ) { innerPadding ->
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 28.dp),
-                        contentAlignment = Alignment.TopCenter,
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth()
-                                .widthIn(max = AluerDensity.settingsContentMaxWidth)
-                                .padding(bottom = 16.dp),
-                        ) {
-                            when (page) {
-                                AppPage.OVERVIEW -> OverviewPage(appState)
-                                AppPage.SERVER -> ServerPage(appState)
-                                AppPage.AGENTS -> AgentsPage(appState)
-                                AppPage.ACP -> AcpPage(appState)
-                                AppPage.HOOKS -> HooksPage(appState)
-                                AppPage.ENVIRONMENT -> EnvironmentPage(appState)
-                                AppPage.MODULES -> ModulesPage(appState)
-                                AppPage.NETWORK -> NetworkPage(appState)
-                                AppPage.AUDIT -> AuditPage(appState)
-                                AppPage.LOGS -> LogsPage(appState)
-                                AppPage.SETTINGS -> SettingsPage(appState)
+                        SettingsSidePane(
+                            appState = appState,
+                            selectedPage = page,
+                            connection = connection,
+                            streamState = streamState,
+                            embeddedState = embeddedState,
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it },
+                            onSelect = { target ->
+                                appState.selectPage(target)
+                                searchQuery = ""
+                            },
+                            stoppingAll = stoppingAll,
+                            shuttingDown = shuttingDown,
+                            onStopAllServers = { confirmStopAll = true },
+                            onShutdownAluer = { confirmShutdown = true },
+                        )
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            SettingsTopBarArea(
+                                appState = appState,
+                                page = page,
+                                connection = connection,
+                                streamState = streamState,
+                                embeddedState = embeddedState,
+                                darkTheme = settings.darkTheme,
+                                autoRefresh = settings.autoRefresh,
+                                intervalSeconds = settings.refreshIntervalSeconds,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth()
+                                        .widthIn(max = AluerDensity.settingsContentMaxWidth)
+                                        .padding(bottom = 16.dp),
+                                ) {
+                                    when (page) {
+                                        AppPage.OVERVIEW -> OverviewPage(appState)
+                                        AppPage.SERVER -> ServerPage(appState)
+                                        AppPage.AGENTS -> AgentsPage(appState)
+                                        AppPage.ACP -> AcpPage(appState)
+                                        AppPage.HOOKS -> HooksPage(appState)
+                                        AppPage.ENVIRONMENT -> EnvironmentPage(appState)
+                                        AppPage.MODULES -> ModulesPage(appState)
+                                        AppPage.NETWORK -> NetworkPage(appState)
+                                        AppPage.AUDIT -> AuditPage(appState)
+                                        AppPage.LOGS -> LogsPage(appState)
+                                        AppPage.SETTINGS -> SettingsPage(appState)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+            taskProgress?.let { task ->
+                TaskLogOverlay(
+                    task = task,
+                    globalLogs = logsState.entries,
+                    onDismiss = { appState.dismissTask() },
+                    onInterrupt = { appState.interruptActiveTask() },
+                )
+            }
+        }
+
+        if (onboarding.completed && deploymentWizard == null && confirmStopAll) {
+            ConfirmDialog(
+                title = "关闭所有服务器？",
+                message = if (runningServers > 0) {
+                    "将依次优雅停止 $runningServers 个运行中的服务器实例；单个失败不会影响其余实例。"
+                } else {
+                    "当前未检测到运行中的服务器，将刷新实例状态。"
+                },
+                confirmLabel = "关闭所有服务器",
+                danger = true,
+                onConfirm = {
+                    confirmStopAll = false
+                    appState.stopAllServers()
+                },
+                onDismiss = { confirmStopAll = false },
+            )
+        }
+        if (onboarding.completed && deploymentWizard == null && confirmShutdown) {
+            ConfirmDialog(
+                title = "关闭 Aluer？",
+                message = if (remoteTarget) {
+                    "当前连接远程引擎：将只关闭本机桌面客户端与本地承载进程，不会停止远程引擎或远程服务端。"
+                } else {
+                    "将先停止所有运行中的服务器，然后关闭桌面客户端与引擎。"
+                },
+                confirmLabel = "关闭 Aluer",
+                danger = true,
+                onConfirm = {
+                    confirmShutdown = false
+                    appState.shutdownApplication(onExitApplication)
+                },
+                onDismiss = { confirmShutdown = false },
+            )
         }
     }
 }
@@ -346,6 +420,10 @@ private fun SettingsSidePane(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onSelect: (AppPage) -> Unit,
+    stoppingAll: Boolean,
+    shuttingDown: Boolean,
+    onStopAllServers: () -> Unit,
+    onShutdownAluer: () -> Unit,
 ) {
     val topState = connectionSummary(connection, streamState)
     val entries = remember(searchQuery) { filterSettingsNav(searchQuery) }
@@ -363,15 +441,13 @@ private fun SettingsSidePane(
                 Image(
                     painter = painterResource("logo.png"),
                     contentDescription = "Aluer",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.size(34.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "设置",
+                        text = "控制台",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -395,7 +471,7 @@ private fun SettingsSidePane(
             // Android 设置的设备/状态摘要卡
             Surface(
                 modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Row(
@@ -441,7 +517,7 @@ private fun SettingsSidePane(
                 value = searchQuery,
                 onValueChange = onSearchChange,
                 modifier = Modifier.padding(horizontal = 16.dp),
-                placeholder = "搜索设置",
+                placeholder = "搜索页面",
             )
             Spacer(Modifier.height(8.dp))
 
@@ -461,7 +537,7 @@ private fun SettingsSidePane(
                                 MaterialTheme.colorScheme.onSurfaceVariant,
                                 Modifier.size(28.dp),
                             )
-                            Text("未找到设置项", style = MaterialTheme.typography.titleSmall)
+                            Text("未找到页面", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "试试“服务器”“日志”“ACP”或“配置”",
                                 style = MaterialTheme.typography.bodySmall,
@@ -485,7 +561,6 @@ private fun SettingsSidePane(
                             SettingsNavItem(
                                 entry = entry,
                                 selected = entry.page == selectedPage,
-                                accent = pageAccent(entry.page),
                                 onClick = { onSelect(entry.page) },
                             )
                         }
@@ -500,6 +575,29 @@ private fun SettingsSidePane(
                     )
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onStopAllServers,
+                    enabled = !stoppingAll && !shuttingDown,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(if (stoppingAll) "正在停止…" else "停止全部服务端", style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = onShutdownAluer,
+                    enabled = !stoppingAll && !shuttingDown,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                ) {
+                    Text(if (shuttingDown) "正在退出…" else "退出 Aluer", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
 }
@@ -508,16 +606,15 @@ private fun SettingsSidePane(
 private fun SettingsNavItem(
     entry: SettingsNavEntry,
     selected: Boolean,
-    accent: Color,
     onClick: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
     ) {
@@ -530,12 +627,12 @@ private fun SettingsNavItem(
                 modifier = Modifier
                     .size(AluerDensity.settingsIconSize)
                     .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else accent.copy(alpha = 0.14f)),
+                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
                 NavGlyph(
                     page = entry.page,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else accent,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Column(modifier = Modifier.weight(1f)) {

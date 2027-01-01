@@ -1,236 +1,169 @@
-# Aluer ServerUtility V5.2 -- 用户手册
+# Aluer ServerUtility 用户手册
+
+本手册按使用顺序说明安装、部署、日常运行和排障。架构、协议和模块开发见 [架构说明](ARCHITECTURE.md)、[开发指南](DEVELOPER.md)；平台支持和限制见 [多平台与 Agent](PLATFORMS.md)。
 
 ## 目录
 
 1. [系统简介](#系统简介)
-2. [功能特性概览](#功能特性概览)
-3. [安装部署](#安装部署)
-4. [配置说明](#配置说明)
-5. [命令参考](#命令参考)
-6. [控制台使用](#控制台使用)
-7. [告警与通知](#告警与通知)
-8. [故障排查](#故障排查)
-9. [性能调优](#性能调优)
-10. [常见问题](#常见问题)
+2. [第一次部署](#第一次部署)
+3. [日常运行](#日常运行)
+4. [服务模式与远程管理](#服务模式与远程管理)
+5. [配置说明](#配置说明)
+6. [命令参考](#命令参考)
+7. [控制台使用](#控制台使用)
+8. [告警与通知](#告警与通知)
+9. [故障排查](#故障排查)
+10. [性能调优](#性能调优)
+11. [常见问题](#常见问题)
 
 ---
 
 ## 系统简介
 
-Aluer ServerUtility 是一款面向 Minecraft PaperMC 服务器的全方位安全防护系统。当前版本采用 Gradle 多模块架构，核心由 Kotlin 与 Java 21 混编实现，提供两种运行模式：
+Aluer 用于部署和托管 Minecraft 服务端，并提供运行监控、日志、安全事件处理和管理接口：
 
-- **Agent Plugin 模式（推荐）**：Minecraft 服务端加载独立插件 `serverguard-agent.jar`（Kotlin 重写，含 8 个事件监听器、`AgentClient`、`BukkitCommandBridge` 与 7 个游戏内命令），经协议 v2 WebSocket（`/agent/v2`）与外部分析引擎双向通信。插件负责事件采集、即时拦截与命令执行，引擎负责检测、分析、自动处置与界面展示。
-- **External 外部监控模式**：引擎以独立进程运行，通过 RCON 和日志监控进行外部防护，无需安装插件。
+- 服务端：支持 Paper、Purpur、Folia、Leaves、Leaf、Velocity、Fabric、Forge、NeoForge。Aluer 可以下载版本、运行安装器、配置 EULA、启动实例并通过 RCON 或控制台管理。支持的版本范围见 [多平台与 Agent](PLATFORMS.md)。
+- Agent：Bukkit 插件与 Fabric/Forge/NeoForge 模组采集玩家、战斗、聊天、命令、方块、物品栏、实体和区块事件，接收受控命令。Agent 内嵌在发布产物中，部署时自动释放并注入；没有匹配产物的版本会降级为 RCON 或控制台托管。
+- 引擎：Spring Boot 应用，提供 REST、SSE、WebSocket 和 Spring Shell。桌面端、CLI 和远程桌面客户端连接同一个引擎。
+- 安全与自动化：反作弊、网络防护、风险 IP 隔离、备份、通知、自愈任务和 Hooks。Hooks 可以调用本机 ACP Agent（如 Claude Code、Codex）分析告警或生成报告；未配置时仍执行确定性的规则和 ML 检测。
 
-系统包含反作弊、纵深防御、网络安全、服务器漏洞防护、聊天安全、主机安全、ML 行为分析、ACP Hooks 智能分析、Environment Manager 与自愈编排等能力，并提供 Material 3 风格的 Web 控制台（`web-console/`）与 Compose Multiplatform 桌面客户端（`:desktop`）。
+分不清某个功能是否需要额外安装时，先在 [多平台与 Agent](PLATFORMS.md) 查支持状态；界面里显示“不可用”的功能通常是当前平台或引擎配置未开启。
 
----
-
-## 功能特性概览
-
-### 核心功能
-
-| 功能 | 说明 |
-|------|------|
-| AI 行为分析 | 基于 Isolation Forest 的异常检测、时间序列预测、香农熵画像与 FFT 频谱分析 |
-| ACP Hooks 智能分析 | 告警分析、健康报告、自治决策与自由问答统一经 ACP Hooks 调度本机 ACP Agent 执行（如 `claude-code-acp`、`codex-acp` 或自定义命令）；未配置时自动走确定性规则与 ML 路径 |
-| ACP Agent 运行时 | 引擎内置 `agent-acp` 客户端，按 Environment Profile 以子进程方式启动并管理 ACP Agent，支持权限模式与路径沙箱 |
-| Environment Manager | 统一管理 Environment Profile、`.env` 解析与变量注入、密钥脱敏、工作区上下文、Minecraft 环境快照与就绪检查 |
-| 全量反作弊 | 覆盖 Meteor Client 各类 hack 模块的反作弊检测，融合 Grim / NoCheatPlus 开源算法 |
-| DDoS 防御 | 多层协同防御（SYN/UDP/ICMP/HTTP/Minecraft 专属） |
-| 自愈系统 | TPS/CPU/内存异常自动恢复，自动白名单、自动备份 |
-| Web 控制台 | Material 3 设计语言（React 19 + Vite 6），支持总览、Agents、ACP、Hooks、环境、模块、网络、审计与设置 |
-| GUI + CLI（合并） | Compose Multiplatform + Material 3 GUI 已合并入 Aluer 本体 `serverguard.jar`；同一进程同时提供 Spring Boot 终端（Spring Shell）与 GUI，支持首次自托管向导、全量日志页；无显示环境自动仅 CLI |
-| 邮件告警 | SMTP 邮件通知，支持速率限制和多收件人 |
-| 备份管理 | 定时全量/增量备份，完整性校验（SHA-256） |
-| 定时任务 | 每日重启/清 lag/周备份，全自动调度 |
-| 聊天过滤 | 广告/钓鱼/洪水/敏感词检测，自动禁言/踢出 |
-| 接口访问控制 | 配置 `serverguard.dashboard.api-token`（`SERVERGUARD_API_TOKEN`）后，`/api/**` 需携带令牌访问 |
-
----
-
-## 安装部署
+## 第一次部署
 
 ### 环境要求
 
-| 依赖 | 最低版本 | 说明 |
-|------|---------|------|
-| Java JDK | 21 | 编译和运行（构建使用 JDK 21 工具链） |
-| Gradle | 8.14.3（Wrapper） | 仓库自带 `gradlew`，Gradle 发行包与 Maven 依赖优先走阿里云镜像 |
-| Node.js / npm | Node 20 推荐 | 仅在构建 `web-console/` 时需要（`npm ci && npm run build`） |
-| PaperMC | 1.21.1 | Minecraft 服务端（Agent 模式；编译基于 PaperMC API 1.21.1-R0.1-SNAPSHOT） |
-| 操作系统 | Linux (推荐) / Windows / macOS | 64 位；单个 `serverguard.jar` 内含 GUI 与 CLI，有图形环境显示 GUI，无图形环境自动 CLI |
-| 内存 | 512 MB 可用 | 引擎 JVM 占用约 200MB（视模块启用情况浮动） |
-| 磁盘 | 100 MB | 不含日志和备份 |
+| 依赖 | 要求 | 说明 |
+|---|---|---|
+| Java | 21 | 运行 Aluer。托管服务端需要其他 Java 版本时，Aluer 可检测系统运行时或下载 Temurin 到 `data/java` |
+| 操作系统 | Linux / Windows / macOS | 有图形环境时显示桌面端；无图形环境使用 CLI 或服务模式 |
+| 内存 | 至少 512 MB 可用 | 不含托管的 Minecraft 服务端；实际占用随模块和日志量变化 |
+| 磁盘 | 至少 100 MB | 不含世界、日志和备份 |
 
-> 旧 Maven 构建（根目录 `pom.xml`、`apache-maven-3.9.6/`、`mvn` 命令）已移除，当前仅使用 Gradle 多模块构建，详见 `docs/GRADLE_BUILD.md`。
+从源码构建还需要 JDK 21 和 Git；首次构建 Fabric/Forge/NeoForge Agent 会访问对应上游仓库。构建细节见 [构建指南](GRADLE_BUILD.md)。
 
-### 方式一：Agent Plugin 模式（推荐）
+### 获取并启动 Aluer
 
-**步骤 1：获取构建产物**
-
-从源码构建（在项目根目录执行）：
+下载 Release 中的 `aluer-serverutility.jar`，或在仓库根目录构建：
 
 ```bash
-# 1) 先构建 Web 控制台，产物输出到 engine-server/src/main/resources/static
-cd web-console
-npm ci
-npm run build
-cd ..
+# 运行全部测试
+./gradlew test
 
-# 2) 全量测试（以实际输出为准，覆盖所有模块）
-./gradlew clean test
-
-# 3) 打包引擎 fat jar 与独立 Agent 插件 JAR
-./gradlew :aluer:bootJar :agent-plugin:jar
-```
-
-产物位置：
-- 引擎：`engine-server/build/libs/serverguard.jar`
-- Agent 插件：`agent-plugin/build/libs/serverguard-agent.jar`
-
-也可从 GitHub Release 下载唯一自包含产物 `aluer-serverutility.jar`（内含 GUI、CLI、Web 控制台与全部平台 Agent，启动/部署时自动释放到 `<AluerDir>/tools/`）。
-
-**步骤 2：安装 Agent 插件**
-
-```bash
-mkdir -p /opt/minecraft/plugins/AluerServerGuard
-cp agent-plugin/build/libs/serverguard-agent.jar /opt/minecraft/plugins/serverguard-agent.jar
-```
-
-引擎也支持自动注入：配置 `serverguard.minecraft.auto-inject=true`（默认开启）与 `serverguard.minecraft.working-dir` 后，`AgentDeployService` 会在启动时复制独立的 `serverguard-agent.jar` 到 `workingDir/plugins/`，并校验 SHA-256、写出 `.sha256` 边车文件。待部署 JAR 的查找顺序为：`serverguard.minecraft.agent-jar-path`（配置后仅使用该路径）→ 系统属性 `serverguard.agent.jar` → 环境变量 `SERVERGUARD_AGENT_JAR_PATH` → 引擎 JAR 同级目录 `serverguard-agent.jar` → 当前工作目录与 `agent-plugin/build/libs/serverguard-agent.jar`。
-
-**步骤 3：创建 Agent 配置** `/opt/minecraft/plugins/AluerServerGuard/config.yml`：
-
-```yaml
-# 协议 v2 WebSocket 地址（必须为 ws:// 或 wss://；插件连接时自动追加 ?agentId=<agent-id>）
-server-url: ws://localhost:8080/agent/v2
-# 与引擎 serverguard.minecraft.agent-token / SERVERGUARD_AGENT_TOKEN 一致；引擎未启用校验时留空
-token: ""
-# 留空首次启用自动生成 UUID 并写回本文件，建议生成后保持固定
-agent-id: ""
-log-outbound: true
-heartbeat-seconds: 15
-reconnect-min-seconds: 5
-reconnect-max-seconds: 60
-queue-capacity: 500
-```
-
-**步骤 4：配置环境变量（可选但推荐）**
-
-```bash
-# Web 控制台 / REST API 访问令牌（生产环境建议配置）
-export SERVERGUARD_API_TOKEN="your-strong-api-token"
-# Agent 协议 v2 握手认证令牌（与插件 config.yml 的 token 保持一致）
-export SERVERGUARD_AGENT_TOKEN="your-strong-agent-token"
-# 邮件告警（可选）
-export ALUER_ALERT_SMTP_USERNAME="your-email@qq.com"
-export ALUER_ALERT_SMTP_PASSWORD="your-smtp-password"
-export ALUER_ALERT_EMAIL_PRIMARY="admin@example.com"
-# External 模式所需 RCON 密码
-export RCON_PASSWORD="your-rcon-password"
-```
-
-**步骤 5：启动 ServerGuard 引擎**
-
-```bash
-java -jar engine-server/build/libs/serverguard.jar
-```
-
-引擎启动日志会输出 Web 控制台地址与协议 v2 端点（`ws://0.0.0.0:8080/agent/v2`）。
-
-**步骤 6：启动 Minecraft 服务器**
-
-```bash
-cd /opt/minecraft
-java -Xms4G -Xmx4G -jar paper-1.21.1.jar nogui
-```
-
-**验证安装成功：**
-
-查看 Minecraft 控制台输出，应看到 Agent 插件启动日志（Aluer ServerUtility Agent v6.0.0，协议 v2）以及连接/握手结果。
-
-查看 ServerGuard 引擎日志，或调用 Agent 管理接口（配置了 API 令牌时需携带 `Authorization: Bearer <token>`）：
-
-```bash
-curl -H "Authorization: Bearer $SERVERGUARD_API_TOKEN" http://localhost:8080/api/agents
-```
-
-返回的 `connected`、`connectedIds` 与 `items` 应包含对应 Agent；在 Web 控制台“Agents”页面也可查看实时状态。
-
-### 方式二：External 外部监控模式
-
-**步骤 1：获取引擎 JAR**
-
-按方式一的步骤 1 构建 `engine-server/build/libs/serverguard.jar` 或下载 Release 产物。
-
-**步骤 2：配置 `application.yml`（或环境变量）**
-
-```yaml
-serverguard:
-  mode: external
-  minecraft:
-    working-dir: /opt/minecraft
-    rcon:
-      enabled: true
-      host: localhost
-      port: 25575
-      password: "${RCON_PASSWORD}"
-    process-name: ""
-```
-
-**步骤 3：在 Minecraft `server.properties` 中启用 RCON**
-
-```properties
-enable-rcon=true
-rcon.port=25575
-rcon.password=your-rcon-password-here
-```
-
-**步骤 4：启动 ServerGuard**
-
-```bash
-java -jar engine-server/build/libs/serverguard.jar
-```
-
-### 方式三：Aluer 本体（GUI + CLI 合一，推荐一站式本机使用）
-
-Aluer 的 GUI 与 Spring Boot CLI 已合并为同一个可执行 JAR；发布产物仅两个：`dist/serverguard.jar`（Aluer 本体）与 `dist/serverguard-agent.jar`（Agent 插件）。
-
-- 在终端运行 `./aluer`，或先执行 `./gradlew dist` 后运行 `java -jar dist/aluer-serverutility.jar`：
-  - 入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`，按 Spring Profile 决定形态：`desktop`（Compose GUI + Spring Shell 终端）、`cli`（仅交互式 Spring Shell）、`server`（无头 Web 服务，默认关闭交互式 Shell）；可用 `--spring.profiles.active=...` 显式指定，`dev` 可与三者组合；
-  - `desktop` Profile 下，容器内高优先级 `ApplicationRunner` 在独立线程打开 Compose GUI 并自动连接同进程引擎（实际端口与 API 令牌），主线程进入标准 Spring Shell 提示符；监控与自托管恢复在 Shell 之前完成；
-  - 有图形显示环境时默认 `desktop`；无 X11/Wayland 显示环境（`DISPLAY` 与 `WAYLAND_DISPLAY` 均为空）或设置环境变量 `GUI=0`（也支持 `GUI=false` / `ALUER_GUI=0`）时禁用 GUI，由 CLI 负责首次初始化：无显示且有 TTY 时选 `cli`，无 TTY 时选 `server`；`GUI=0` 明确强制 `cli`；旧的 `--headless` / `--no-gui` / `--cli` / `--gui` 参数仍兼容并映射到对应 Profile（显式 `--spring.profiles.active` 仍最高优先）；
-  - `cli` Profile 首次启动（onboarding 未完成且实例未初始化）时，在 Spring Shell 之前自动运行终端初始化向导（与 GUI 向导等价：启用自托管 → 选择 Paper 1.17+ 版本/build → 下载进度 → 展示 EULA 并要求输入 `agree`/`decline` → 自动初始化/注入 Agent/启动/RCON 接管 → 写入 `data/onboarding.json`）。非交互终端会跳过并提示改用 `wizard` 或 `selfhost install --version <版本> --accept-eula`；`ALUER_CLI_WIZARD=always|never` 可覆盖自动策略；
-  - 关闭 GUI 窗口后关闭 Spring 上下文（含受管 Paper 服务端）并退出；
-- **首次启动部署向导**：欢迎页提供“部署本地服务端”和“连接已有引擎”入口，进入部署后先选择服务端品牌（Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge），再选择版本与构建/加载器。所有 Aluer 数据位于 `<Aluer所在目录>/data`（配置/状态/日志/缓存/环境 Profile/托管 Java/npm 缓存/报告），服务端实例位于 `<Aluer所在目录>/server/<实例ID>`（默认实例 `default`）；旧 `~/.aluer` 会自动迁移。部署流程：
-  1. 选择平台后加载上游目录（Paper/Folia/Velocity Fill v3、Purpur API、Fabric Meta、Forge/NeoForge Maven；支持预发布开关）；同时自动检测系统 Java 并列出可用运行时，可选择本次部署使用的 Java（留空自动选择，缺少兼容 Java 时自动下载 Temurin 到 `data/java`）；
-  2. 下载服务端/安装器并校验完整性（Forge/NeoForge 进入 `INSTALLING` 执行 `--installServer`），GUI 黑色安装终端实时显示安装日志与进度；
-  3. 需要 Mojang EULA 的平台展示官方 EULA 正文，用户勾选同意后写入 `eula.txt`；选择“退出”不写 `eula.txt`、不初始化并关闭应用；Velocity 无需 EULA 自动跳过；
-  4. 自动初始化服务端：写入 `server.properties`（开启 RCON、端口与随机强密码）或 `velocity.toml` → 注入对应 Agent（Bukkit 插件或平台原生 Agent Mod；缺少匹配产物时降级为 RCON/控制台托管）→ 启动服务端 → 等待就绪 → RCON 认证并执行 `list` 接管或控制台模式就绪（Velocity）；
-  5. 完成后标记写入 `<Aluer目录>/data/onboarding.json`，后续启动自动恢复并拉起全部 `autoStart` 实例；在“服务器”页可管理多个平台实例、启动/重启/停止、实时控制台、广播、玩家原生控制、切换同平台版本以及上传/启停/删除插件或模组。
-- **日志页**：导航栏“日志”实时展示引擎、Minecraft 服务端、安装器、ACP 与桌面日志；支持级别/来源筛选、搜索高亮、暂停/恢复、复制、Verbose（DEBUG/TRACE）开关；详见 `docs/LOGGING.md`。
-
-```bash
-# 构建并启动（当前终端：Spring 终端 + GUI；无显示环境仅 CLI）
-./aluer
-
-# 仅构建两个发布产物
+# 生成唯一发布产物 dist/aluer-serverutility.jar
 ./gradlew dist
+```
 
-# 直接启动 Aluer 本体（自动选择 Profile）
+启动：
+
+```bash
+# 自动选择运行形态
+./aluer
 java -jar dist/aluer-serverutility.jar
-# 显式指定 Spring Profile
+
+# 显式指定运行形态
 java -jar dist/aluer-serverutility.jar --spring.profiles.active=desktop
 java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli
-java -jar dist/aluer-serverutility.jar --spring.profiles.active=server
-# 兼容旧开关
-java -jar dist/aluer-serverutility.jar --headless
-# 强制禁用 GUI（即使存在桌面环境），由 CLI 负责初始化
-GUI=0 java -jar dist/aluer-serverutility.jar
 ```
 
-设置持久化到 `<Aluer目录>/data/desktop-settings.json`，向导标记 `data/onboarding.json`，多实例状态 `data/state/instances.json`，全量配置 `data/config/aluer.yml`（均为 0600 权限并原子写入；令牌/密码不写日志）。设置页提供全量引擎配置编辑（不再需要猜环境变量）；ACP 页提供 Claude Code/Codex 一键连接（缺失适配器时通过 npx 启动并缓存于 `data/npm-cache`）。详见 `docs/SELF_HOSTED_SETUP.md`、`docs/SERVER_MANAGEMENT.md`、`docs/CONFIGURATION.md`、`docs/DESKTOP_CLIENT.md`。
+| Profile | 行为 |
+|---|---|
+| `desktop` | 同时启动 Compose 桌面端和 Spring Shell |
+| `cli` | 仅交互式 Spring Shell |
+| `server` | 无头 REST/SSE/Agent 服务；推荐用 `SVC=1` 启动 |
+| `dev` | 与上述 Profile 组合使用的调试配置 |
+
+没有 X11/Wayland 时，有 TTY 默认进入 `cli`，无 TTY 默认进入 `server`。`GUI=0`、`ALUER_HEADLESS=true` 和 `--headless` 也会启用非图形模式。发布产物只有一个 JAR，不再单独分发或安装 Agent 文件。
+
+### 在桌面端部署服务端
+
+首次启动会进入部署向导：
+
+1. **选择入口**：“部署服务端”在当前引擎上创建实例；“连接已有引擎”连接已运行的本地或远程 Aluer。
+2. **选择服务端类型和版本**：类型包括 Paper、Purpur、Folia、Leaves、Leaf、Velocity、Fabric、Forge、NeoForge。选择后加载上游版本和构建/加载器列表；可开启预发布版本。
+3. **选择 Java、目录和端口**：默认自动选择兼容的 Java；缺少时可下载托管 Java。内存、端口、安装目录和 Java 路径在高级选项中修改。
+4. **下载并安装**：Forge/NeoForge 会运行安装器；安装终端显示实时输出。下载内容校验 SHA-256。
+5. **同意 EULA**：需要 Mojang EULA 的平台会显示官方文本，勾选同意后才写入 `eula.txt` 并继续。选择退出不会写入 EULA，也不会启动服务端。Velocity 不需要 EULA，自动跳过。
+6. **初始化并启动**：写入平台配置，注入对应 Agent，启动服务端并通过 RCON 接管；Velocity 以控制台模式就绪。完成后写入 `data/onboarding.json`，后续启动按实例的 `autoStart` 恢复。
+
+部署失败时，向导会给出概括原因；展开“诊断信息”可以复制原始错误。若没有可用服务端列表，先确认引擎连接正常并已启用服务端部署功能。
+
+### 数据目录
+
+所有运行数据默认位于 Aluer 所在目录：
+
+```text
+<AluerDir>/
+├── data/
+│   ├── config/aluer.yml      # 引擎配置
+│   ├── state/                # 实例状态、服务令牌
+│   ├── logs/                 # 引擎日志
+│   └── desktop-settings.json # 桌面端连接、主题和刷新设置
+├── server/<instanceId>/      # 各实例的世界、配置、插件/模组和 EULA
+└── tools/                    # 释放的内嵌 Agent 与校验文件
+```
+
+可用 `ALUER_HOME`、`ALUER_DATA_DIR`、`ALUER_TOOLS_DIR` 或对应的 `aluer.*` 配置覆盖路径。状态和配置文件使用 `0600` 权限。旧的 `~/.aluer` 数据会在启动时迁移。
+
+## 日常运行
+
+### 管理服务端实例
+
+进入“服务器”页可以：
+
+- 新建实例并选择平台、版本、构建/加载器、内存、端口与 Java。
+- 启动、停止、重启实例；运行中的实例会先优雅执行停止，再断开 RCON 与 Agent 连接。
+- 打开实时控制台、发送广播、执行 `list`、`kick`、`ban`、`pardon`、`op`、`deop`、`whitelist` 等原生命令。
+- 在同一平台内切换版本并保留世界、配置、EULA 和插件/模组；切换失败时回滚到原版本。跨平台不会原地转换，需要新建实例。
+- 上传、启用/禁用或删除 `plugins/`、`mods/` 中的文件。Aluer 注入的 Agent 文件受保护，不能通过插件管理覆盖、禁用或删除。
+
+关闭 Aluer 时，受管服务端会按配置优雅停止；在远程模式下关闭桌面端不会停止远程引擎或远程服务端。
+
+### 查看状态与处理安全事件
+
+“总览”页先显示服务端是否运行、活跃告警数量和风险分，再列出 TPS、在线玩家、CPU、内存、连接数和风险指标。内存历史、健康组件、服务端与内核状态、审计摘要和快捷操作在同一页下方。
+
+常见操作：
+
+- 风险 IP 隔离：把目标地址加入黑名单并记录审计事件。操作前确认目标正确，误封会影响正常玩家。
+- 白名单：通过 RCON 启用 Minecraft 白名单，不在名单内的玩家将被拒绝进入。
+- 备份：触发一次计划备份；备份期间可能占用磁盘 I/O。
+- 防护模式：偏转、强化、封锁和恢复。封锁模式会锁定白名单、封禁高风险 IP 并影响所有在线玩家，必须填写原因并再次确认。切换前先看模式说明和当前风险分。
+
+网络、审计和防护模块页面分别展示风险 IP、事件记录和模块活动强度。页面中显示的风险分和活动强度用于判断变化趋势，不能替代日志和事件详情。
+
+### 日志与排障
+
+“日志”页汇总引擎、Minecraft 服务端、安装器、ACP 和桌面端日志，支持按来源和级别筛选、搜索高亮、暂停、复制以及 DEBUG/TRACE 详细日志开关。实时连接中断时页面会提示，并可手动刷新；通信细节放在“设置 → 连接诊断”。
+
+遇到问题时按这个顺序检查：
+
+1. 确认引擎连接状态和当前目标（本地或远程）。
+2. 在日志页筛选对应服务端实例和 ERROR/WARN。
+3. 查看页面上的“诊断信息”或复制日志，再对照 [故障排查](#故障排查)。
+
+## 服务模式与远程管理
+
+无头服务器使用服务模式启动：
+
+```bash
+SVC=1 java -jar dist/aluer-serverutility.jar
+```
+
+服务模式默认监听 `0.0.0.0:8080` 并启用服务端部署功能。未配置 `SERVERGUARD_API_TOKEN` 时，Aluer 会生成访问令牌并保存到 `data/state/service-token`（权限 0600），同时在标准输出打印：
+
+- 引擎地址
+- 访问令牌
+- 连接步骤
+
+在另一台机器打开 Aluer 桌面端，选择“连接已有引擎”，填入地址和令牌即可远程部署和管理。远程模式下，下载、安装、Java 选择和目录操作都在远程主机执行，不使用桌面端本机路径。
+
+注意：
+
+- `SERVERGUARD_API_TOKEN`、`SERVERGUARD_AGENT_TOKEN`、`serverguard.*` 和 `/opt/serverguard` 是现有兼容标识，配置和部署脚本可以继续使用；界面展示名为 Aluer。
+- 生产环境建议显式设置强令牌，并通过防火墙或反向代理限制 `8080`、`25575` 等端口的访问范围。
+- `SERVERGUARD_API_TOKEN` 保护 `/api/**`；SSE 可使用查询参数 `token`。Agent 握手使用独立的 `SERVERGUARD_AGENT_TOKEN`。不要把令牌写入日志或提交到版本库。
+- 远程连接失败时先检查地址、端口、防火墙和令牌；控制台或 Agent 连接异常另查对应实例日志。
 
 ---
 
@@ -259,7 +192,7 @@ GUI=0 java -jar dist/aluer-serverutility.jar
 | `serverguard.alert` | 邮件告警 | smtp 配置, 收件人, 速率限制 |
 | `serverguard.ai` | AI/ML 与 ACP Hooks | 隔离森林、预测、`hooks.*` |
 | `serverguard.security` | 安全防御总配置 | 各子配置节、`autonomy.ai-hook-dominant`、`super-evolution` 模块开关 |
-| `serverguard.dashboard` | Web 控制台与 API | `api-token`, `ssh-gateway`, 刷新间隔 |
+| `serverguard.dashboard` | 桌面客户端与远程 API | `api-token`, `ssh-gateway`, 刷新间隔 |
 | `serverguard.webhook` | Webhook 通知 | Discord / Slack URL |
 | `serverguard.report` | 报告输出目录 | `dir` |
 | `serverguard.backup` | 自动备份 | 备份目录, 压缩, 保留数量 |
@@ -328,9 +261,7 @@ serverguard:
   minecraft:
     working-dir: /opt/minecraft
     auto-inject: true
-    agent-jar-name: serverguard-agent.jar
     agent-token: ${SERVERGUARD_AGENT_TOKEN:}
-    agent-jar-path: ${SERVERGUARD_AGENT_JAR_PATH:}
     rcon:
       password: "${RCON_PASSWORD}"
   dashboard:
@@ -363,9 +294,9 @@ serverguard:
 | `SERVERGUARD_WORKING_DIR` | Minecraft 服务端工作目录（留空自动寻找） | 自动注入时建议 |
 | `SERVERGUARD_LOG_PATH` | 引擎日志路径（留空按工作目录自动推导） | 否 |
 | `SERVERGUARD_PLUGIN_DIR` | 第三方插件目录（默认 `serverguard/plugins`） | 否 |
-| `SERVERGUARD_API_TOKEN` | Web 控制台 / REST API 访问令牌（对应 `serverguard.dashboard.api-token`；留空不校验） | 生产环境建议 |
+| `SERVERGUARD_API_TOKEN` | 桌面客户端 / REST API 访问令牌（对应 `serverguard.dashboard.api-token`；服务模式留空时自动生成并持久化） | 生产环境建议 |
 | `SERVERGUARD_AGENT_TOKEN` | Agent 协议 v2 握手认证令牌（对应 `serverguard.minecraft.agent-token`） | 生产环境建议 |
-| `SERVERGUARD_AGENT_JAR_PATH` | 待部署的 `serverguard-agent.jar` 路径 | 否 |
+| `SERVERGUARD_AGENT_JAR_PATH` | 兼容的 Agent JAR 路径；通常由内嵌产物释放，无需设置 | 否 |
 | `RCON_PASSWORD` | Minecraft RCON 密码 | 是（External 模式） |
 | `SERVER_PORT` | HTTP 服务端口（默认 `8080`） | 否 |
 | `ALUER_ALERT_SMTP_USERNAME` | SMTP 发件邮箱 | 建议（告警功能） |
@@ -378,7 +309,7 @@ serverguard:
 | `ALUER_WEBHOOK_DISCORD` | Discord Webhook URL | 否 |
 | `ALUER_WEBHOOK_SLACK` | Slack Webhook URL | 否 |
 
-> 配置 `SERVERGUARD_API_TOKEN` 后，`/api/**` 全部接口（含 `/api/health*`、`/api/hooks`、`/api/acp`、`/api/agents`）需要携带 `Authorization: Bearer <token>` 或 `X-Aluer-Token: <token>`；SSE（如 `/api/console/stream/overview`）通过 `?token=<token>` 传递。Web 控制台与桌面端均在“设置”页填写该令牌。
+> 配置 `SERVERGUARD_API_TOKEN` 后，`/api/**` 全部接口（含 `/api/health*`、`/api/hooks`、`/api/acp`、`/api/agents`）需要携带 `Authorization: Bearer <token>` 或 `X-Aluer-Token: <token>`；SSE（如 `/api/console/stream/overview`）通过 `?token=<token>` 传递。桌面端在“设置”页或“连接已有引擎”中填写该令牌。
 
 ---
 
@@ -439,7 +370,7 @@ ServerGuard 引擎启动后提供交互式命令行（Spring Shell，默认启�
 | `server whitelist <id> on\|off\|list` | 白名单开关与查看 |
 | `server ban\|kick <id> <player> [reason]` | 常用玩家操作的快捷命令 |
 
-#### ACP、配置中心、日志、Agents 与 Hooks（与管理页面等价）
+#### ACP、配置中心、日志、Agent 与自动化规则（与管理页面等价）
 
 | 命令 | 说明 |
 |------|------|
@@ -447,11 +378,11 @@ ServerGuard 引擎启动后提供交互式命令行（Spring Shell，默认启�
 | `acp connect <CLAUDE_CODE\|CODEX> [--permission-mode ...] [--workspace-dir ...] [--profile-id ...] [--agent-id ...]` | 一键连接并启动系统 ACP Agent（缺失适配器时经 npx 自动拉取，缓存位于 `data/npm-cache`） |
 | `acp profiles` / `acp profile <id>` / `acp profile-save <json>` / `acp profile-delete <id>` | 查看（密钥脱敏）/保存/删除 Environment Profile |
 | `acp agents` / `acp agent-start <profileId> <agentId>` / `acp agent-stop <agentId>` / `acp prompt <agentId> <text> [--timeout-seconds N]` | 查看、启停 ACP Agent 并发送 Prompt |
-| `config list [--group <key>] [--search <关键字>]` / `config get <path>` / `config set <path> <value>` / `config apply <json>` | 全量配置中心：列出/查看/修改配置并持久化到 `data/config/aluer.yml`，返回实时生效与需重启项（密钥不回显） |
-| `log history [--limit N] [--level DEBUG|INFO|WARN|ERROR] [--source ...] [--instance <id>] [--query ...]` / `log verbose [on|off]` | 查询历史日志（可按实例/级别/来源/关键字过滤）与切换 Debug/Verbose 全量日志（实时日志直接输出在终端） |
+| `config list [--group <key>] [--search <关键字>]` / `config get <path>` / `config set <path> <value>` / `config apply <json>` | 配置中心：列出、查看或修改配置并保存到 `data/config/aluer.yml`，返回实时生效与需重启项（密钥不回显） |
+| `log history [--limit N] [--level DEBUG|INFO|WARN|ERROR] [--source ...] [--instance <id>] [--query ...]` / `log verbose [on|off]` | 查询历史日志（可按实例/级别/来源/关键字过滤）与切换 DEBUG/TRACE 详细日志（实时日志直接输出在终端） |
 | `agent list` / `agent show <id>` / `agent events <id> [--limit N]` / `agent command <id> <COMMAND> [--target ...] [--reason ...] [--params-json ...]` | 查看 Minecraft 插件 Agent 与下发受控命令 |
 | `hook list` / `hook history [--limit N]` / `hook test <id>` / `hook delete <id>` | 查看 ACP Hook 定义与运行历史、测试触发、删除 |
-| `api <GET\|POST\|PUT\|DELETE\|PATCH> </api/路径> [JSON]` | 通用本地 API 调用（自动附带本机端口与 API 令牌），用于调用总览/护盾/快速动作/网络隔离/模块/审计等全部管理界面接口 |
+| `api <GET\|POST\|PUT\|DELETE\|PATCH> </api/路径> [JSON]` | 通用本地 API 调用（自动附带本机端口与 API 令牌），用于调用总览、防护模式、快捷操作、网络隔离、模块和审计等管理接口 |
 
 #### 系统自检
 
@@ -487,42 +418,62 @@ Agent 插件（`plugins/AluerServerGuard/`）注册以下 7 个 Bukkit 命令（
 
 ## 控制台使用
 
-### Web 控制台（web-console）
+### 无头服务模式与远程桌面连接
 
-Web 控制台已由 `web-console/` 取代旧版前端与旧静态资源，采用 **Vite 6 + React 19 + Material 3 设计语言**，构建产物由 `vite.config.js` 输出到 `engine-server/src/main/resources/static`（`assetsDir: console-assets`），随后随 `serverguard.jar` 同源托管。
-
-**生产访问**：`http://<host>:8080`
-
-**本地开发**：
+Web 控制台已移除，远程管理统一使用 Aluer 桌面客户端。无头服务器执行：
 
 ```bash
-cd web-console
-npm ci
-npm run dev   # 0.0.0.0:4173，/api 代理到 http://localhost:8080
+SVC=1 java -jar dist/aluer-serverutility.jar
 ```
 
-**页面功能：**
+服务模式会自动选择 `server` Profile，默认监听 `0.0.0.0:8080`、启用自托管并关闭交互式 Shell；未配置 `SERVERGUARD_API_TOKEN` 时会在首次启动生成随机令牌并持久化到 `<Aluer目录>/data/state/service-token`（0600 权限），重启复用。启动完成后标准输出会打印：
 
-1. **总览** — 通过 SSE（`/api/console/stream/overview`）与 `/api/console/overview`、`/api/health` 展示引擎状态、性能、模块信号、活动告警等；支持护盾介入与快捷受控动作（`/api/console/quick-action`）
-2. **Agents** — 查看 Minecraft Agent 与 ACP Agent 统一列表、连接状态、详情与事件轨迹；向 Minecraft Agent 下发白名单命令（`POST /api/agents/{id}/command`）
-3. **ACP** — 查看脱敏后的 Environment Profile、运行中的 ACP Agent 状态，启停 Agent 并发送一次性 prompt（`POST /api/acp/agents/{agentId}/prompt`）
-4. **Hooks** — Hook 定义增删改查、绑定 ACP Agent、测试触发（`POST /api/hooks/{id}/test`）与运行历史（`GET /api/hooks/history`）
-5. **环境** — 查看与编辑 Environment Profile（JSON），保存至 `<Aluer目录>/data/envs`
-6. **模块** — 查看引擎已注册的安全与运维模块及其实时信号（`GET /api/console/modules`）
-7. **网络** — IP 风险查询、攻击者与事件列表、隔离/解除隔离（`/api/security/network/*`）
-8. **审计** — 聚合安全审计事件、网络事件、护盾切换与活动告警（`GET /api/console/audit`）
-9. **设置** — 配置引擎地址、API 令牌、刷新间隔、主题与连接测试（`/api/health`）
+- 远程引擎地址（自动列出可用局域网 IPv4 地址与端口，同时给出本机回环地址）；
+- 访问令牌与令牌来源；
+- 连接步骤与防火墙提示。
 
-### Aluer GUI（合并于 `serverguard.jar`）
+在另一台机器打开 Aluer 桌面端，进入首次向导或设置页的“连接已有引擎”，填写上面的地址与令牌：
 
-GUI 使用 Compose Multiplatform + Material 3，界面参考 **Android 系统设置** 重新设计为平板双栏布局：左侧为设置首页式导航（`logo.png` 与“设置 / Aluer ServerUtility”标题、引擎连接状态卡、圆角搜索框、按“设备与运行 / 安全与网络 / 系统”分组的图标列表与选中 pill），右侧为大标题详情区（页面标题与说明、连接状态胶囊、刷新与溢出菜单：深浅主题 / 自动刷新 / 刷新间隔），内容采用 24dp 圆角分组卡片与设置行；页面包括：总览、服务器、Agents、ACP、Hooks、环境、模块、网络、审计、日志、设置；与 Spring Boot CLI 运行在同一进程。
+- 远程引擎未初始化且启用了自托管时，向导会继续进入平台/版本/Java/EULA/下载/初始化流程，所有操作都在远程主机执行；
+- 远程已有受管实例或未启用自托管时，连接后直接进入服务器管理界面；
+- 桌面端会保存远程连接设置，重启后继续连接该远程引擎；设置页可随时修改地址/令牌并“测试连接 / 保存并应用”；
+- 远程引擎部署完成后的日志、任务进度、服务器配置、插件/模组、Geyser 与玩家管理均通过远程 API/SSE 完成。
 
-- `java -jar dist/aluer-serverutility.jar` / `./aluer`：标准 Spring Boot 入口按 Profile 运行——有显示环境默认 `desktop`（终端 Spring Shell + GUI）；无显示环境有 TTY 默认 `cli`、否则 `server`。也可用 `--spring.profiles.active=desktop|cli|server` 显式指定（`dev` 可组合，如 `dev,desktop`）；旧 `--headless`/`--gui`/`--cli` 开关继续兼容；
-- 所有本地数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`；支持多实例 Paper 1.17+、自动托管 Java、服务器启停/重启/控制台/广播/玩家原生控制、全量设置中心与 ACP 一键连接；
-- 首次启动部署向导（选择服务端品牌 / 连接已有引擎）与全量日志页（来源/级别筛选、高亮、Verbose）；详见 `docs/SELF_HOSTED_SETUP.md`、`docs/PLATFORMS.md` 与 `docs/LOGGING.md`；
-- 左侧“搜索设置”框可按页面名、摘要与关键词（如 `motd`、`claude`、`verbose`、`令牌`）过滤导航项；右上角溢出菜单可切换深浅主题、自动刷新与刷新间隔；
-- 设置保存于 `<Aluer目录>/data/desktop-settings.json`（0600 权限，令牌脱敏），支持连接测试、部署状态查看、全量引擎配置与“打开部署”；
-- 最终产物只有一个：`dist/aluer-serverutility.jar`（内嵌 GUI、CLI、Web 控制台与全部平台 Agent，启动/部署时自动释放到 `<AluerDir>/tools/`）。
+### Aluer 桌面端
+
+桌面端使用 Compose Multiplatform 和 Material 3，与 Spring Boot 引擎、Spring Shell 运行在同一进程。主界面是双栏布局：
+
+- 左侧是导航：Aluer 标记、“控制台”标题、引擎连接状态、搜索框，以及按“运行 / 自动化 / 安全 / 排障 / 系统”分组的页面入口。
+- 右侧顶部显示当前页面标题、说明、连接状态和刷新操作；溢出菜单可切换深浅主题、自动刷新和刷新间隔。
+- 页面包括：总览、服务器、Agent 列表、ACP 助手、自动化规则、环境配置、防护模块、网络、审计、日志、设置。
+
+各页面的职责：
+
+- **总览**：先显示服务端是否运行、活跃告警数和风险分，再展示 TPS、在线玩家、CPU、内存、连接数、防护模式、内存趋势、健康组件和快捷操作。
+- **服务器**：实例列表、控制台、配置、插件/模组、玩家操作、部署状态和 EULA。
+- **Agent 列表**：Minecraft Agent 与 ACP Agent 的连接状态和命令入口。
+- **ACP 助手**：连接本机 Claude Code、Codex 等 ACP Agent，管理提示词和配置。
+- **自动化规则**：Hook 定义、触发条件和运行历史。
+- **环境配置**：工作区、变量和 ACP 所需环境；敏感字段只显示占位值。
+- **防护模块 / 网络 / 审计**：模块活动强度、风险 IP 与隔离、告警与审计记录。
+- **日志**：引擎、服务端、安装器、ACP 和桌面端日志的合并视图。
+- **设置**：引擎连接、主题、刷新间隔、引擎配置和连接诊断。
+
+启动方式：
+
+```bash
+# 有图形环境时默认启动桌面端和 Spring Shell
+./aluer
+java -jar dist/aluer-serverutility.jar
+
+# 显式指定运行形态
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=desktop
+java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli
+```
+
+有显示环境时默认进入 `desktop`；无显示环境有 TTY 进入 `cli`，无 TTY 进入 `server`。`--headless`、`--gui`、`--cli` 仍可用于覆盖默认选择。关闭桌面窗口会关闭 Spring 上下文和受管服务端并退出进程。
+
+界面设置保存在 `<Aluer目录>/data/desktop-settings.json`（权限 0600）；部署标记在 `data/onboarding.json`，实例状态在 `data/state/instances.json`，引擎配置在 `data/config/aluer.yml`。令牌和密码不会以明文显示。网页控制台已移除，REST、SSE 和 Agent 接口仍然保留。
 
 ### SSH 网关
 
@@ -557,7 +508,7 @@ serverguard:
 | Discord | `serverguard.webhook.discord-url` | Discord Webhook |
 | Slack | `serverguard.webhook.slack-url` | Slack Webhook |
 | 控制台 | 默认启用 | Spring Shell/日志输出 |
-| Web 控制台 | `serverguard.dashboard.enabled` | 通过 SSE 实时推送 |
+| 桌面客户端 | `serverguard.dashboard.enabled` | 通过 SSE 实时推送与远程管理 |
 | ACP Hook 分析 | `serverguard.ai.hooks.*` + Hook 定义 | 告警深度分析（`alert.analyze`）与自动处置建议（`alert.autoAction`） |
 
 ### 告警级别
@@ -601,17 +552,17 @@ serverguard:
 
 ### 常见问题与解决方案
 
-#### 1. Agent 插件无法连接到 ServerGuard
+#### 1. Agent 无法连接到 Aluer
 
 **症状**：Minecraft 控制台显示连接失败，或引擎日志出现升级提示 / 握手失败
 
 **排查步骤**：
-1. 确认 ServerGuard 引擎已启动：`ps aux | grep serverguard`
+1. 确认 Aluer 引擎已启动，并检查桌面端或日志页的连接状态
 2. 确认端口 8080 未被占用：`netstat -tlnp | grep 8080`
 3. 确认 `plugins/AluerServerGuard/config.yml` 中 `server-url` 为 `ws://<引擎地址>:8080/agent/v2`（旧 `/agent` 已废弃，连接会返回 `LEGACY_PROTOCOL` 并关闭）
-4. 确认引擎已安装的是独立插件 `serverguard-agent.jar`（不是 `serverguard.jar`），旧版插件需升级
+4. 确认服务端使用的是当前 Aluer 版本释放的 Agent（`<AluerDir>/tools/` 或服务端的 `plugins/`、`mods/`）；旧版 Agent 需随引擎一起升级
 5. 确认 `config.yml` 中 `token` 与引擎 `serverguard.minecraft.agent-token` / `SERVERGUARD_AGENT_TOKEN` 一致，否则握手返回 `AUTH_FAILED`
-6. 查看引擎日志 `/var/log/serverguard.log`，并调用 `GET /api/agents` 查看连接状态
+6. 查看 Aluer 日志或调用 `GET /api/agents` 确认连接状态
 7. 检查防火墙是否阻止了连接
 
 #### 2. ACP Hooks / ACP Agent 不可用
@@ -628,13 +579,13 @@ serverguard:
 
 #### 3. 访问控制台或 API 返回 401
 
-**症状**：浏览器控制台/接口请求返回 `{"status":"error","message":"unauthorized: missing or invalid API token"}`
+**症状**：桌面客户端或接口请求返回 `{"status":"error","message":"unauthorized: missing or invalid API token"}`
 
 **排查步骤**：
 1. 确认引擎是否配置了 `SERVERGUARD_API_TOKEN` / `serverguard.dashboard.api-token`
 2. REST 请求携带 `Authorization: Bearer <token>` 或 `X-Aluer-Token: <token>`
 3. SSE 连接在 URL 中携带 `?token=<token>`
-4. 在 Web 控制台或桌面端“设置”页填写相同令牌并测试连接
+4. 在桌面端“设置”或“连接已有引擎”中填写相同令牌并测试连接
 5. 健康检查探针（K8s 等）同样受保护，需配置对应请求头
 
 #### 4. TPS 持续偏低
@@ -668,7 +619,6 @@ serverguard:
 2. 清理构建缓存：`./gradlew clean`
 3. 检查阿里云镜像与 PaperMC / CodeMC 仓库网络连通性（配置见 `settings.gradle.kts` 与 `gradle/wrapper/gradle-wrapper.properties`）
 4. 使用 `./gradlew clean test --console=plain` 查看完整失败堆栈；详情参考 `docs/GRADLE_BUILD.md`
-5. 若 Web 控制台构建失败：确认 Node.js / npm 版本并重新执行 `cd web-console && npm ci && npm run build`
 
 ---
 
@@ -790,7 +740,7 @@ serverguard:
 
 **A**:
 1. 使用 `/aluerunblock player <玩家>` 命令或 `unban <player>` 立即解封
-2. 在控制台“Agents”页或通过 `ai analyze <数据>`（需配置 `custom.ask` Hook）查看分析结果
+2. 在桌面端“Agent 列表”页或通过 `ai analyze <数据>`（需配置 `custom.ask` Hook）查看分析结果
 3. 调整对应模块的检测阈值或暂时禁用
 4. 确保 `self-healing.dry-run: true` 在测试阶段启用（干燥运行不会实际执行封锁）
 5. 核查 Hook 策略：`SUGGEST_ONLY` 模式不会自动执行处置动作，`AUTO_APPLY` 需同时满足置信度与严重级别门槛
@@ -802,12 +752,11 @@ serverguard:
 ### Q6: 如何更新到最新版本？
 
 **A**:
-1. 备份当前配置 `cp application.yml application.yml.bak`
-2. 拉取最新代码 `git pull`
-3. 构建 Web 控制台：`cd web-console && npm ci && npm run build`
-4. 重新打包：`./gradlew :aluer:bootJar :agent-plugin:jar`
-5. 同步替换 `engine-server/build/libs/serverguard.jar` 与 Minecraft 端 `plugins/serverguard-agent.jar`（协议 v2 需要新旧两端同时升级）
-6. 对比新旧 `application.yml` 合并新增配置项（关注 `serverguard.ai.hooks.*`、`serverguard.minecraft.agent-token`、`serverguard.minecraft.agent-jar-path`、`serverguard.dashboard.api-token`）
+1. 备份当前配置 `data/config/aluer.yml` 和服务端世界
+2. 拉取最新代码或下载新的 `aluer-serverutility.jar`
+3. 重新生成产物：`./gradlew dist`（或从 Release 下载）
+4. 停止旧版本和运行中的服务端，替换 `aluer-serverutility.jar` 后重新启动；Agent 会在部署或启动时从新产物释放，无需单独替换
+5. 核对新版本新增或变化的配置项（关注 `serverguard.minecraft.agent-token`、`serverguard.dashboard.api-token`）
 
 ### Q7: 日志文件在哪里？
 

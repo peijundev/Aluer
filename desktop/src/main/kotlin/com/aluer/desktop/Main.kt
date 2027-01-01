@@ -29,22 +29,18 @@ const val DESKTOP_APP_TITLE = "Aluer ServerUtility"
 fun launchAluerDesktopInProcess(engineUrl: String, token: String, onExit: () -> Unit = {}) {
     val settingsStore = SettingsStore()
     val stored = settingsStore.load()
-    // 保留用户既有主题/刷新偏好，但连接目标固定为当前合并进程内的引擎。
-    val initialSettings = stored.copy(
-        engineUrl = engineUrl,
-        token = token,
-        launchMode = DesktopSettings.MODE_REMOTE,
-        embedded = false,
-    ).normalized()
+    // 保留主题/刷新偏好与已保存的远程目标；未配置远程目标时连接当前进程内引擎。
+    val initialSettings = DesktopSettings.resolveInitialSettings(stored, engineUrl, token)
     val appState = AppState(initialSettings = initialSettings, settingsStore = settingsStore)
     appState.startLogStreaming()
 
     application(exitProcessOnExit = false) {
+        val exitGracefully: () -> Unit = {
+            runCatching { appState.shutdown() }
+            javax.swing.SwingUtilities.invokeLater { exitApplication() }
+        }
         Window(
-            onCloseRequest = {
-                runCatching { appState.shutdown() }
-                exitApplication()
-            },
+            onCloseRequest = { appState.shutdownApplication(exitGracefully) },
             title = DESKTOP_APP_TITLE,
             icon = painterResource("logo.png"),
             state = rememberWindowState(width = 1440.dp, height = 900.dp),
@@ -52,7 +48,7 @@ fun launchAluerDesktopInProcess(engineUrl: String, token: String, onExit: () -> 
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(1180, 720)
             }
-            AluerDesktopApp(appState)
+            AluerDesktopApp(appState, onExitApplication = exitGracefully)
         }
     }
     onExit()

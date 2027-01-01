@@ -150,6 +150,12 @@ enum class ServerPlatform(
     /** 是否基于 Minecraft 服务端（非代理），需要 MC 1.17+ 版本限制。 */
     val isMinecraftServerPlatform: Boolean get() = !proxy
 
+    /** 是否支持安装 Geyser 基岩版互通（Forge 无 Geyser/Floodgate 产物）。 */
+    val supportsGeyser: Boolean get() = this != FORGE
+
+    /** 是否支持安装 Floodgate（Forge 无产物，其他平台按游戏版本动态解析）。 */
+    val supportsFloodgate: Boolean get() = this != FORGE
+
     fun toDto(): ServerPlatformDto = ServerPlatformDto(
         id = id,
         displayName = displayName,
@@ -163,6 +169,8 @@ enum class ServerPlatform(
         configFormat = configFormat,
         proxy = proxy,
         playerActions = playerActions,
+        supportsGeyser = supportsGeyser,
+        supportsFloodgate = supportsFloodgate,
     )
 
     companion object {

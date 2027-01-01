@@ -36,8 +36,9 @@ import java.util.stream.Stream;
  *   <li><b>停用/卸载</b>：回调 {@code onDisable}、移除命令、关闭类加载器。</li>
  * </ul>
  *
- * <p>本类不依赖 Spring 容器，可独立实例化（单元测试友好），
- * 由 {@code PluginSystemService} 在引擎启动时装配并与告警管道对接。</p>
+ * <p>本类不依赖 Spring 容器，可独立实例化（单元测试友好）；引擎侧由
+ * {@code PluginBeansConfig} 注册为 Spring Bean，再由 {@code PluginSystemService}
+ * 在启动时对接告警管道并启用插件。</p>
  */
 public class PluginManager {
 
@@ -76,11 +77,7 @@ public class PluginManager {
         return pluginsDirectory;
     }
 
-    /**
-     * 由 Spring 集成层注入按类型查找 Bean 的函数。
-     *
-     * <p>TODO(aluer-spring): 评估把 PluginManager 自身改为 Spring Bean（保留无容器单元测试构造路径）。</p>
-     */
+    /** 由 Spring 集成层注入按类型查找 Bean 的函数；无容器测试场景无需调用。 */
     public void setServiceLookup(Function<Class<?>, Object> lookup) {
         this.serviceLookup = lookup != null ? lookup : type -> null;
     }

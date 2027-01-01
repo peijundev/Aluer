@@ -129,6 +129,9 @@ data class DownloadRequestDto(
     val javaPath: String? = null,
     val platform: String = "PAPER",
     val loaderVersion: String = "",
+    val installGeyser: Boolean = false,
+    val installFloodgate: Boolean = false,
+    val geyserBedrockPort: Int? = null,
 )
 
 /**

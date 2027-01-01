@@ -94,12 +94,12 @@ fun EnvironmentPage(appState: AppState) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Environment Profiles · ${profiles.size} 个",
+                    text = "环境配置 · ${profiles.size} 个",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "GET/POST/DELETE /api/acp/profiles · 敏感字段由引擎 SecretRedactor 脱敏，不显示明文密钥",
+                    text = "敏感字段以占位值显示，不会在这里回显明文密钥",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -110,14 +110,15 @@ fun EnvironmentPage(appState: AppState) {
                     loadedProfileId = null
                     editorText = newProfileTemplate()
                     editorError = null
-                    editorInfo = "已填入新 Profile 模板，请修改 id/name 后保存"
+                    editorInfo = "已填入新模板，请修改 id 和名称后保存"
                 },
             ) { Text("新建模板") }
         }
 
         if (profilesState.error != null && profiles.isNotEmpty()) {
             InlineErrorBanner(
-                message = "刷新 Profile 失败（显示上次数据）：${profilesState.error}",
+                message = "刷新环境配置失败，当前显示上次数据。",
+                details = profilesState.error,
                 onRetry = { appState.refreshProfiles() },
             )
         }
@@ -132,8 +133,8 @@ fun EnvironmentPage(appState: AppState) {
                 verticalArrangement = Arrangement.spacedBy(AluerSpacing.lg),
             ) {
                 SectionCard(
-                    title = "Profile 列表",
-                    subtitle = "点击选择要查看/编辑的 Profile",
+                    title = "环境配置列表",
+                    subtitle = "选择一个配置查看或编辑",
                 ) {
                     when {
                         profiles.isEmpty() && profilesState.loading -> LoadingState(text = "正在加载 Profile 列表…")
@@ -142,8 +143,8 @@ fun EnvironmentPage(appState: AppState) {
                             onRetry = { appState.refreshProfiles() },
                         )
                         profiles.isEmpty() -> EmptyState(
-                            title = "暂无 Environment Profile",
-                            description = "点击上方「新建模板」创建并保存第一个 Profile",
+                            title = "暂无环境配置",
+                            description = "点击「新建模板」创建第一个环境配置",
                         )
                         else -> DataTable(
                             columns = listOf(
@@ -151,7 +152,7 @@ fun EnvironmentPage(appState: AppState) {
                                 TableColumn("名称", 1.1f),
                                 TableColumn("版本", 0.55f),
                                 TableColumn("描述", 1.5f),
-                                TableColumn("ACP Agents", 1f),
+                                TableColumn("ACP 助手", 1f),
                             ),
                             rows = profiles.map { profile ->
                                 listOf(
@@ -171,7 +172,7 @@ fun EnvironmentPage(appState: AppState) {
 
                 SectionCard(
                     title = "脱敏展示",
-                    subtitle = if (detail != null) "GET /api/acp/profiles/${detail.id}" else "选择 Profile 查看脱敏字段",
+                    subtitle = if (detail != null) "已隐藏敏感字段，只读展示当前配置" else "选择左侧配置查看隐藏敏感值后的内容",
                     actions = {
                         if (detail != null) {
                             SeverityBadge(text = "已脱敏", severityKey = "success")
@@ -184,10 +185,10 @@ fun EnvironmentPage(appState: AppState) {
                             message = detailState.error ?: "加载详情失败",
                             onRetry = { selectedId?.let { appState.selectProfile(it) } },
                         )
-                        detail == null -> EmptyState(title = "未选择 Profile", description = "点击左侧列表中的任意 Profile")
+                        detail == null -> EmptyState(title = "未选择环境配置", description = "点击左侧列表中的任意配置")
                         else -> {
                             if (detailState.error != null) {
-                                InlineErrorBanner(message = "刷新详情失败：${detailState.error}")
+                                InlineErrorBanner(message = "刷新详情失败，请重试。", details = detailState.error)
                                 Spacer(Modifier.height(AluerSpacing.sm))
                             }
                             Text(detail.name.ifBlank { detail.id }, style = MaterialTheme.typography.titleSmall)
@@ -204,7 +205,7 @@ fun EnvironmentPage(appState: AppState) {
                             KeyValueRow("引擎地址", detail.baseUrl.ifBlank { "-" }, mono = true)
                             KeyValueRow("认证方式", detail.authMode.ifBlank { "NONE" })
                             KeyValueRow("工作区 cwd", detail.cwd.ifBlank { "-" }, mono = true)
-                            KeyValueRow("ACP Agents", detail.acpAgentIds.joinToString(", ").ifBlank { "未配置" })
+                            KeyValueRow("ACP 助手", detail.acpAgentIds.joinToString(", ").ifBlank { "未配置" })
                             Spacer(Modifier.height(AluerSpacing.md))
                             OutlinedButton(
                                 onClick = { deleteTarget = detail },
@@ -222,10 +223,10 @@ fun EnvironmentPage(appState: AppState) {
             ) {
                 SectionCard(
                     title = "JSON 编辑",
-                    subtitle = "按 EnvironmentProfile schema 编辑；保存前会本地反序列化校验并自动补全默认字段",
+                    subtitle = "直接编辑 JSON；保存前会校验格式并补全默认值",
                     actions = {
                         SeverityBadge(
-                            text = if (loadedProfileId == null) "新 Profile" else "编辑 $loadedProfileId",
+                            text = if (loadedProfileId == null) "新环境配置" else "编辑 $loadedProfileId",
                             severityKey = if (loadedProfileId == null) "info" else "success",
                         )
                     },
@@ -242,7 +243,7 @@ fun EnvironmentPage(appState: AppState) {
                             editorText = it
                             editorError = null
                         },
-                        label = "EnvironmentProfile JSON",
+                        label = "配置 JSON",
                         modifier = Modifier.fillMaxWidth().height(440.dp),
                         minLines = 18,
                         readOnly = saving,
@@ -272,7 +273,7 @@ fun EnvironmentPage(appState: AppState) {
                                     val profile = EnvironmentProfileJson.decode(editorText)
                                     editorText = EnvironmentProfileJson.encodePretty(profile)
                                     editorError = null
-                                    editorInfo = "校验通过：id=${profile.id}, acpAgents=${profile.acpAgents.size}, mcpServers=${profile.mcpServers.size}"
+                                    editorInfo = "格式有效：id=${profile.id}，ACP 助手 ${profile.acpAgents.size} 个，MCP 服务 ${profile.mcpServers.size} 个"
                                 } catch (e: Exception) {
                                     editorError = "JSON 校验失败：${e.message?.take(300) ?: "格式错误"}"
                                     editorInfo = null
@@ -350,8 +351,8 @@ fun EnvironmentPage(appState: AppState) {
 
     deleteTarget?.let { profile ->
         ConfirmDialog(
-            title = "删除 Profile：${profile.id}？",
-            message = "将调用 DELETE /api/acp/profiles/${profile.id} 删除用户级 Profile；绑定该 Profile 的 ACP Agent 下次启动会失败。此操作不可撤销。",
+            title = "删除环境配置 ${profile.id}？",
+            message = "将删除这个用户级环境配置。使用它的 ACP 助手下次启动会失败，此操作不可撤销。",
             confirmLabel = "删除 Profile",
             danger = true,
             onConfirm = {
@@ -372,7 +373,7 @@ fun EnvironmentPage(appState: AppState) {
 private fun newProfileTemplate(): String = EnvironmentProfileJson.encodePretty(
     EnvironmentProfile(
         id = "new-profile",
-        name = "新 Environment Profile",
+        name = "新环境配置",
         description = "由桌面客户端创建",
         ui = UiConfig(theme = "dark", density = "comfortable", refreshIntervalSeconds = 5),
     ),

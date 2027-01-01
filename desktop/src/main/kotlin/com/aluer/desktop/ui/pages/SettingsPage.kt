@@ -139,7 +139,7 @@ fun SettingsPage(appState: AppState) {
         ) {
             SectionCard(
                 title = "引擎连接与界面",
-                subtitle = "保存后若地址或令牌变化，会自动重建 SSE 连接并立即刷新数据",
+                subtitle = "保存后如果地址或令牌变化，会重新连接引擎并刷新数据",
                 modifier = Modifier.weight(1f),
             ) {
                 OutlinedTextField(
@@ -234,7 +234,7 @@ fun SettingsPage(appState: AppState) {
                     }
                 }
                 Text(
-                    text = "SSE 实时流存活时，概览轮询会自动暂停；自动刷新关闭后仍保留手动刷新与 SSE 推送。",
+                    text = "实时连接可用时会暂停定时刷新；关闭自动刷新后仍可手动刷新并接收实时更新。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -294,8 +294,8 @@ fun SettingsPage(appState: AppState) {
             }
 
             SectionCard(
-                title = "内嵌引擎",
-                subtitle = "启动 java -jar serverguard.jar 子进程，等待 /api/health 就绪后自动连接",
+                title = "本地引擎进程",
+                subtitle = "启动独立的 Aluer 引擎进程，服务就绪后自动连接",
                 modifier = Modifier.weight(1f),
                 actions = {
                     val state = embeddedState
@@ -314,8 +314,8 @@ fun SettingsPage(appState: AppState) {
                     value = jarPath,
                     onValueChange = { jarPath = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("serverguard.jar 路径") },
-                    placeholder = { Text("留空自动查找 engine-server/build/libs/serverguard.jar") },
+                    label = { Text("引擎 JAR 路径") },
+                    placeholder = { Text("留空自动查找构建目录中的可执行 JAR") },
                     singleLine = true,
                     enabled = embeddedState !is EmbeddedState.Running && embeddedState !is EmbeddedState.Starting,
                 )
@@ -417,17 +417,17 @@ fun SettingsPage(appState: AppState) {
         ) {
             val status = setupState.data
             KeyValueRow("部署状态", if (onboarding.completed) "已完成（${onboarding.mode}）" else "未完成")
-            KeyValueRow("自托管功能", if (status?.enabled == true) "已启用" else "未启用（远程模式或未开启 SERVERGUARD_SELFHOST_ENABLED）")
+            KeyValueRow("服务端部署", if (status?.enabled == true) "已启用" else "未启用（远程模式或引擎未开启该功能）")
             if (status != null) {
                 KeyValueRow("阶段", status.phase)
                 if (status.platform.isNotBlank()) KeyValueRow("服务端品牌", status.platform, mono = true)
                 if (status.gameVersion.isNotBlank()) KeyValueRow("游戏版本", status.gameVersion, mono = true)
                 if (status.loaderVersion.isNotBlank()) KeyValueRow("构建 / 加载器", status.loaderVersion, mono = true)
                 if (status.serverDir.isNotBlank()) KeyValueRow("服务端目录", status.serverDir, mono = true)
-                KeyValueRow("服务端 / RCON / Agent", "运行=${status.serverRunning} · RCON=${status.rconConnected} · Agent=${status.agentConnected}")
+                KeyValueRow("服务端 / RCON / Agent", listOf("服务端" to status.serverRunning, "RCON" to status.rconConnected, "Agent" to status.agentConnected).joinToString(" · ") { (name, up) -> "$name${if (up) "已连接" else "未连接"}" })
                 if (status.lastError.isNotBlank()) KeyValueRow("最近错误", status.lastError)
             } else if (setupState.error != null) {
-                InlineErrorBanner(message = "读取自托管状态失败：${setupState.error}")
+                InlineErrorBanner(message = "读取部署状态失败，请确认引擎已连接后重试。")
             }
             Spacer(Modifier.height(AluerSpacing.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -444,8 +444,8 @@ fun SettingsPage(appState: AppState) {
         EngineConfigSection(appState)
 
         SectionCard(
-            title = "关于连接状态",
-            subtitle = "顶栏状态胶囊与 SSE 重连策略说明",
+            title = "连接诊断",
+            subtitle = "排障时使用的实时连接、重连与接口信息",
         ) {
             KeyValueRow("实时流端点", "GET /api/console/stream/overview（event: overview）")
             KeyValueRow("重连策略", "断线后 1s → 2s → 4s … 指数退避，上限 30s；存活时暂停概览轮询")
@@ -534,7 +534,7 @@ private fun EngineConfigSection(appState: AppState) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
             if (snapshotState.error != null && snapshot == null) {
-                InlineErrorBanner(message = "加载引擎配置失败：${snapshotState.error}", onRetry = { appState.loadEngineConfig() })
+                InlineErrorBanner(message = "加载引擎配置失败，请检查引擎连接后重试。", details = snapshotState.error, onRetry = { appState.loadEngineConfig() })
             }
             if (snapshot == null && snapshotState.loading) {
                 LoadingState(text = "正在加载引擎配置…")

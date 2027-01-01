@@ -10,13 +10,17 @@ data class ResolvedStartup(
     val args: List<String>,
     /** 本次识别的旧 UI 开关（--gui / --cli / --headless / --no-gui），未提供时为 null。 */
     val uiFlag: String? = null,
+    /** 是否由 SVC=1 进入无头服务模式。 */
+    val serviceMode: Boolean = false,
 )
 
 /**
  * Aluer 启动 Profile 解析。
  *
  * 规则：
- * 1. 显式指定的 `--spring.profiles.active=...`、`SPRING_PROFILES_ACTIVE` 或
+ * 0. 环境变量 `SVC=1`（兼容 true/on 等真值）直接进入无头服务模式并选择 `server` Profile，
+ *    优先于显示环境、TTY、旧 UI 开关与显式 Spring Profile 参数；
+ * 1. 非服务模式下，显式指定的 `--spring.profiles.active=...`、`SPRING_PROFILES_ACTIVE` 或
  *    `-Dspring.profiles.active=...` 始终优先，不再自动追加 profile；
  * 2. 环境变量 `GUI=0`（或 `false`/`no`/`off`、`ALUER_GUI=0`）表示明确禁用 GUI，
  *    强制进入 CLI Profile（由 CLI 负责首次初始化）；`ALUER_HEADLESS`/`SERVERGUARD_HEADLESS`
@@ -58,6 +62,28 @@ object AluerStartupProfiles {
     ): ResolvedStartup {
         val uiFlag = args.firstOrNull { it in UI_FLAGS }
         val springArgs = args.filterNot { it in UI_FLAGS }
+
+        if (ServiceModeBootstrap.isEnabled(env)) {
+            // 服务模式必须保证无头：移除显式 Spring Profile 参数，由 main 固定为 server Profile。
+            val serviceArgs = ArrayList<String>()
+            var i = 0
+            while (i < springArgs.size) {
+                val arg = springArgs[i]
+                if (arg.startsWith("--spring.profiles.active")) {
+                    if (!arg.contains('=') && i + 1 < springArgs.size) i++
+                    i++
+                    continue
+                }
+                serviceArgs.add(arg)
+                i++
+            }
+            return ResolvedStartup(
+                profiles = listOf(PROFILE_SERVER),
+                args = serviceArgs,
+                uiFlag = uiFlag,
+                serviceMode = true,
+            )
+        }
 
         val explicitProfile = systemProperty?.trim()?.isNotEmpty() == true ||
             env["SPRING_PROFILES_ACTIVE"]?.trim()?.isNotEmpty() == true ||

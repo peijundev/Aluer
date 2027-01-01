@@ -24,7 +24,7 @@ data class PlatformDownloadResult(
     val cancelled: Boolean = false,
 )
 
-/** 平台通用产物下载器：支持 SHA-256 / MD5 / 大小可选校验与取消、进度回调。 */
+/** 平台通用产物下载器：支持 SHA-256 / SHA-512 / MD5 / 大小可选校验与取消、进度回调。 */
 class PlatformArtifactDownloader(
     private val httpClient: HttpClient = PaperApiClient.defaultHttpClient(),
     private val progressIntervalMs: Long = 120L,
@@ -40,25 +40,32 @@ class PlatformArtifactDownloader(
         expectedSize: Long? = null,
         cancel: AtomicBoolean = AtomicBoolean(false),
         onProgress: ((Long, Long) -> Unit)? = null,
+        expectedSha512: String = "",
     ): PlatformDownloadResult {
         val safeDir = ServerPropertiesStore.validateServerDirPath(serverDir)
         val safeName = validateFileName(fileName)
         val expectedSha = expectedSha256.trim().lowercase()
+        val expectedSha512Norm = expectedSha512.trim().lowercase()
         val expectedMd5Norm = expectedMd5.trim().lowercase()
         if (expectedSha.isNotEmpty() && !expectedSha.matches(Regex("[0-9a-f]{64}"))) {
             throw DownloadException("SHA-256 校验值格式无效: $expectedSha256")
+        }
+        if (expectedSha512Norm.isNotEmpty() && !expectedSha512Norm.matches(Regex("[0-9a-f]{128}"))) {
+            throw DownloadException("SHA-512 校验值格式无效: $expectedSha512")
         }
         if (expectedMd5Norm.isNotEmpty() && !expectedMd5Norm.matches(Regex("[0-9a-f]{32}"))) {
             throw DownloadException("MD5 校验值格式无效: $expectedMd5")
         }
         Files.createDirectories(safeDir)
         val target = safeDir.resolve(safeName)
-        if (Files.isRegularFile(target) && (expectedSha.isNotEmpty() || expectedSize != null)) {
+        if (Files.isRegularFile(target) && (expectedSha.isNotEmpty() || expectedSha512Norm.isNotEmpty() || expectedSize != null)) {
             val existingSha = runCatching { sha256(target) }.getOrNull()
+            val existingSha512 = if (expectedSha512Norm.isNotEmpty()) runCatching { sha512(target) }.getOrNull() else null
             val existingSize = runCatching { Files.size(target) }.getOrDefault(-1L)
             val shaOk = expectedSha.isEmpty() || existingSha.equals(expectedSha, ignoreCase = true)
+            val sha512Ok = expectedSha512Norm.isEmpty() || existingSha512.equals(expectedSha512Norm, ignoreCase = true)
             val sizeOk = expectedSize == null || expectedSize <= 0 || existingSize == expectedSize
-            if (shaOk && sizeOk && existingSha != null) {
+            if (shaOk && sha512Ok && sizeOk && existingSha != null) {
                 onProgress?.invoke(existingSize, existingSize)
                 return PlatformDownloadResult(target, safeName, existingSha, existingSize, reused = true)
             }
@@ -75,6 +82,7 @@ class PlatformArtifactDownloader(
             .GET()
             .build()
         val shaDigest = MessageDigest.getInstance("SHA-256")
+        val sha512Digest = if (expectedSha512Norm.isNotEmpty()) MessageDigest.getInstance("SHA-512") else null
         val md5Digest = if (expectedMd5Norm.isNotEmpty()) MessageDigest.getInstance("MD5") else null
         var downloaded = 0L
         var lastAt = 0L
@@ -99,6 +107,7 @@ class PlatformArtifactDownloader(
                     if (read == 0) continue
                     output.write(buffer, 0, read)
                     shaDigest.update(buffer, 0, read)
+                    sha512Digest?.update(buffer, 0, read)
                     md5Digest?.update(buffer, 0, read)
                     downloaded += read
                     val now = clock()
@@ -119,6 +128,12 @@ class PlatformArtifactDownloader(
             val actualSha = shaDigest.digest().joinToString("") { "%02x".format(it) }
             if (expectedSha.isNotEmpty() && !actualSha.equals(expectedSha, ignoreCase = true)) {
                 throw DownloadException("SHA-256 校验失败: $safeName")
+            }
+            if (sha512Digest != null) {
+                val actualSha512 = sha512Digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actualSha512.equals(expectedSha512Norm, ignoreCase = true)) {
+                    throw DownloadException("SHA-512 校验失败: $safeName")
+                }
             }
             if (md5Digest != null) {
                 val actualMd5 = md5Digest.digest().joinToString("") { "%02x".format(it) }
@@ -150,8 +165,12 @@ class PlatformArtifactDownloader(
     fun cleanupPart(serverDir: Path, fileName: String): Boolean =
         runCatching { Files.deleteIfExists(serverDir.resolve("$fileName.part")) }.getOrDefault(false)
 
-    fun sha256(path: Path): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+    fun sha256(path: Path): String = digestHex(path, "SHA-256")
+
+    fun sha512(path: Path): String = digestHex(path, "SHA-512")
+
+    private fun digestHex(path: Path, algorithm: String): String {
+        val digest = MessageDigest.getInstance(algorithm)
         Files.newInputStream(path).use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {

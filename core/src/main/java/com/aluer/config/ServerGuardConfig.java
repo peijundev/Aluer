@@ -859,7 +859,7 @@ public class ServerGuardConfig {
         private String subtitle = "Minecraft multi-platform defense, recovery, and remote operations fabric";
         private int refreshIntervalSeconds = 6;
         private boolean compactTerminal = true;
-        /** Web 控制台与 REST API 访问令牌；为空表示不校验（生产环境建议通过 SERVERGUARD_API_TOKEN 配置）。 */
+        /** 桌面客户端/远程 API 访问令牌；为空表示不校验（服务模式会自动生成或通过 SERVERGUARD_API_TOKEN 配置）。 */
         private String apiToken = "";
         private SshGatewayConfig sshGateway = new SshGatewayConfig();
 
@@ -1383,7 +1383,7 @@ public class ServerGuardConfig {
         /** 默认分配内存（MB）。 */
         private int defaultMemoryMb = 2048;
         /** 等待 Paper 启动完成的超时秒数。 */
-        private int startupTimeoutSeconds = 180;
+        private int startupTimeoutSeconds = 600;
         /** RCON 接管/连接重试超时秒数。 */
         private int rconTimeoutSeconds = 30;
         /** 推荐 Paper 版本；留空表示推荐与可用 Java 兼容的最新稳定版。 */

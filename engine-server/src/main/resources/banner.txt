@@ -15,4 +15,3 @@ ${AnsiColor.BRIGHT_CYAN}    ╔════════════════�
     ╚════════════════════════════════════════════════════════════╝${AnsiStyle.NORMAL}
 
   ${AnsiColor.BRIGHT_GREEN}Type ${AnsiColor.BRIGHT_WHITE}'help'${AnsiColor.BRIGHT_GREEN} for full command reference${AnsiStyle.NORMAL}
-  ${AnsiColor.BRIGHT_CYAN}Web Console: ${AnsiColor.BRIGHT_WHITE}http://localhost:${server.port}/${AnsiStyle.NORMAL}

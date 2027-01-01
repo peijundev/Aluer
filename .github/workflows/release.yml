@@ -1,7 +1,7 @@
 name: Release
 
 # 发布自动化：推送 v* 标签时触发
-# 1. 构建 Web 控制台 → Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
+# 1. Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
 # 2. 校验标签版本与 Gradle 项目版本一致
 # 3. 自动创建 GitHub Release 并上传 aluer-serverutility.jar
 on:
@@ -28,19 +28,6 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: 安装 Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: web-console/package-lock.json
-
-      - name: 构建 Web 控制台
-        run: |
-          cd web-console
-          npm ci
-          npm run build
-
       - name: 全量测试
         run: ./gradlew test --console=plain
 
@@ -61,6 +48,7 @@ jobs:
           test "$(find dist -maxdepth 1 -type f -name '*.jar' | wc -l)" -eq 1
           jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/agents.properties$'
           jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/aluer-serverutility-agent-bukkit.jar$'
+          if jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/static/'; then echo 'Web UI 静态资源不应进入发布产物'; exit 1; fi
 
       - name: 上传发布产物
         uses: actions/upload-artifact@v4

@@ -1,6 +1,7 @@
 package com.aluer.agent.neoforge;
 
 import com.aluer.agent.plugin.common.ServerCommandBackend;
+import com.aluer.agent.plugin.common.SpawnRateState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -22,8 +23,10 @@ final class NeoForgeCommandBackend implements ServerCommandBackend {
 
     private boolean execute(String command) {
         try {
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
-            return true;
+            var dispatcher = server.getCommands().getDispatcher();
+            var parsed = dispatcher.parse(command, server.createCommandSourceStack());
+            int result = dispatcher.execute(parsed);
+            return result > 0;
         } catch (Throwable error) {
             logger.warn("[命令执行] 控制台命令失败 '{}': {}", command, error.getMessage());
             return false;
@@ -71,8 +74,14 @@ final class NeoForgeCommandBackend implements ServerCommandBackend {
 
     @Override
     public boolean setSpawnRate(int rate) {
-        this.spawnRate = rate;
-        return true;
+        boolean applied = SpawnRateState.setRate(rate, "net.minecraft.world.entity.MobCategory", "getMaxInstancesPerChunk", "max");
+        if (applied) {
+            this.spawnRate = rate;
+            logger.info("[命令执行] 生物生成上限已按速率 {} 调整（x{}）", rate, SpawnRateState.multiplier(rate));
+        } else {
+            logger.warn("[命令执行] 调整生物生成上限失败: rate={}", rate);
+        }
+        return applied;
     }
 
     public int getSpawnRate() {

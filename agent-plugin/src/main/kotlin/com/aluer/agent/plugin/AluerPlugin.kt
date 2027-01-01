@@ -10,6 +10,7 @@ import com.aluer.agent.plugin.listener.CombatEventListener
 import com.aluer.agent.plugin.listener.CommandEventListener
 import com.aluer.agent.plugin.listener.EntityEventListener
 import com.aluer.agent.plugin.listener.InventoryEventListener
+import com.aluer.agent.plugin.listener.PaperChatEventListener
 import com.aluer.agent.plugin.listener.PlayerEventListener
 import com.aluer.agent.plugin.listener.WorldEventListener
 import com.aluer.platform.BukkitPlatform
@@ -128,7 +129,8 @@ class AluerPlugin : JavaPlugin() {
             config = parsedConfig,
             commandHandler = { commandPayload, _ -> bridge.handle(commandPayload) },
             runtimeInfoProvider = runtimeInfoProvider,
-            heartbeatMetricsProvider = heartbeatMetricsProvider
+            heartbeatMetricsProvider = heartbeatMetricsProvider,
+            onConfigUpdated = { updated -> persistAgentConfig(updated) }
         )
         agentClient = client
 
@@ -155,6 +157,43 @@ class AluerPlugin : JavaPlugin() {
         logger.info("  引擎地址: ${parsedConfig.serverUrl}")
         logger.info("  事件监听器: ${registeredListeners.size} 个")
         logger.info("  命令: /aluer /aluerstatus /aluerplayers /aluerblock /aluerunblock /aluerscan /aluerwhitelist")
+    }
+
+    /**
+     * 重新读取 config.yml 并热更新 AgentClient（供 /aluer reload 使用）。
+     */
+    fun reloadAgentConfig(): AgentConfig {
+        reloadConfig()
+        val rawValues = config.getValues(false)
+        val rawAgentId = rawValues[AgentConfig.KEY_AGENT_ID]?.toString()?.trim().orEmpty()
+        val parsed = AgentConfig.parse(rawValues)
+        if (rawAgentId.isEmpty()) {
+            config.set(AgentConfig.KEY_AGENT_ID, parsed.agentId)
+            saveConfig()
+        }
+        agentConfig = parsed
+        val current = agentClient
+        if (current != null) {
+            current.reconfigure(parsed)
+        } else {
+            persistAgentConfig(parsed)
+        }
+        return parsed
+    }
+
+    private fun persistAgentConfig(updated: AgentConfig) {
+        runCatching {
+            config.set(AgentConfig.KEY_SERVER_URL, updated.serverUrl)
+            config.set(AgentConfig.KEY_TOKEN, updated.token)
+            config.set(AgentConfig.KEY_AGENT_ID, updated.agentId)
+            config.set(AgentConfig.KEY_LOG_OUTBOUND, updated.logOutbound)
+            config.set(AgentConfig.KEY_HEARTBEAT_SECONDS, updated.heartbeatSeconds)
+            config.set(AgentConfig.KEY_RECONNECT_MIN_SECONDS, updated.reconnectMinSeconds)
+            config.set(AgentConfig.KEY_RECONNECT_MAX_SECONDS, updated.reconnectMaxSeconds)
+            config.set(AgentConfig.KEY_QUEUE_CAPACITY, updated.queueCapacity)
+            saveConfig()
+            agentConfig = updated
+        }.onFailure { logger.warning("持久化 Agent 配置失败: ${it.message}") }
     }
 
     override fun onDisable() {
@@ -185,16 +224,21 @@ class AluerPlugin : JavaPlugin() {
      */
     private fun registerEventListeners(client: AgentClient) {
         val manager = server.pluginManager
-        val listeners: List<Listener> = listOf(
+        val chatListener = ChatEventListener(client)
+        val listeners = mutableListOf<Listener>(
             PlayerEventListener(client),
             CombatEventListener(client),
-            ChatEventListener(client),
+            chatListener,
             CommandEventListener(client),
             BlockEventListener(client),
             InventoryEventListener(client),
             EntityEventListener(client),
             WorldEventListener(client)
         )
+        // 现代 Paper 同时提供 AsyncChatEvent；仅在该类存在时注册，保持旧 Spigot 兼容。
+        if (runCatching { Class.forName("io.papermc.paper.event.player.AsyncChatEvent") }.isSuccess) {
+            listeners.add(PaperChatEventListener(chatListener))
+        }
         for (listener in listeners) {
             manager.registerEvents(listener, this)
             registeredListeners.add(listener)

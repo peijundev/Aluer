@@ -17,7 +17,7 @@
 
 `AcpEngineService`：
 - Profile 管理：`listProfiles`、`loadProfile`、`saveProfile`、`deleteProfile`（底层使用 `env-manager` 的 `EnvironmentProfileStore`，用户级 `<Aluer目录>/data/envs/<id>.yaml` 与项目 `.aluer/env.yaml`）。
-- 一键连接：`GET /api/acp/integrations` 检测本机 Claude Code / Codex CLI 与 `claude-code-acp`/`codex-acp` 适配器；`POST /api/acp/quick-connect` 创建/更新 `system-agents` Profile 并启动 Agent。缺失适配器时使用 `npx -y @zed-industries/claude-code-acp` / `@zed-industries/codex-acp`，npm 缓存环境变量 `npm_config_cache` 指向 `<Aluer目录>/data/npm-cache`；GUI/Web 的 ACP 页顶部提供一键连接卡片与权限模式选择。
+- 一键连接：`GET /api/acp/integrations` 检测本机 Claude Code / Codex CLI 与 `claude-code-acp`/`codex-acp` 适配器；`POST /api/acp/quick-connect` 创建/更新 `system-agents` Profile 并启动 Agent。缺失适配器时使用 `npx -y @zed-industries/claude-code-acp` / `@zed-industries/codex-acp`，npm 缓存环境变量 `npm_config_cache` 指向 `<Aluer目录>/data/npm-cache`；桌面 GUI 的 ACP 页顶部提供一键连接卡片与权限模式选择（远程连接时作用于远程引擎）。
 - Agent 生命周期：`startAgent(profileId, agentId)`、`stopAgent(agentId)`、`listAgents()`、`agentStatus(agentId)`、`runningAgentCount()`。
   - 命令解析：显式 `command` 优先；预设 `CLAUDE_CODE` 缺省回退 `claude-code-acp`，`CODEX` 回退 `codex-acp`；`CUSTOM` 必须显式配置命令。
   - 工作区根：Agent `cwd` → Profile 工作区 `cwd` → 项目目录。

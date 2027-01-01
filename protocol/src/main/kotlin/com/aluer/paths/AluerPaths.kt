@@ -107,6 +107,11 @@ object AluerPaths {
     fun instancesStateFile(dataDir: Path = dataDirPath()): Path =
         normalize(dataDir.resolve("state").resolve("instances.json"))
 
+    /** 服务模式自动生成/复用的 API 访问令牌文件（0600）。 */
+    @JvmStatic
+    fun serviceTokenFile(dataDir: Path = dataDirPath()): Path =
+        normalize(dataDir.resolve("state").resolve("service-token"))
+
     @JvmStatic
     fun logsDir(dataDir: Path = dataDirPath()): Path = normalize(dataDir.resolve("logs"))
 

@@ -5,6 +5,9 @@ import com.aluer.paths.AluerPaths
 import com.aluer.protocol.log.LogProtocolJson
 import com.aluer.protocol.server.ServerAddonOperationResponse
 import com.aluer.protocol.server.ServerAddonsResponse
+import com.aluer.protocol.server.GeyserInstallRequest
+import com.aluer.protocol.server.GeyserOperationResponse
+import com.aluer.protocol.server.GeyserStatusDto
 import com.aluer.protocol.server.ServerBroadcastRequest
 import com.aluer.protocol.server.ServerCommandRequest
 import com.aluer.protocol.server.ServerCommandResponse
@@ -35,6 +38,7 @@ import com.aluer.selfhost.ServerInstanceManager
 import com.aluer.selfhost.ServerInstanceStore
 import com.aluer.selfhost.platform.PlatformCatalogService
 import com.aluer.server.logs.LogHub
+import com.aluer.server.deployment.BedrockDeploymentService
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -72,6 +76,7 @@ class ServerController(
     private val logHub: LogHub,
     private val javaRuntimeManager: ManagedJavaRuntimeManager,
     private val platformCatalog: PlatformCatalogService,
+    private val bedrock: BedrockDeploymentService,
 ) {
     private val streamExecutor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "aluer-server-console-stream").apply { isDaemon = true }
@@ -105,11 +110,24 @@ class ServerController(
         return platformCatalog.listLoaders(resolved, gameVersion, includePrereleases)
     }
 
+    // ─── Geyser / Floodgate 版本可用性 ─────────────────
+
+    @GetMapping("/geyser/availability")
+    fun geyserAvailability(
+        @RequestParam platform: String,
+        @RequestParam gameVersion: String,
+    ): GeyserStatusDto {
+        requireEnabled()
+        val resolved = com.aluer.protocol.server.ServerPlatform.fromId(platform)
+            ?: throw SetupValidationException("不支持的平台: $platform")
+        return manager.geyserAvailability(resolved, gameVersion)
+    }
+
     // ─── 实例列表与 CRUD ─────────────────────────────
 
     @GetMapping("/instances")
     fun listInstances(): ServerInstancesResponse = ServerInstancesResponse(
-        items = manager.listDtos(),
+        items = manager.listDtos() + bedrock.listDtos(),
         defaultInstanceId = store.defaultInstanceId(),
         enabled = config.selfhost.isEnabled(),
         javaRuntimes = javaRuntimeManager.allRuntimes(),
@@ -117,6 +135,7 @@ class ServerController(
 
     @GetMapping("/instances/{id}")
     fun getInstance(@PathVariable id: String): ResponseEntity<ServerInstanceDto> {
+        bedrock.find(id)?.let { return ResponseEntity.ok(bedrock.instanceDto(it)) }
         val instance = store.get(id) ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(manager.instanceDto(instance))
     }
@@ -134,6 +153,9 @@ class ServerController(
         @RequestBody request: ServerUpdateInstanceRequest,
     ): ServerInstanceDto {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) {
+            return bedrock.update(id, request.name, request.memoryMb, request.autoStart)
+        }
         val updated = manager.updateInstance(id, request)
         return manager.instanceDto(updated)
     }
@@ -144,7 +166,12 @@ class ServerController(
         @RequestParam(defaultValue = "false") deleteFiles: Boolean,
     ): Map<String, Any?> {
         requireEnabled()
-        if (!manager.deleteInstance(id, deleteFiles)) {
+        val deleted = if (bedrock.isBedrockInstance(id)) {
+            bedrock.delete(id, deleteFiles)
+        } else {
+            manager.deleteInstance(id, deleteFiles)
+        }
+        if (!deleted) {
             throw SetupValidationException("未找到实例: $id")
         }
         return linkedMapOf("status" to "ok", "id" to id, "deletedFiles" to deleteFiles)
@@ -153,6 +180,7 @@ class ServerController(
     @PostMapping("/instances/{id}/default")
     fun setDefault(@PathVariable id: String): Map<String, Any?> {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) throw SetupValidationException("基岩版实例不支持设为 Java 默认实例")
         if (!manager.setDefaultInstance(id)) {
             throw SetupValidationException("未找到实例: $id")
         }
@@ -184,7 +212,14 @@ class ServerController(
     @PostMapping("/instances/{id}/download/cancel")
     fun cancelDownload(@PathVariable id: String): ServerOperationResponse {
         requireEnabled()
-        return manager.cancelDownload(id)
+        return manager.cancelTask(id)
+    }
+
+    @PostMapping("/instances/{id}/task/cancel")
+    fun cancelTask(@PathVariable id: String): ServerOperationResponse {
+        requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.cancelTaskForInstance(id)
+        return manager.cancelTask(id)
     }
 
     @PostMapping("/instances/{id}/eula/agree")
@@ -212,18 +247,21 @@ class ServerController(
     @PostMapping("/instances/{id}/start")
     fun start(@PathVariable id: String): ServerOperationResponse {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.start(id)
         return manager.startServer(id)
     }
 
     @PostMapping("/instances/{id}/stop")
     fun stop(@PathVariable id: String): ServerOperationResponse {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.stop(id)
         return manager.stopServer(id)
     }
 
     @PostMapping("/instances/{id}/restart")
     fun restart(@PathVariable id: String): ServerOperationResponse {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.restart(id)
         return manager.restartServer(id)
     }
 
@@ -233,14 +271,18 @@ class ServerController(
     fun consoleCommand(
         @PathVariable id: String,
         @RequestBody request: ServerCommandRequest,
-    ): ServerCommandResponse = manager.executeConsoleCommand(id, request.command)
+    ): ServerCommandResponse = if (bedrock.isBedrockInstance(id)) {
+        bedrock.sendCommand(id, request.command)
+    } else {
+        manager.executeConsoleCommand(id, request.command)
+    }
 
     @GetMapping("/instances/{id}/console/history")
     fun consoleHistory(
         @PathVariable id: String,
         @RequestParam(defaultValue = "500") limit: Int,
     ): Map<String, Any?> {
-        if (store.get(id) == null) throw SetupValidationException("未找到实例: $id")
+        if (store.get(id) == null && !bedrock.isBedrockInstance(id)) throw SetupValidationException("未找到实例: $id")
         val page = logHub.history(limit = limit.coerceIn(1, 2000), instanceId = id)
         return linkedMapOf(
             "items" to page.items,
@@ -256,7 +298,7 @@ class ServerController(
         @RequestParam(required = false) afterSeq: Long?,
         @RequestHeader(value = "Last-Event-ID", required = false) lastEventId: String?,
     ): ResponseEntity<SseEmitter> {
-        if (store.get(id) == null) throw SetupValidationException("未找到实例: $id")
+        if (store.get(id) == null && !bedrock.isBedrockInstance(id)) throw SetupValidationException("未找到实例: $id")
         val emitter = SseEmitter(0L)
         val resumeAfter = afterSeq ?: lastEventId?.trim()?.toLongOrNull() ?: 0L
         val subscription = logHub.subscribe(source = null, instanceId = id, queueCapacity = 512)
@@ -318,10 +360,23 @@ class ServerController(
     fun broadcast(
         @PathVariable id: String,
         @RequestBody request: ServerBroadcastRequest,
-    ): ServerCommandResponse = manager.broadcast(id, request.message)
+    ): ServerCommandResponse {
+        if (bedrock.isBedrockInstance(id)) {
+            val text = request.message.replace(Regex("[\r\n]+"), " ").trim()
+            if (text.isEmpty()) throw SetupValidationException("广播内容不能为空")
+            val result = bedrock.sendCommand(id, "say $text")
+            return result.copy(command = "say $text")
+        }
+        return manager.broadcast(id, request.message)
+    }
 
     @GetMapping("/instances/{id}/players")
-    fun players(@PathVariable id: String): ServerPlayersResponse = manager.listPlayers(id)
+    fun players(@PathVariable id: String): ServerPlayersResponse {
+        if (bedrock.isBedrockInstance(id)) {
+            return ServerPlayersResponse(available = false)
+        }
+        return manager.listPlayers(id)
+    }
 
     @PostMapping("/instances/{id}/players/{player}/action")
     fun playerAction(
@@ -339,7 +394,8 @@ class ServerController(
     // ─── 服务器配置（server.properties）与图标 ─────────
 
     @GetMapping("/instances/{id}/config")
-    fun getConfig(@PathVariable id: String): ServerConfigDto = manager.getServerConfig(id)
+    fun getConfig(@PathVariable id: String): ServerConfigDto =
+        if (bedrock.isBedrockInstance(id)) bedrock.getConfig(id) else manager.getServerConfig(id)
 
     @PutMapping("/instances/{id}/config")
     fun updateConfig(
@@ -347,6 +403,7 @@ class ServerController(
         @RequestBody request: ServerConfigUpdateRequest,
     ): ServerConfigUpdateResponse {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.updateConfig(id, request)
         return manager.updateServerConfig(id, request)
     }
 
@@ -378,10 +435,44 @@ class ServerController(
         return manager.deleteServerIcon(id, restart)
     }
 
+    // ─── Geyser / Floodgate 基岩版互通 ─────────────────
+
+    @GetMapping("/instances/{id}/geyser")
+    fun geyserStatus(@PathVariable id: String): GeyserStatusDto {
+        requireEnabled()
+        return manager.geyserStatus(id)
+    }
+
+    @PostMapping("/instances/{id}/geyser/cancel")
+    fun cancelGeyser(@PathVariable id: String): GeyserOperationResponse {
+        requireEnabled()
+        return manager.cancelGeyser(id)
+    }
+
+    @PostMapping("/instances/{id}/geyser/install")
+    fun installGeyser(
+        @PathVariable id: String,
+        @RequestBody request: GeyserInstallRequest,
+    ): ResponseEntity<GeyserOperationResponse> {
+        requireEnabled()
+        val result = manager.installGeyser(id, request, wait = false)
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(result)
+    }
+
+    @DeleteMapping("/instances/{id}/geyser")
+    fun uninstallGeyser(
+        @PathVariable id: String,
+        @RequestParam(defaultValue = "false") removeConfig: Boolean,
+    ): GeyserOperationResponse {
+        requireEnabled()
+        return manager.uninstallGeyser(id, removeConfig)
+    }
+
     // ─── 插件 / 模组管理 ────────────────────────────
 
     @GetMapping("/instances/{id}/addons")
-    fun listAddons(@PathVariable id: String): ServerAddonsResponse = manager.listAddons(id)
+    fun listAddons(@PathVariable id: String): ServerAddonsResponse =
+        if (bedrock.isBedrockInstance(id)) bedrock.listAddons(id) else manager.listAddons(id)
 
     @PostMapping("/instances/{id}/addons")
     fun uploadAddon(
@@ -393,7 +484,8 @@ class ServerController(
     ): ServerAddonOperationResponse {
         requireEnabled()
         return request.inputStream.use { input ->
-            manager.uploadAddon(id, filename, input, replace, restart)
+            if (bedrock.isBedrockInstance(id)) bedrock.uploadAddon(id, filename, input, replace, restart)
+            else manager.uploadAddon(id, filename, input, replace, restart)
         }
     }
 
@@ -404,6 +496,7 @@ class ServerController(
         @RequestParam(defaultValue = "false") restart: Boolean,
     ): ServerAddonOperationResponse {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.toggleAddon(id, fileName, restart)
         return manager.toggleAddon(id, fileName, restart)
     }
 
@@ -414,6 +507,7 @@ class ServerController(
         @RequestParam(defaultValue = "false") restart: Boolean,
     ): ServerAddonOperationResponse {
         requireEnabled()
+        if (bedrock.isBedrockInstance(id)) return bedrock.deleteAddon(id, fileName, restart)
         return manager.deleteAddon(id, fileName, restart)
     }
 
@@ -422,9 +516,10 @@ class ServerController(
         @PathVariable id: String,
         @PathVariable fileName: String,
     ): ResponseEntity<ByteArray> {
-        val path = manager.addonFile(id, fileName)
+        val isBedrock = bedrock.isBedrockInstance(id)
+        val path = if (isBedrock) bedrock.addonFile(id, fileName) else manager.addonFile(id, fileName)
         return ResponseEntity.ok()
-            .contentType(MediaType.parseMediaType("application/java-archive"))
+            .contentType(MediaType.parseMediaType(if (isBedrock) "application/octet-stream" else "application/java-archive"))
             .body(java.nio.file.Files.readAllBytes(path))
     }
 

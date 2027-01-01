@@ -1,4 +1,4 @@
-# Aluer ServerUtility V5.2 -- 开发者参考手册
+# Aluer ServerUtility 开发者指南
 
 ## 版本信息
 
@@ -7,12 +7,12 @@
 | 版本号 | V6.0.0 |
 | 更新日期 | 2026-12 |
 | 开发语言 | Kotlin 2.5.0 + Java 21（Kotlin/JVM 混编，JDK 21 工具链） |
-| 构建工具 | Gradle 8.14.3（Wrapper）+ Kotlin DSL，20 个 Gradle 子项目；阿里云 Maven 镜像优先 |
+| 构建工具 | Gradle 8.14.3（Wrapper）+ Kotlin DSL，25 个 Gradle 模块；阿里云 Maven 镜像优先 |
 | Spring Boot | 3.2.0 |
 | PaperMC API | 1.21.1-R0.1-SNAPSHOT（compileOnly） |
-| Agent 协议 | 协议 v2（`/agent/v2`），独立 `serverguard-agent.jar` |
+| Agent 协议 | 协议 v2（`/agent/v2`）；四端 Agent 内嵌在发布产物中，部署时释放到 `<AluerDir>/tools/` |
 | AI 集成 | ACP Hooks + Environment Profile 管理的本机 ACP Agent（不再内置模型 API 调用） |
-| 控制台 | `web-console/`（React 19 + Vite 6，Material 3）与 `:desktop`（Compose Multiplatform 1.13.0，Material 3） |
+| 控制台 | `:desktop`（Compose Multiplatform 1.13.0，Material 3）与 Spring Shell CLI；无头服务模式供远程桌面连接 |
 
 ---
 
@@ -40,13 +40,13 @@
 
 ```
 +--------------------------------------------------------------------------------+
-|                          Aluer ServerUtility V5.2                                 |
+|                          Aluer ServerUtility 6.0                                  |
 |                                                                                  |
-|  部署模式一：Agent Plugin 模式（推荐）                                             |
+|  有 Agent：服务端加载插件或模组，采集事件并接收命令                                |
 |  ┌────────────────────────────────────┐  WebSocket v2  ┌──────────────────────┐  |
-|  │ Minecraft PaperMC JVM              │ ◄════════════► │ ServerGuard Engine   │  |
+|  │ Minecraft PaperMC JVM              │ ◄════════════► │ Aluer Engine         │  |
 |  │  ┌──────────────────────────────┐  │ /agent/v2      │ Spring Boot :8080    │  |
-|  │  │ serverguard-agent.jar        │  │ ?agentId=xxx   │  ┌────────────────┐  │  |
+|  │  │ Agent（内嵌，部署释放）       │  │ ?agentId=xxx   │  ┌────────────────┐  │  |
 |  │  │ AluerPlugin / AgentClient    │  │                │  │ security:*     │  │  |
 |  │  │ 8 Event Listeners            │  │ HANDSHAKE/etc  │  │ intelligence:* │  │  |
 |  │  │ BukkitCommandBridge          │  │ EVENT/METRICS  │  └────────────────┘  │  |
@@ -61,8 +61,8 @@
 |                                                         │  │ claude-code-acp│  │  |
 |                                                         │  │ codex-acp/自定义│  │  |
 |                                                         │  └────────────────┘  │  |
-|                                                         │  Web 控制台(web-console)│
 |                                                         │  Desktop 客户端(:desktop)│
+|                                                         │  远程服务模式(SVC=1)     │
 |                                                         └──────────────────────┘  |
 |                                                                                  |
 |  部署模式二：External 外部监控模式                                                 |
@@ -154,8 +154,7 @@ Aluer/
 │       └── resources/
 │           ├── application.yml         # 默认配置（约 328 行）
 │           ├── banner.txt / logback.xml
-│           └── static/                 # web-console 构建产物（index.html + console-assets/）
-├── agent-plugin/                       # Kotlin 重写的独立 Bukkit 插件（serverguard-agent.jar）
+├── agent-plugin/                       # Bukkit 系 Agent（构建中间产物，随主程序内嵌）
 │   └── src/main/
 │       ├── kotlin/com/aluer/agent/plugin/
 │       │   ├── AluerPlugin.kt          # JavaPlugin 主入口
@@ -172,10 +171,6 @@ Aluer/
 │       ├── embedded/EmbeddedEngineManager.kt
 │       ├── data/（EngineApiClient/OverviewStreamClient/Models）
 │       └── ui/（AppShell/Theme/Components/pages/*）
-├── web-console/                        # Material 3 Web 控制台（替代旧前端与旧静态资源）
-│   ├── package.json / package-lock.json / vite.config.js
-│   ├── scripts/generate-tokens.mjs     # 生成 Material 3 设计令牌（tokens.css）
-│   └── src/{api,components,pages,state,styles,utils}
 ├── docs/                               # 架构/协议/ACP/ENV/Gradle/部署/开发文档
 ├── k8s/                                # Kubernetes 清单
 ├── .github/workflows/                  # CI 与 Release 工作流
@@ -288,7 +283,7 @@ if (!config.getSecurity().getSuperEvolution().isAntiKillAura()) {
 
 ## 添加新反作弊模块
 
-### 完整步骤
+### 添加步骤
 
 **第一步：确认反作弊 Hack 类型**
 
@@ -464,7 +459,7 @@ class AntiNewHackServiceTest {
 }
 ```
 
-**第七步：全量测试**
+**第七步：运行测试**
 
 ```bash
 ./gradlew clean test --console=plain
@@ -523,7 +518,7 @@ class XxxEventListener(
 | `PlayerEventListener` | PlayerJoinEvent, PlayerQuitEvent, PlayerMoveEvent, PlayerTeleportEvent, PlayerFishEvent 等 | `PLAYER_JOIN`, `PLAYER_QUIT`, `PLAYER_MOVE`, `PLAYER_TELEPORT`, `PLAYER_DAMAGE`, `PLAYER_FISH` |
 | `WorldEventListener` | ChunkLoadEvent, ChunkUnloadEvent | `CHUNK_LOAD`, `CHUNK_UNLOAD` |
 
-> 旧版 `PacketEventListener` 没有 `@EventHandler`，属于未接入调度的死代码，M2 已移除；指标采集职责由 `AluerPlugin` 的异步指标任务统一承担。插件声明能力为 `events`、`metrics`、`commands`、`alerts`。
+> 旧版 `PacketEventListener` 没有 `@EventHandler`，属于未接入调度的死代码，M2 已移除；指标采集职责由 `AluerPlugin` 的异步指标任务统一承担。插件声明能力为 `events`、`metrics`、`commands`、`alerts`、`config_sync`。
 
 ---
 
@@ -564,7 +559,7 @@ class XxxEventListener(
 | `ALERT` | Agent → 引擎 | alertType/message/confidence/source |
 | `COMMAND` | 引擎 → Agent | command/target/reason/parameters，带 `requestId` |
 | `COMMAND_RESULT` | Agent → 引擎 | command/success/details/timestamp，回传原 `requestId` |
-| `CONFIG_SYNC` | 双向 | settings(JsonObject)；当前 Agent 记录后忽略，预留热配置 |
+| `CONFIG_SYNC` | 双向 | settings(JsonObject)；Agent 热更新并持久化配置，保留未知字段 |
 | `ERROR` | 双向 | code/message/requestId? |
 
 错误码：`INVALID_MESSAGE`、`UNSUPPORTED_PROTOCOL`、`AUTH_FAILED`、`HANDSHAKE_REQUIRED`、`AGENT_ID_MISMATCH`、`LEGACY_PROTOCOL`、`UNKNOWN_MESSAGE_TYPE`。
@@ -581,16 +576,20 @@ class XxxEventListener(
 - 指标任务每 15 秒采集 `Bukkit.getServer().getTPS()` 与在线人数并发送 `METRICS`；TPS API 异常时回退 `tps=20.0`、`source="fallback"`（正常 `source="bukkit"`）；`packetsPerSecond` 当前为 null。
 - 插件配置项（`agent-plugin/src/main/resources/config.yml`）：`server-url`（默认 `ws://localhost:8080/agent/v2`）、`token`、`agent-id`、`log-outbound`、`heartbeat-seconds`、`reconnect-min-seconds`、`reconnect-max-seconds`、`queue-capacity`。
 
-### 独立 JAR 与部署
+### 内嵌 Agent 与部署
 
-- `agent-plugin:jar` 产出独立的 `serverguard-agent.jar`：包含 Kotlin 标准库、kotlinx.serialization、`protocol` 与 `core` 平台类、插件类、`plugin.yml`、`config.yml`；排除 gson / slf4j-api / paper-api 与测试依赖。
-- `operations:deploy` 的 `AgentDeployService` 直接复制独立 JAR 到 `<working-dir>/plugins/<agentJarName>`：
-  - 源 JAR 查找顺序：`serverguard.minecraft.agent-jar-path`（配置后仅使用该路径）→ 系统属性 `serverguard.agent.jar` → 环境变量 `SERVERGUARD_AGENT_JAR_PATH` → 引擎 JAR 同级目录 `serverguard-agent.jar` → 当前工作目录与 `agent-plugin/build/libs/serverguard-agent.jar`；
-  - 计算 SHA-256，内容一致时跳过复制；写入 `<jar>.sha256` 边车文件；从 `plugin.yml` 读取版本与主类；先写临时文件再原子替换；支持周期补注入。
+- 四个 Agent 模块仍可单独构建检查，但发布时由 `:aluer` 把 Bukkit、Fabric、Forge、NeoForge 产物及 `aluer/tools/agents.properties` 清单打进 `aluer-serverutility.jar`。
+- 启动或部署前，`EmbeddedAgentExtractor` 把内嵌产物原子释放到 `<AluerDir>/tools/`，校验 SHA-256 并写出 `.sha256` 文件；已存在且一致的文件不会重写。
+- `operations:deploy` 的 `AgentDeployService` 按平台和版本选择匹配 Agent，再复制到服务端的 `plugins/` 或 `mods/`：
+  - 优先查找 `<AluerDir>/tools/`，再退回 `ALUER_AGENT_DIR`、引擎同级目录和模块 `build/libs/` 等显式配置或开发路径；
+  - 写入时计算 SHA-256，内容一致时跳过；先写临时文件再原子替换；
+  - 读取平台元数据确认版本和入口，并标记为受保护文件，禁止通过插件管理覆盖或删除；
+  - 没有匹配版本时记录告警并降级为 RCON/控制台托管。
+- `serverguard.minecraft.agent-jar-path`、`SERVERGUARD_AGENT_JAR_PATH` 等旧配置仍可作为显式回退路径使用；通常不需要设置。
 - Agent 管理接口：
   - `GET /api/agents`：全部 Agent 快照（含 `connected` 与 `connectedIds`）；
   - `GET /api/agents/{id}`、`GET /api/agents/{id}/events?limit=50`；
-  - `POST /api/agents/{id}/command`：`{ "command": "KICK", "target": "Steve", "reason": "cheat", "parameters": {} }`，仅允许白名单命令且要求 Agent 已连接。
+  - `POST /api/agents/{id}/command`：`{ "command": "KICK", "target": "Steve", "reason": "cheat", "parameters": {} }`，只允许白名单命令且要求 Agent 已连接。
 
 ---
 
@@ -647,7 +646,7 @@ REST 接口（`HookController`）：
 
 ## Environment Manager
 
-`env-manager/` 负责在引擎与桌面/Web 客户端之间共享同一份 Environment Profile 语义（详见 [`docs/ENV.md`](ENV.md)）：
+`env-manager/` 负责在引擎与桌面客户端之间共享同一份 Environment Profile 语义（详见 [`docs/ENV.md`](ENV.md)）：
 
 - `DotenvParser`：解析注释、空行、`export`、引号/转义、`${VAR}` 展开，支持前向引用与循环引用安全降级。
 - `EnvironmentVariableResolver`：优先级 **进程环境 < Profile 指定 dotenv 文件（按顺序）< Profile 内联 vars**；相对路径基于 Profile 工作区 cwd。
@@ -695,7 +694,7 @@ application.yml
        │    ├── task-bus.*             #   任务总线
        │    ├── self-healing.*         #   自愈
        │    └── super-evolution.*      #   模块开关（70+个）
-       ├── dashboard.*                 # Web 控制台
+       ├── dashboard.*                 # 桌面客户端与远程 API
        │    ├── api-token              #   /api/** 访问令牌（SERVERGUARD_API_TOKEN）
        │    └── ssh-gateway.*          #   SSH 网关
        ├── webhook.*                   # Discord/Slack Webhook
@@ -801,7 +800,7 @@ serverguard:
 
 1. **打靶试验** — 测试必须模拟真实 Minecraft 服务器环境，不允许使用假数据
 2. **生产对齐** — 测试数据和行为必须与实际生产环境对齐
-3. **全量验证** — 修改代码前后必须执行 `./gradlew clean test`，全部模块测试一个不能挂
+3. **完整验证** — 修改代码前后执行 `./gradlew test`，相关模块和全量测试都要通过
 4. **双构造函数模式** — 存量 Java Service 必须提供无参构造函数用于测试；Kotlin 新模块通过构造参数注入依赖便于测试
 5. **测试覆盖多模块** — 包括 `protocol`、`env-manager`、`agent-acp`、`agent-plugin`、`intelligence:hooks`、`desktop`、`engine-server`（ACP/Hooks/Agent 网关/API 令牌过滤）以及 `core`、`security:*`、`operations:*` 等；统一以 `./gradlew test` 结果为准，不写死固定用例数
 
@@ -824,7 +823,7 @@ security/protection/src/test/java/  # 聊天/保护类检测
 ### 运行测试
 
 ```bash
-# 全量 clean 测试（修改代码前后执行）
+# 全量测试（修改代码前后执行）
 ./gradlew clean test --console=plain
 
 # 仅运行单个模块测试
@@ -913,87 +912,17 @@ public class AntiKillAuraService {
 
 ## 构建系统
 
-### Gradle 多模块配置
+构建命令、模块清单和工具链只在 [构建指南](GRADLE_BUILD.md) 维护。这里只记录改代码时需要知道的边界：
 
-项目使用 **Gradle 8.14.3 Wrapper**（`gradlew` / `gradlew.bat`），构建脚本使用 Kotlin DSL：
+- 根 `build.gradle.kts` 统一设置版本 `6.0.0`，并通过版本目录管理 Kotlin、Compose Multiplatform、Spring Boot 等依赖。
+- `engine-server/build.gradle.kts` 产出唯一发布产物 `aluer-serverutility.jar`，入口为 `com.aluer.ServerGuardApplication`，聚合领域模块、桌面端和内嵌 Agent。
+- `desktop/build.gradle.kts` 是 Compose GUI 库，由 `:aluer` 作为运行时依赖打包，不再生成独立桌面安装包。
+- `agent-plugin`、`agent-fabric`、`agent-forge`、`agent-neoforge` 是构建中间产物，不单独发布；修改 Agent 时同时更新对应平台的配置和清单。
+- 首次构建或在 IDE 中打开项目后，执行一次 Gradle 项目同步；IDE 运行配置位于 `.idea/runConfigurations/`。
 
-- `settings.gradle.kts`：声明 20 个子项目；`pluginManagement` 与 `dependencyResolutionManagement` 优先使用阿里云镜像（`gradle-plugin`、`public`、`google`），并以 Maven Central、Google、PaperMC、CodeMC 官方仓库兜底；启用 `RepositoriesMode.FAIL_ON_PROJECT_REPOS`。
-- `gradle/wrapper/gradle-wrapper.properties`：`distributionUrl` 指向阿里云镜像 `https://mirrors.aliyun.com/macports/distfiles/gradle/gradle-8.14.3-bin.zip`。
-- `gradle/libs.versions.toml`：统一维护 Kotlin 2.5.0、Compose Multiplatform 1.13.0、Spring Boot 3.2.0、Spring Shell 3.1.3、Paper API 1.21.1-R0.1-SNAPSHOT、PacketEvents 2.7.0、kotlinx.serialization 1.13.0、kotlinx.coroutines 1.11.0、JUnit 5.10.1 等版本。
-- 根 `build.gradle.kts` 以 `apply false` 声明 Kotlin/Compose/Spring Boot 插件，避免子项目重复加载插件版本；所有项目 `group = "com.aluer"`、`version = "6.0.0"`。
-- 各模块固定 JDK 21 工具链（`java.toolchain` / `kotlin.jvmToolchain(21)`）。
-- 根目录旧 `pom.xml`、`apache-maven-3.9.6/` 与 Maven 构建配置已移除。
+关键构建配置文件：
 
-关键构建配置：
-
-- `engine-server/build.gradle.kts`：应用 Kotlin JVM 与 Spring Boot 插件；`springBoot.mainClass = "com.aluer.ServerGuardApplication"`；`tasks.bootJar.archiveFileName = "serverguard.jar"`；聚合全部领域模块、`agent-acp`、`env-manager`、`protocol` 等。
-- `agent-plugin/build.gradle.kts`：应用 Kotlin JVM 与 `java-library`；`tasks.jar.archiveFileName = "serverguard-agent.jar"`，将 Kotlin 标准库、kotlinx.serialization、`protocol`/`core` 合并进插件 JAR，并排除 `gson`、`slf4j-api`、`paper-api`、`junit` 等服务端已提供/测试依赖与签名文件；Paper/Bukkit API 仅 `compileOnly`。
-- `desktop/build.gradle.kts`：应用 Kotlin JVM/Compose 插件，作为 GUI 库由 `engine-server` 运行时依赖合并进 `serverguard.jar`；不再配置独立桌面安装包。Aluer 本体入口为标准 Spring Boot 主类 `com.aluer.ServerGuardApplication`（`AluerStartupProfiles` 将开关/环境映射为 `desktop`/`cli`/`server` Profile）。
-- `engine-server/src/main/resources/application-*.yml`：`application.yml` 为公共默认配置；`desktop`（GUI + Spring Shell，绑定 `127.0.0.1` 且默认开启自托管）、`cli`（仅交互式 Spring Shell）、`server`（无头服务端，默认关闭交互式 Shell）、`dev`（DEBUG 日志/Verbose 修饰）分别提供 Profile 配置。
-- `web-console`：独立 npm 工程，`scripts/generate-tokens.mjs` 在 `predev`/`prebuild` 生成 Material 3 设计令牌；`vite.config.js` 指定开发端口 `0.0.0.0:4173`、`/api` 代理到 `http://localhost:8080`、构建输出 `../engine-server/src/main/resources/static`（`assetsDir: "console-assets"`、`emptyOutDir: true`）。
-
-### 关键依赖
-
-依赖通过 `gradle/libs.versions.toml` 引用：Spring Boot starters（`web`、`websocket`、`mail`、`actuator`、`configuration-processor`）、Spring Shell 3.1.3、PaperMC API 1.21.1-R0.1-SNAPSHOT（`compileOnly`）、PacketEvents 2.7.0（`compileOnly`）、JetBrains Annotations 24.0.0（`compileOnly`）、Apache Commons Math3 3.6.1、Gson 2.10.1、SnakeYAML 2.2、JavaMail 1.6.2、JSch 0.2.20、Lombok 1.18.38（`compileOnly`/`annotationProcessor`）、kotlinx.serialization-json 1.13.0、kotlinx-coroutines-core 1.11.0、Compose Material 3（Compose Multiplatform 1.13.0）、JUnit Jupiter 5.10.1。
-
-### 构建命令速查
-
-```bash
-# 全量测试（所有模块；修改前后必须执行 clean test）
-./gradlew clean test --console=plain
-
-# 仅运行测试（不清理）
-./gradlew test --console=plain
-
-# 构建 Web 控制台（产物写入 engine-server/src/main/resources/static）
-(cd web-console && npm ci && npm run build)
-
-# 打包引擎 fat jar 与独立 Agent 插件 JAR
-./gradlew :aluer:bootJar :agent-plugin:jar --console=plain
-
-# 编译桌面端
-./gradlew :desktop:compileKotlin --console=plain
-
-# 运行桌面端（需图形显示环境）
-java -jar dist/serverguard.jar
-
-# 仅生成两个产物：dist/serverguard.jar 与 dist/serverguard-agent.jar
-./gradlew dist --console=plain
-
-# 清理全部模块构建产物
-./gradlew clean --console=plain
-
-# 构建并打包（含测试与产物）
-./gradlew clean test :aluer:bootJar :agent-plugin:jar --console=plain
-```
-
-如本机 `JAVA_HOME` 未指向 JDK 21，可显式指定：
-
-```bash
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew test --console=plain
-```
-
-### 构建产物
-
-```
-engine-server/build/libs/
-├── serverguard.jar                 # Spring Boot 可执行 fat jar（内嵌 web-console 静态资源）
-└── engine-server-6.0.0-plain.jar   # 未重打包的普通 jar
-
-agent-plugin/build/libs/
-└── serverguard-agent.jar           # 独立 Bukkit/Paper 插件 JAR（协议 v2）
-
-desktop/build/compose/binaries/main/
-└── dist/{serverguard.jar,serverguard-agent.jar}  # 仅两个发布产物
-
-engine-server/src/main/resources/static/
-├── index.html                      # web-console 构建产物（随 bootJar 打入 classpath）
-└── console-assets/                 # Vite 产物目录
-```
-
-### 部署产物说明
-
-- `serverguard.jar` 是 Spring Boot 可执行 JAR（fat jar），包含引擎、全部领域模块与 Web 控制台静态资源，直接通过 `java -jar serverguard.jar` 运行；**不能**作为 Paper 插件加载。
-- `serverguard-agent.jar` 是独立的 Bukkit/Paper 插件 JAR，复制到 Minecraft 服务端 `plugins/` 目录（或由 `AgentDeployService` 自动注入）加载；插件不启动内嵌 Spring。
-- GUI 与 CLI 已合并进单一 `serverguard.jar`（入口 `com.aluer.ServerGuardApplication`），`desktop` Profile 同时启动终端 Spring Shell 与 GUI，`cli`/`server` Profile 仅终端/无头服务；不再产出独立桌面安装包。
-- 配置与 IDE 运行配置：`.idea/runConfigurations/` 提供 Application 调试配置（`dev,desktop` / `dev,cli` / `dev,server`）、Gradle 运行配置（`dist`、`:aluer:bootRun`、Web 控制台构建）与测试配置（All Tests / Clean Test / Engine Tests / Selfhost Tests / Desktop Tests）；在 IntelliJ IDEA 中执行一次 Gradle 项目同步（Reload Gradle Project）即可识别各子模块。
+- `settings.gradle.kts`：25 个模块和依赖仓库；`RepositoriesMode.FAIL_ON_PROJECT_REPOS`。
+- `gradle/libs.versions.toml`：依赖版本。
+- `gradle/wrapper/gradle-wrapper.properties`：Gradle Wrapper。
+- `engine-server/src/main/resources/application-*.yml`：公共配置与 `desktop` / `cli` / `server` / `dev` Profile。

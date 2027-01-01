@@ -27,15 +27,6 @@ spring-shell.log
 # Forensics output
 forensics/
 
-# Frontend node_modules
-frontend/node_modules/
-frontend/dist/
-web-console/node_modules/
-web-console/dist/
-
-# Generated web console build output (use `cd web-console && npm run build` or ./gradlew buildWebConsole)
-engine-server/src/main/resources/static/
-
 # Runtime outputs
 reports/
 forensics/

@@ -74,19 +74,25 @@ object AgentJsonConfig {
     fun write(path: Path, config: AgentConfig) {
         val parent = path.toAbsolutePath().parent
         if (parent != null) Files.createDirectories(parent)
-        val content = json.encodeToString(
-            JsonObject.serializer(),
-            buildJsonObject {
-                put(AgentConfig.KEY_SERVER_URL, config.serverUrl)
-                put(AgentConfig.KEY_TOKEN, config.token)
-                put(AgentConfig.KEY_AGENT_ID, config.agentId)
-                put(AgentConfig.KEY_LOG_OUTBOUND, config.logOutbound)
-                put(AgentConfig.KEY_HEARTBEAT_SECONDS, config.heartbeatSeconds)
-                put(AgentConfig.KEY_RECONNECT_MIN_SECONDS, config.reconnectMinSeconds)
-                put(AgentConfig.KEY_RECONNECT_MAX_SECONDS, config.reconnectMaxSeconds)
-                put(AgentConfig.KEY_QUEUE_CAPACITY, config.queueCapacity)
-            },
-        ) + "\n"
+        // 保留引擎 provisioner 或其他版本写入的未知字段（platform / game-version / loader 等），
+        // 只覆盖 Agent 自己管理的 8 个已知键。
+        val known = buildJsonObject {
+            put(AgentConfig.KEY_SERVER_URL, config.serverUrl)
+            put(AgentConfig.KEY_TOKEN, config.token)
+            put(AgentConfig.KEY_AGENT_ID, config.agentId)
+            put(AgentConfig.KEY_LOG_OUTBOUND, config.logOutbound)
+            put(AgentConfig.KEY_HEARTBEAT_SECONDS, config.heartbeatSeconds)
+            put(AgentConfig.KEY_RECONNECT_MIN_SECONDS, config.reconnectMinSeconds)
+            put(AgentConfig.KEY_RECONNECT_MAX_SECONDS, config.reconnectMaxSeconds)
+            put(AgentConfig.KEY_QUEUE_CAPACITY, config.queueCapacity)
+        }
+        val existing = if (Files.isRegularFile(path)) {
+            runCatching { json.parseToJsonElement(Files.readString(path)) as? JsonObject }.getOrNull()
+        } else null
+        val merged = LinkedHashMap<String, JsonElement>()
+        existing?.forEach { (key, value) -> merged[key] = value }
+        known.forEach { (key, value) -> merged[key] = value }
+        val content = json.encodeToString(JsonObject.serializer(), JsonObject(merged)) + "\n"
         val tmp = path.resolveSibling("${path.fileName}.tmp-${ProcessHandle.current().pid()}-${System.nanoTime()}")
         try {
             Files.writeString(tmp, content)

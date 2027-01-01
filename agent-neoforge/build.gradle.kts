@@ -39,6 +39,10 @@ dependencies {
 }
 
 tasks.named<Jar>("jar") {
+    dependsOn(":agent-common:jar")
+    manifest {
+        attributes("MixinConfigs" to "aluer-agent.mixins.json")
+    }
     archiveFileName.set("aluer-serverutility-agent-neoforge-1.21.1.jar")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from({

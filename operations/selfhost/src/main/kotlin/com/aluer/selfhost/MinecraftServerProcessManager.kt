@@ -38,7 +38,7 @@ data class ServerStopResult(
  */
 open class MinecraftServerProcessManager(
     private val logSink: SelfHostLogSink = Slf4jSelfHostLogSink,
-    private val defaultStartupTimeoutSeconds: Long = 180L,
+    private val defaultStartupTimeoutSeconds: Long = 600L,
     private val donePattern: Regex = DEFAULT_DONE_PATTERN,
 ) {
     private val lifecycleLock = Any()

@@ -104,7 +104,7 @@ fun AcpPage(appState: AppState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Profile 接口返回脱敏数据；启停与 Prompt 通过 /api/acp 调用",
+                    text = "敏感字段以占位值显示，可在下方启动 Agent 或发送提示词。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -121,13 +121,14 @@ fun AcpPage(appState: AppState) {
         val profiles = profilesState.data.orEmpty()
         if (profilesState.error != null && profiles.isNotEmpty()) {
             InlineErrorBanner(
-                message = "刷新 Profile 失败（显示上次数据）：${profilesState.error}",
+                message = "刷新环境配置失败，当前显示上次数据。",
+                details = profilesState.error,
                 onRetry = { appState.refreshCurrent() },
             )
         }
         SectionCard(
             title = "Environment Profiles",
-            subtitle = "GET /api/acp/profiles（密钥字段已由引擎脱敏）",
+            subtitle = "密钥字段已隐藏",
             actions = { Text("${profiles.size} 条", style = MaterialTheme.typography.labelMedium) },
         ) {
             when {
@@ -272,7 +273,8 @@ private fun SystemAgentQuickConnectCard(
         when {
             items.isEmpty() && integrationsState.loading -> LoadingState(text = "正在检测本机 Claude Code / Codex…")
             items.isEmpty() && integrationsState.error != null -> InlineErrorBanner(
-                message = "检测系统 Agent 失败：${integrationsState.error}",
+                message = "检测本机 Agent 失败，请检查安装和网络后重试。",
+                details = integrationsState.error,
                 onRetry = { appState.detectAcpIntegrations() },
             )
             items.isEmpty() -> EmptyState(title = "未检测到系统 Agent", description = "点击“重新检测”重试")
@@ -385,7 +387,7 @@ private fun ProfileDetailCard(detailState: DataState<ProfileInfo>) {
                 KeyValueRow("ACP Agents", detail.acpAgentIds.joinToString(", ").ifBlank { "未配置" })
                 if (detailState.error != null) {
                     Spacer(Modifier.height(AluerSpacing.sm))
-                    InlineErrorBanner(message = "刷新详情失败：${detailState.error}")
+                    InlineErrorBanner(message = "刷新详情失败，请重试。", details = detailState.error)
                 }
             }
         }
@@ -410,10 +412,10 @@ private fun AcpAgentsSection(
     val selectedAgent = agents.firstOrNull { it.agentId == selectedAgentId }
     SectionCard(
         title = "ACP Agents",
-        subtitle = "GET /api/acp/agents · 运行中 ${agents.count { it.running }} / ${agents.size}",
+        subtitle = "运行中 ${agents.count { it.running }} / ${agents.size}",
     ) {
         if (agentsState.error != null) {
-            InlineErrorBanner(message = "刷新 ACP Agent 失败：${agentsState.error}")
+            InlineErrorBanner(message = "刷新 ACP Agent 失败，请重试。", details = agentsState.error)
             Spacer(Modifier.height(AluerSpacing.sm))
         }
         when {
@@ -504,9 +506,9 @@ private fun AcpAgentsSection(
         Spacer(Modifier.height(AluerSpacing.lg))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Spacer(Modifier.height(AluerSpacing.md))
-        Text("启动指定 Profile 下的 Agent", style = MaterialTheme.typography.titleSmall)
+        Text("启动环境配置中的 Agent", style = MaterialTheme.typography.titleSmall)
         Text(
-            text = "POST /api/acp/profiles/{profileId}/agents/{agentId}/start",
+            text = "选择环境配置和 Agent 后启动，运行状态会显示在列表中。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -563,7 +565,7 @@ private fun PromptWorkbench(
 ) {
     SectionCard(
         title = "Prompt 工作台",
-        subtitle = "POST /api/acp/agents/{agentId}/prompt · 同步等待本轮完成",
+        subtitle = "发送后等待本轮回复完成",
     ) {
         OutlinedTextField(
             value = agentId,

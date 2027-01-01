@@ -46,6 +46,19 @@ class TerminalLauncherTest {
     }
 
     @Test
+    fun `macOS 启动脚本写入 PID 文件并 exec 引擎命令`(@TempDir tempDir: Path) {
+        val pidFile = tempDir.resolve("engine.pid")
+        val script = SystemTerminalLauncher.buildMacLaunchScript(
+            command = listOf("java", "-jar", "/opt/My App/aluer.jar"),
+            workingDir = tempDir,
+            pidFile = pidFile,
+        )
+        assertTrue(script.contains("echo \$\$ > '${pidFile}'"))
+        assertTrue(script.contains("exec 'java' '-jar' '/opt/My App/aluer.jar'"))
+        assertTrue(script.contains("cd '${tempDir}'"))
+    }
+
+    @Test
     fun `TTY 强制环境变量与 shellQuote`() {
         assertTrue(TerminalSupport.isTtyAttached(console = null, env = mapOf("ALUER_FORCE_TTY" to "1")))
         assertFalse(TerminalSupport.isTtyAttached(console = null, env = mapOf("ALUER_FORCE_PIPE" to "1", "TERM" to "xterm")))

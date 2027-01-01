@@ -71,7 +71,8 @@ class AgentClientTest {
             )
         },
         val runtime: AgentRuntimeInfo = runtimeInfo,
-        val metrics: AgentHeartbeatMetrics = heartbeatMetrics
+        val metrics: AgentHeartbeatMetrics = heartbeatMetrics,
+        val configListener: (AgentConfig) -> Unit = {}
     ) {
         val scheduler = ManualScheduler()
         val factory = FakeTransportFactory()
@@ -88,7 +89,8 @@ class AgentClientTest {
             heartbeatMetricsProvider = { metrics },
             transportFactory = factory,
             scheduler = scheduler,
-            clock = { now }
+            clock = { now },
+            onConfigUpdated = configListener
         )
 
         /** 调用 connect 并执行异步建连任务，再模拟传输层打开（触发握手） */
@@ -171,6 +173,7 @@ class AgentClientTest {
         assertTrue(payload.capabilities.contains(AgentCapabilities.METRICS))
         assertTrue(payload.capabilities.contains(AgentCapabilities.COMMANDS))
         assertTrue(payload.capabilities.contains(AgentCapabilities.ALERTS))
+        assertTrue(payload.capabilities.contains(AgentCapabilities.CONFIG_SYNC))
     }
 
     @Test
@@ -449,6 +452,39 @@ class AgentClientTest {
         assertTrue(h.handlerCalls.isEmpty())
         assertTrue(h.client.isConnected())
         assertTrue(h.sentEnvelopes(transport).none { it.type == AgentMessageTypes.COMMAND_RESULT })
+    }
+
+    @Test
+    fun `config sync applies hot fields and notifies persistence callback`() {
+        val persisted = mutableListOf<AgentConfig>()
+        val h = Harness(configListener = { persisted += it })
+        val transport = h.startOpenAndAuth()
+
+        transport.simulateText(
+            AgentProtocolJson.encode(
+                AgentProtocolJson.configSync(
+                    "agent-test-1",
+                    buildJsonObject {
+                        put("log-outbound", true)
+                        put("heartbeat-seconds", 30)
+                        put("reconnect-min-seconds", 3)
+                        put("reconnect-max-seconds", 15)
+                        put("queue-capacity", 2)
+                        put("unknown-key", "ignored")
+                    }
+                )
+            )
+        )
+
+        assertTrue(h.client.isAuthenticated())
+        assertEquals(true, h.client.config.logOutbound)
+        assertEquals(30, h.client.config.heartbeatSeconds)
+        assertEquals(3, h.client.config.reconnectMinSeconds)
+        assertEquals(15, h.client.config.reconnectMaxSeconds)
+        assertEquals(2, h.client.config.queueCapacity)
+        assertEquals(30, persisted.lastOrNull()?.heartbeatSeconds)
+        // 仅热参数变化时不应重建连接。
+        assertEquals(1, h.factory.created.size)
     }
 
     // ─── 健壮性 ──────────────────────────────────────────────────

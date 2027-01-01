@@ -94,5 +94,24 @@ class AgentShellCommands(
         pretty(linkedMapOf("status" to "sent", "agentId" to agentId, "requestId" to requestId, "command" to normalized))
     }.getOrElse { "下发命令失败：${it.message ?: it.javaClass.simpleName}" }
 
+    @ShellMethod(key = ["agent config-sync"], value = "向已连接 Agent 下发 CONFIG_SYNC 热配置 JSON")
+    fun configSync(
+        @ShellOption(help = "Agent ID") agentId: String,
+        @ShellOption(help = "配置 JSON 对象，例如 {\"log-outbound\":false,\"heartbeat-seconds\":15}") settingsJson: String,
+    ): String = runCatching {
+        if (registry.getAgent(agentId) == null) return@runCatching "未找到 Agent: $agentId"
+        if (!gateway.isAgentConnected(agentId)) return@runCatching "Agent 未连接: $agentId"
+        val parsed = runCatching { Json.parseToJsonElement(settingsJson) }.getOrElse {
+            return@runCatching "settingsJson 不是合法 JSON: ${it.message}"
+        }
+        val settings = parsed as? JsonObject ?: return@runCatching "settingsJson 必须为 JSON 对象"
+        if (settings.isEmpty()) return@runCatching "settingsJson 不能为空对象"
+        if (settings.size > 64 || settings.values.any { it.toString().length > 2048 }) {
+            return@runCatching "settingsJson 超过大小限制"
+        }
+        if (!gateway.sendConfigSync(agentId, settings)) return@runCatching "配置同步发送失败: $agentId"
+        pretty(linkedMapOf("status" to "sent", "agentId" to agentId, "settingsKeys" to settings.keys.sorted()))
+    }.getOrElse { "发送配置同步失败：${it.message ?: it.javaClass.simpleName}" }
+
     private fun pretty(value: Any?): String = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(value)
 }

@@ -19,22 +19,6 @@ allprojects {
     version = "6.0.0"
 }
 
-// Web 控制台（web-console）构建辅助任务：方便 IDE 与命令行通过 Gradle 统一触发 npm 构建
-tasks.register<Exec>("installWebConsole") {
-    group = "build"
-    description = "Install web console dependencies (npm ci)"
-    workingDir = file("web-console")
-    commandLine("npm", "ci")
-}
-
-tasks.register<Exec>("buildWebConsole") {
-    group = "build"
-    description = "Build Material 3 web console into engine-server static resources"
-    workingDir = file("web-console")
-    commandLine("npm", "run", "build")
-}
-
-
 // 发布产物输出：一键构建主程序（内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物）并复制为唯一产物
 // dist/aluer-serverutility.jar；程序启动/部署时会将内嵌 Agent 自动释放到 <AluerDir>/tools/。
 // 使用 Copy 而非 Sync：dist/ 下可能存在运行期的 data/、server/ 等用户数据，发布任务不得清理。

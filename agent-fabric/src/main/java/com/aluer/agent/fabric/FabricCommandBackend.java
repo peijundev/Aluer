@@ -1,6 +1,7 @@
 package com.aluer.agent.fabric;
 
 import com.aluer.agent.plugin.common.ServerCommandBackend;
+import com.aluer.agent.plugin.common.SpawnRateState;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.server.MinecraftServer;
@@ -22,8 +23,10 @@ final class FabricCommandBackend implements ServerCommandBackend {
 
     private boolean execute(String command) {
         try {
-            server.getCommandManager().executeWithPrefix(server.getCommandSource(), command);
-            return true;
+            var dispatcher = server.getCommandManager().getDispatcher();
+            var parsed = dispatcher.parse(command, server.getCommandSource());
+            int result = dispatcher.execute(parsed);
+            return result > 0;
         } catch (Throwable error) {
             logger.warn("[命令执行] 控制台命令失败 '{}': {}", command, error.getMessage());
             return false;
@@ -77,9 +80,14 @@ final class FabricCommandBackend implements ServerCommandBackend {
 
     @Override
     public boolean setSpawnRate(int rate) {
-        this.spawnRate = rate;
-        logger.info("[命令执行] 生物生成速率设置为 {}", rate);
-        return true;
+        boolean applied = SpawnRateState.setRate(rate, "net.minecraft.entity.SpawnGroup", "getCapacity", "capacity");
+        if (applied) {
+            this.spawnRate = rate;
+            logger.info("[命令执行] 生物生成上限已按速率 {} 调整（x{}）", rate, SpawnRateState.multiplier(rate));
+        } else {
+            logger.warn("[命令执行] 调整生物生成上限失败: rate={}", rate);
+        }
+        return applied;
     }
 
     public int getSpawnRate() {

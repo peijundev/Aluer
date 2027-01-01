@@ -48,6 +48,7 @@ dependencies {
 }
 
 tasks.named<Jar>("jar") {
+    dependsOn(":agent-common:jar")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from({
         agentRuntimeBundle.files

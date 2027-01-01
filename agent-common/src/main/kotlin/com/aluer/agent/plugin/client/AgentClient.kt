@@ -6,6 +6,7 @@ import com.aluer.protocol.agent.AgentAlertPayload
 import com.aluer.protocol.agent.AgentCapabilities
 import com.aluer.protocol.agent.AgentCommandPayload
 import com.aluer.protocol.agent.AgentCommandResultPayload
+import com.aluer.protocol.agent.AgentConfigSyncPayload
 import com.aluer.protocol.agent.AgentEnvelope
 import com.aluer.protocol.agent.AgentErrorPayload
 import com.aluer.protocol.agent.AgentHandshakeAckPayload
@@ -15,6 +16,7 @@ import com.aluer.protocol.agent.AgentMessageTypes
 import com.aluer.protocol.agent.AgentMetricsPayload
 import com.aluer.protocol.agent.AgentProtocolJson
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.slf4j.LoggerFactory
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -86,13 +88,16 @@ class AgentClient(
         JavaWebSocketTransport(listener)
     },
     private val scheduler: AgentScheduler = ExecutorAgentScheduler(),
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /** 配置热更新落地回调（平台用于持久化配置；默认不持久化）。 */
+    private val onConfigUpdated: (AgentConfig) -> Unit = {}
 ) {
 
     private val log = LoggerFactory.getLogger(AgentClient::class.java)
 
     /** 归一化后的配置；agentId 为空时在客户端内部兜底生成 UUID，保证连接 URL 始终合法 */
-    val config: AgentConfig = run {
+    @Volatile
+    var config: AgentConfig = run {
         val normalized = config.normalized()
         if (normalized.agentId.isBlank()) {
             normalized.copy(agentId = UUID.randomUUID().toString())
@@ -100,6 +105,7 @@ class AgentClient(
             normalized
         }
     }
+        private set
 
     /** 对外暴露的 Agent 标识，便于插件日志与命令展示 */
     val agentId: String
@@ -516,10 +522,7 @@ class AgentClient(
                 AgentMessageTypes.HANDSHAKE_ACK -> handleHandshakeAck(gen, envelope)
                 AgentMessageTypes.COMMAND -> handleCommand(envelope)
                 AgentMessageTypes.ERROR -> handleEngineError(gen, envelope)
-                AgentMessageTypes.CONFIG_SYNC -> {
-                    // 当前版本 Agent 尚未实现配置热更新，忽略未知键即可（协议约定未知键由接收方忽略）
-                    log.debug("Agent {} 收到 CONFIG_SYNC，当前版本忽略该载荷", config.agentId)
-                }
+                AgentMessageTypes.CONFIG_SYNC -> handleConfigSync(envelope)
                 else -> {
                     log.info("Agent {} 收到未知类型消息: {}（已忽略）", config.agentId, envelope.type)
                 }
@@ -591,6 +594,96 @@ class AgentClient(
             payload?.requestId ?: envelope.requestId ?: "-"
         )
         handleDisconnect(gen, "引擎错误 $code: $message")
+    }
+
+    /**
+     * 处理引擎下发的配置热更新（CONFIG_SYNC）。
+     *
+     * 已知键按 AgentConfig 规则归一化，未知键由解析器忽略；连接地址/令牌/agentId 变化时
+     * 立即重连，其余参数（心跳/重连/队列/日志开关）热生效并回调平台持久化。
+     */
+    private fun handleConfigSync(envelope: AgentEnvelope) {
+        val payload = try {
+            AgentProtocolJson.decodePayload(AgentConfigSyncPayload.serializer(), envelope.payload)
+        } catch (e: Throwable) {
+            log.warn("Agent {} 无法解析 CONFIG_SYNC 载荷: {}", config.agentId, e.message)
+            return
+        }
+        val current = config
+        val values = LinkedHashMap<String, Any?>()
+        values[AgentConfig.KEY_SERVER_URL] = current.serverUrl
+        values[AgentConfig.KEY_TOKEN] = current.token
+        values[AgentConfig.KEY_AGENT_ID] = current.agentId
+        values[AgentConfig.KEY_LOG_OUTBOUND] = current.logOutbound
+        values[AgentConfig.KEY_HEARTBEAT_SECONDS] = current.heartbeatSeconds
+        values[AgentConfig.KEY_RECONNECT_MIN_SECONDS] = current.reconnectMinSeconds
+        values[AgentConfig.KEY_RECONNECT_MAX_SECONDS] = current.reconnectMaxSeconds
+        values[AgentConfig.KEY_QUEUE_CAPACITY] = current.queueCapacity
+        for ((key, value) in payload.settings) {
+            values[key] = when (value) {
+                is JsonPrimitive -> value.content
+                else -> value.toString()
+            }
+        }
+        val updated = AgentConfig.parse(values) { current.agentId }
+        applyConfigUpdate(updated, "CONFIG_SYNC")
+    }
+
+    /**
+     * 应用新的 Agent 配置（供 CONFIG_SYNC 与本地 /aluer reload 共用）。
+     */
+    fun reconfigure(updated: AgentConfig) {
+        applyConfigUpdate(updated, "reconfigure")
+    }
+
+    private fun applyConfigUpdate(updated: AgentConfig, source: String) {
+        val previous = config
+        val normalized = updated.normalized().let { candidate ->
+            if (candidate.agentId.isBlank()) candidate.copy(agentId = previous.agentId) else candidate
+        }
+        if (normalized == previous) {
+            log.debug("Agent {} 配置未变化（{}）", previous.agentId, source)
+            return
+        }
+        config = normalized
+        log.info(
+            "Agent {} 配置已更新（{}）：heartbeat={}s reconnect={}-{}s queue={} logOutbound={}",
+            normalized.agentId,
+            source,
+            normalized.heartbeatSeconds,
+            normalized.reconnectMinSeconds,
+            normalized.reconnectMaxSeconds,
+            normalized.queueCapacity,
+            normalized.logOutbound
+        )
+        synchronized(stateLock) {
+            reconnectDelaySeconds = reconnectDelaySeconds
+                .coerceIn(normalized.reconnectMinSeconds, normalized.reconnectMaxSeconds)
+        }
+        if (normalized.queueCapacity < previous.queueCapacity) {
+            synchronized(sendLock) {
+                while (pending.size > normalized.queueCapacity) {
+                    pending.removeFirst()
+                }
+            }
+        }
+        val heartbeatChanged = previous.heartbeatSeconds != normalized.heartbeatSeconds
+        if (heartbeatChanged && running && authenticated) {
+            startHeartbeat()
+        }
+        val connectionChanged = previous.serverUrl != normalized.serverUrl ||
+            previous.token != normalized.token ||
+            previous.agentId != normalized.agentId
+        if (connectionChanged && running) {
+            log.info("Agent {} 连接参数已变化，使用新配置重连", normalized.agentId)
+            try {
+                scheduler.schedule(0L) { openConnection() }
+            } catch (e: Throwable) {
+                log.warn("Agent {} 提交配置重连任务失败: {}", normalized.agentId, e.message)
+            }
+        }
+        runCatching { onConfigUpdated(normalized) }
+            .onFailure { log.warn("Agent {} 持久化配置失败: {}", normalized.agentId, it.message) }
     }
 
     /**
@@ -754,12 +847,13 @@ class AgentClient(
         /** 插件版本常量；与 gradle allprojects version / plugin.yml version 保持一致 */
         const val AGENT_VERSION: String = "6.0.0"
 
-        /** 握手声明的能力：事件采集、指标上报、命令执行、告警上报；配置热更新暂未实现故不声明 */
+        /** 握手声明的能力：事件采集、指标上报、命令执行、告警上报与配置热更新。 */
         val SUPPORTED_CAPABILITIES: List<String> = listOf(
             AgentCapabilities.EVENTS,
             AgentCapabilities.METRICS,
             AgentCapabilities.COMMANDS,
-            AgentCapabilities.ALERTS
+            AgentCapabilities.ALERTS,
+            AgentCapabilities.CONFIG_SYNC
         )
 
         /**

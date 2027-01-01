@@ -41,13 +41,27 @@ data class ServerInstanceInfo(
     val addonKind: String = "plugin",
     val addonDirectory: String = "plugins",
     val proxy: Boolean = false,
+    val edition: String = "JAVA",
+    val bedrockTarget: String = "",
+    val capabilities: DeploymentCapabilities? = null,
+    val runtimeKind: String = "",
+    val runtimeSource: String = "",
+    val runtimeVersion: String = "",
+    val runtimePath: String = "",
+    val maintenanceStatus: String = "ACTIVE",
+    val extraPort: Int? = null,
 ) {
     val isReady: Boolean get() = phase.equals("READY", ignoreCase = true)
     val isStopped: Boolean get() = phase.equals("STOPPED", ignoreCase = true)
     val isFailed: Boolean get() = phase.equals("FAILED", ignoreCase = true)
     val isBusy: Boolean get() = activeJob?.status.equals("RUNNING", ignoreCase = true)
     val isRunning: Boolean get() = serverRunning
-    val isInitialized: Boolean get() = eulaAcceptedAt != null && phase !in setOf("NOT_CONFIGURED", "DOWNLOADING", "EULA_PENDING")
+    val isBedrock: Boolean get() = edition.equals("BEDROCK", ignoreCase = true)
+    val isInitialized: Boolean get() = if (isBedrock) {
+        phase.isNotBlank() && phase !in setOf("NOT_CONFIGURED", "INSTALLING", "DOWNLOADING", "FAILED")
+    } else {
+        eulaAcceptedAt != null && phase !in setOf("NOT_CONFIGURED", "DOWNLOADING", "EULA_PENDING")
+    }
 }
 
 data class ServerInstancesPayload(
@@ -168,6 +182,49 @@ data class ServerPlatformOption(
     val addonDirectory: String = "plugins",
     val configFormat: String = "properties",
     val proxy: Boolean = false,
+    val supportsGeyser: Boolean = true,
+    val supportsFloodgate: Boolean = true,
+)
+
+/** 实例 Geyser/Floodgate 状态与自动配置摘要。 */
+data class ServerGeyserInfo(
+    val instanceId: String = "",
+    val platform: String = "",
+    val gameVersion: String = "",
+    val supported: Boolean = false,
+    val unsupportedReason: String? = null,
+    val geyserAvailable: Boolean = false,
+    val geyserUnavailableReason: String? = null,
+    val geyserInstalled: Boolean = false,
+    val geyserVersion: String = "",
+    val geyserFile: String = "",
+    val floodgateSupported: Boolean = false,
+    val floodgateAvailable: Boolean = false,
+    val floodgateUnavailableReason: String? = null,
+    val floodgateInstalled: Boolean = false,
+    val floodgateVersion: String = "",
+    val floodgateFile: String = "",
+    val fabricApiRequired: Boolean = false,
+    val fabricApiInstalled: Boolean = false,
+    val bedrockPort: Int = 19132,
+    val javaPort: Int = 0,
+    val authType: String = "",
+    val configPath: String = "",
+    val floodgateConfigPath: String = "",
+    val serverRunning: Boolean = false,
+    val restartRequired: Boolean = false,
+    val warnings: List<String> = emptyList(),
+    val installing: Boolean = false,
+    val installProgressPercent: Int = 0,
+    val installMessage: String = "",
+    val installError: String? = null,
+    val installLogs: List<String> = emptyList(),
+)
+
+data class ServerGeyserOperation(
+    val status: String = "",
+    val message: String = "",
+    val geyser: ServerGeyserInfo? = null,
 )
 
 data class PlatformVersionOption(
@@ -242,6 +299,15 @@ object ServerModels {
             addonKind = obj.str("addonKind").ifBlank { "plugin" },
             addonDirectory = obj.str("addonDirectory").ifBlank { "plugins" },
             proxy = obj.boolOr("proxy", false),
+            edition = obj.str("edition").ifBlank { state.str("edition") }.ifBlank { "JAVA" },
+            bedrockTarget = obj.str("bedrockTarget").ifBlank { state.str("bedrockTarget") },
+            capabilities = (obj["capabilities"] ?: state["capabilities"])?.let(DeploymentModels::parseCapabilities),
+            runtimeKind = obj.str("runtimeKind").ifBlank { state.str("runtimeKind") },
+            runtimeSource = obj.str("runtimeSource").ifBlank { state.str("runtimeSource") },
+            runtimeVersion = obj.str("runtimeVersion").ifBlank { state.str("runtimeVersion") },
+            runtimePath = obj.str("runtimePath").ifBlank { state.str("runtimePath") },
+            maintenanceStatus = obj.str("maintenanceStatus").ifBlank { "ACTIVE" },
+            extraPort = obj.intOrNull("extraPort") ?: state.intOrNull("extraPort"),
         )
     }
 
@@ -404,8 +470,56 @@ object ServerModels {
                 addonDirectory = obj.str("addonDirectory").ifBlank { "plugins" },
                 configFormat = obj.str("configFormat").ifBlank { "properties" },
                 proxy = obj.boolOr("proxy", false),
+                supportsGeyser = obj.boolOr("supportsGeyser", obj.str("id") != "FORGE"),
+                supportsFloodgate = obj.boolOr("supportsFloodgate", obj.str("id") != "FORGE"),
             )
         }
+    }
+
+    fun parseGeyserStatus(element: JsonElement): ServerGeyserInfo {
+        val obj = element as? JsonObject ?: return ServerGeyserInfo()
+        return ServerGeyserInfo(
+            instanceId = obj.str("instanceId"),
+            platform = obj.str("platform"),
+            gameVersion = obj.str("gameVersion"),
+            supported = obj.boolOr("supported", false),
+            unsupportedReason = obj.text("unsupportedReason"),
+            geyserAvailable = obj.boolOr("geyserAvailable", false),
+            geyserUnavailableReason = obj.text("geyserUnavailableReason"),
+            geyserInstalled = obj.boolOr("geyserInstalled", false),
+            geyserVersion = obj.str("geyserVersion"),
+            geyserFile = obj.str("geyserFile"),
+            floodgateSupported = obj.boolOr("floodgateSupported", false),
+            floodgateAvailable = obj.boolOr("floodgateAvailable", false),
+            floodgateUnavailableReason = obj.text("floodgateUnavailableReason"),
+            floodgateInstalled = obj.boolOr("floodgateInstalled", false),
+            floodgateVersion = obj.str("floodgateVersion"),
+            floodgateFile = obj.str("floodgateFile"),
+            fabricApiRequired = obj.boolOr("fabricApiRequired", false),
+            fabricApiInstalled = obj.boolOr("fabricApiInstalled", false),
+            bedrockPort = obj.intOr("bedrockPort", 19132),
+            javaPort = obj.intOr("javaPort", 0),
+            authType = obj.str("authType"),
+            configPath = obj.str("configPath"),
+            floodgateConfigPath = obj.str("floodgateConfigPath"),
+            serverRunning = obj.boolOr("serverRunning", false),
+            restartRequired = obj.boolOr("restartRequired", false),
+            warnings = obj.strList("warnings"),
+            installing = obj.boolOr("installing", false),
+            installProgressPercent = obj.intOr("installProgressPercent", 0),
+            installMessage = obj.str("installMessage"),
+            installError = obj.text("installError"),
+            installLogs = obj.strList("installLogs"),
+        )
+    }
+
+    fun parseGeyserOperation(element: JsonElement): ServerGeyserOperation {
+        val obj = element as? JsonObject ?: return ServerGeyserOperation()
+        return ServerGeyserOperation(
+            status = obj.str("status"),
+            message = obj.str("message"),
+            geyser = obj["geyser"]?.let { parseGeyserStatus(it) },
+        )
     }
 
     fun parsePlatformVersions(element: JsonElement): PlatformVersionCatalog {

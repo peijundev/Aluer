@@ -17,7 +17,7 @@
 - Java 最低版本由 `PlatformVersionRules` 与上游元数据决定（1.17–1.20.4 → 17，1.20.5–1.21.x → 21，26.x → 25；Velocity 4.x → 25）；缺失时继续由 `ManagedJavaRuntimeManager` 下载托管 Temurin 到 `<AluerDir>/data/java`。
 - 仅同平台可选择新版本/构建切换（保留世界、配置、EULA、插件/模组）；跨平台不原地转换，请新建实例。
 - Velocity 不写入 `eula.txt`，下载完成后直接初始化并进入 `READY`（控制台模式，`supportsRcon=false`）；`velocity.toml` 由 `VelocityConfigStore` 初始化并在服务器配置接口中编辑（`motd`、`online-mode`、`show-max-players`、`player-info-forwarding-mode` 等，`bind` 受保护）。
-- Forge/NeoForge 安装器运行需要网络下载依赖库，安装日志实时进入 GUI/Web 安装终端与 CLI 日志。
+- Forge/NeoForge 安装器运行需要网络下载依赖库，安装日志实时进入桌面安装终端与 CLI 日志；服务模式下远程桌面连接同样可见。
 
 ## 2. 平台目录 API 与 CLI
 
@@ -41,15 +41,32 @@
 - 安全：文件名 basename 与白名单校验、禁止路径穿越/符号链接、`.jar` 扩展名、ZIP 有效性校验、SHA-256、流式上传大小上限（默认 100 MB，可用 `ALUER_ADDON_MAX_UPLOAD_MB` 或系统属性 `aluer.addon.maxUploadMb` 调整，1–2048 MB）、原子写入；Aluer 注入的 Agent JAR（`aluer-serverutility-agent-*.jar`、旧 `serverguard-agent.jar`）标记 `protected/managed`，禁止上传覆盖、启用/禁用、删除。
 - 运行中修改返回 `restartRequired=true`，可传 `restart=true` 自动提交重启任务；CLI 使用 `--restart`。
 - CLI：`server addon list <id>`、`server addon upload <id> <file> [--replace] [--restart]`、`server addon toggle <id> <file> [--restart]`、`server addon remove <id> <file> [--restart]`。
-- GUI（Android Settings 风格“服务器”页）与 Web 控制台服务器页提供文件上传、列表、启用开关、删除与受保护标识。
+- 桌面端“服务器”页（含远程连接模式）提供文件上传、列表、启用开关、删除与受保护标识。
 
-## 4. 多端 Agent 支持状态（如实说明）
+## 4. Agent 支持状态
 
 - **Bukkit / Paper / Purpur / Folia**：现有 `agent-plugin` 已适配并产出 `aluer-serverutility-agent-bukkit.jar`（内嵌于主程序 JAR，启动/部署时释放到 `<AluerDir>/tools/`）。Folia 模式下 `startMetricsTask` 与 `callOnMain` 对 `BukkitScheduler` 不可用进行捕获并反射使用 `AsyncScheduler`/`GlobalRegionScheduler`，失败时降级执行并记录日志；`plugin.yml` 已声明 `folia-supported: true`。
 - **Velocity**：按确认不做 Agent（跨服入口端），管理通过控制台 stdin、`plugins/` 与 `velocity.toml`。
 - **Fabric / Forge / NeoForge**：已提供原生 Agent Mod 模块 `agent-fabric`、`agent-forge`、`agent-neoforge`（当前构建目标 Minecraft 1.21.1，均复用 `agent-common` 协议客户端/配置/命令分发/事件载荷与告警规则）：
   - `agent-fabric` 使用 Fabric Loader + Fabric API（内嵌 `fabric-api-0.116.0+1.21.1`）+ Mixin，覆盖玩家加入/退出/移动/传送/受伤、战斗、聊天、命令、方块破坏/放置、物品栏、实体生成/拾取/钓鱼、区块，以及游戏内 `/aluer*` 命令。
-  - `agent-forge` / `agent-neoforge` 使用 Forge/NeoForge 事件总线，覆盖玩家/战斗/聊天/命令/方块/实体/钓鱼/区块事件与游戏内 `/aluer*` 命令；当前版本未接入物品栏点击/拖拽与告示牌长度拦截事件，后续按事件总线补齐（`TODO(aluer-agent-parity)`）。
+  - `agent-forge` / `agent-neoforge` 使用 Forge/NeoForge 事件总线，并通过服务端数据包 Mixin 补齐移动速度取消、物品栏点击/拖拽与告示牌更新拦截；同时覆盖真实传送、`CAUGHT_ENTITY` 钓鱼与方块事件最终结果，事件/拦截/游戏内命令语义与 Bukkit/Fabric 对齐。
+  - 四端 Agent 统一声明并支持 `CONFIG_SYNC` 热配置（引擎 `POST /api/agents/{id}/config-sync` 或 CLI `agent config-sync`），配置回写保留 provisioner 写入的未知字段。
   - 引擎注入链路：`AgentDeployService.resolvePlatformAgentJar` 按平台与游戏版本优先在 `<AluerDir>/tools/`、`ALUER_AGENT_DIR`/`aluer.agent.dir`、引擎同级 `agents/<platform>/<mc>/` 与各模块 `build/libs` 查找匹配产物；`AgentPluginProvisioner.provisionPlatform` 原子部署到 `mods/` 并写入 `config/aluer-serverutility-agent.json`（0600）；受保护规则按 `aluer-serverutility-agent-*` 前缀阻止上传覆盖/启停/删除；找不到匹配版本产物时记录告警并降级为 RCON/控制台托管。
   - 根构建 `./gradlew dist` 只产出一个自包含发布产物 `dist/aluer-serverutility.jar`；其中内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物及 `aluer/tools/agents.properties` 清单，程序启动或部署时自动释放到 `<AluerDir>/tools/`（默认即当前 Aluer 所在目录旁的 `tools/`，如 `dist/tools/` 或 `/opt/serverguard/tools/`）。其他 Minecraft 版本在未提供匹配构建时继续通过 RCON/控制台托管。
-- 品牌更名：用户可见名称与发布产物为 **Aluer ServerUtility** / `aluer-serverutility.jar`（唯一产物，内嵌全部平台 Agent）；Java 包、`serverguard.*` 配置键、`SERVERGUARD_*` 环境变量、`/api/**` 与数据目录保持兼容。
+- 名称：用户可见名称为 **Aluer ServerUtility**，发布产物为 `aluer-serverutility.jar`，内嵌全部平台 Agent。Java 包、`serverguard.*` 配置键、`SERVERGUARD_*` 环境变量、`/api/**` 和数据目录保留兼容名。
+
+## 5. Geyser / Floodgate 基岩版互通支持
+
+| 平台 | Geyser | Floodgate | 产物目录 | 配置目录 |
+|---|---|---|---|---|
+| Paper/Purpur/Folia/Leaves/Leaf | 支持（Spigot 插件） | 支持（Spigot 插件） | `plugins/` | `plugins/Geyser-Spigot/config.yml` |
+| Velocity | 支持（Velocity 插件） | 支持（Velocity 插件） | `plugins/` | `plugins/Geyser-Velocity/config.yml` |
+| Fabric | 支持（模组，自动补 Fabric API） | 支持（Modrinth 模组） | `mods/` | `config/Geyser-Fabric/config.yml` |
+| NeoForge | 支持（模组） | 支持（Modrinth 模组） | `mods/` | `config/Geyser-NeoForge/config.yml` |
+| Forge | 不支持 | 不支持 | — | — |
+
+Geyser 按平台 loader 与实例游戏版本从 Modrinth 解析，失败时回退官方最新构建并提示兼容性；Floodgate 在 Fabric/NeoForge 使用 Modrinth，在 Spigot/Velocity 使用官方下载 API。`GET /api/server/platforms` 返回的 `supportsGeyser`/`supportsFloodgate` 用于界面展示与校验。
+
+## 6. 基岩版（BE）独立模块
+
+基岩版（BDS / Endstone / PowerNukkitX / Endlink / LeviLamina / PocketMine-MP）与 Java 版逻辑体系完全分开，每个目标独立 Gradle 模块并提供系统兼容性、能力清单与运行时（系统/托管/源码构建）选择。详见 [BEDROCK.md](BEDROCK.md)。

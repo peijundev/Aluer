@@ -117,10 +117,10 @@ fun KpiCard(
     val accent = semantic.colorFor(severityKey)
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusDot(severityKey)
                 Text(
@@ -180,10 +180,10 @@ fun SectionCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -274,7 +274,7 @@ fun DataTable(
     val safeColumns = if (columns.isEmpty()) listOf(TableColumn("内容")) else columns
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -415,8 +415,10 @@ fun EmptyState(
 fun ErrorState(
     message: String,
     modifier: Modifier = Modifier,
+    details: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
+    var showDetails by remember(message, details) { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -435,6 +437,17 @@ fun ErrorState(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+                if (!details.isNullOrBlank()) {
+                    TextButton(onClick = { showDetails = !showDetails }) {
+                        Text(if (showDetails) "收起诊断信息" else "查看诊断信息")
+                    }
+                    if (showDetails) {
+                        Text(
+                            text = details,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        )
+                    }
+                }
             }
             if (onRetry != null) {
                 OutlinedButton(onClick = onRetry) { Text("重试") }
@@ -448,8 +461,10 @@ fun ErrorState(
 fun InlineErrorBanner(
     message: String,
     modifier: Modifier = Modifier,
+    details: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
+    var showDetails by remember(message, details) { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small,
@@ -462,13 +477,25 @@ fun InlineErrorBanner(
             horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
         ) {
             StatusDot("critical", size = 7.dp)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!details.isNullOrBlank()) {
+                    TextButton(onClick = { showDetails = !showDetails }) {
+                        Text(if (showDetails) "收起诊断信息" else "查看诊断信息")
+                    }
+                    if (showDetails) {
+                        Text(
+                            text = details,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        )
+                    }
+                }
+            }
             if (onRetry != null) {
                 TextButton(onClick = onRetry) { Text("重试") }
             }

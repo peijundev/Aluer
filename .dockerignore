@@ -4,14 +4,12 @@
 .idea
 *.iml
 
-# Gradle 与 Node 构建产物/依赖
+# Gradle 构建产物/依赖
 .gradle
 build
 **/build
 kotlin
 .kotlin
-**/node_modules
-web-console/dist
 
 # 运行时产生的本地文件
 forensics
@@ -20,7 +18,7 @@ spring-shell.log
 serverguard
 *.log
 
-# 部署与文档（不影响引擎与 Web 构建）
+# 部署与文档（不影响引擎构建）
 systemd
 docs
 install.sh

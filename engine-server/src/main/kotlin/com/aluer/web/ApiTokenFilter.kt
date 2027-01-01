@@ -35,6 +35,12 @@ class ApiTokenFilter(
         if (!path.startsWith("/api/")) {
             return true
         }
+        // 容器存活/就绪探针无法附带 Bearer 令牌；仅放行最小健康探针，/api/health 仍受保护。
+        if (request.method.equals("GET", ignoreCase = true) &&
+            (path == "/api/health/live" || path == "/api/health/ready")
+        ) {
+            return true
+        }
         // 浏览器跨域预检请求不携带认证头，直接放行由 CORS 处理
         return request.method.equals("OPTIONS", ignoreCase = true)
     }

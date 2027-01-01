@@ -94,7 +94,7 @@
 - 导航栏“日志”入口；页面由 `LogsPage` 实现，状态保存在 `AppState.logs`（上限 5,000 条）。
 - 工具栏：实时流连接状态、Verbose 开关、暂停/继续接收（恢复时从引擎重新拉取历史补齐）、刷新、复制当前过滤结果、清空视图。
 - 筛选：级别下限与来源筛选 chips（带计数）、搜索框（消息/logger/异常栈，高亮匹配文本）。
-- 渲染：`LazyColumn` 虚拟化，等宽字体，固定深色控制台配色（见 `config/design-tokens/material3.json` 的 `logConsole` 节点与 `LogPalette`）：
+- 渲染：`LazyColumn` 虚拟化，等宽字体，固定深色控制台配色（见 `LogPalette`）：
   - 级别色：TRACE 紫灰、DEBUG 蓝、INFO 浅色、WARN 琥珀、ERROR 红；
   - 来源色：引擎/Minecraft/安装器/ACP/桌面各自颜色；
   - 关键词：`ERROR`/`Exception`/`Caused by:`/`Failed`/`失败` 红色加粗；`WARN`/`警告` 琥珀；`Done (`/`SUCCESS`/`校验通过`/`已接管`/`READY` 绿色；URL、IP:端口 青色；`[Aluer...]` 品牌色；搜索匹配黄色高亮；异常栈行整行红色系；
@@ -104,10 +104,5 @@
 ## 7. 已知边界
 
 - 内存环形缓冲仅保留最近 10,000 条引擎日志；更久历史请查看滚动日志文件或 Paper 的 `logs/latest.log`。桌面列表上限 5,000 条。
-- Web 控制台本期未新增日志页；`/api/logs/**` 接口可直接复用（前端可在后续版本增加对应页面）。
-- 日志 SSE 与概览 SSE 使用相同的令牌认证与退避重连策略；断线期间日志由 `afterSeq` 续传或 overflow 后回补历史补齐。
-
-## 8. TODO 位置
-
-- `desktop/src/main/kotlin/com/aluer/desktop/data/LogStreamClient.kt`：如需把公共 SSE 连接循环从 `OverviewStreamClient` 进一步抽取共享，可在此重构。
-- `engine-server/src/main/kotlin/com/aluer/web/LogController.kt`：Web 控制台日志页复用（按需）。
+- 桌面端通过 `/api/logs/history|stream|settings` 获取日志：日志页支持级别/来源筛选、搜索、暂停、Verbose、复制、清空、overflow 回补与自动跟随；远程连接与服务模式同样通过该接口管理远程引擎日志。
+- 日志 SSE 与概览 SSE 使用公共客户端 `SseStreamClient`（令牌认证、指数退避、代际号隔离、`afterSeq` 续传或 overflow 后历史回补）。

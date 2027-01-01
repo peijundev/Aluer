@@ -83,6 +83,9 @@ class WizardShellCommands(
         @ShellOption(value = ["--accept-eula"], defaultValue = "false", help = "明确同意 Minecraft EULA 并继续初始化") acceptEula: Boolean = false,
         @ShellOption(defaultValue = "PAPER", help = "平台：PAPER/PURPUR/FOLIA/VELOCITY/FABRIC/FORGE/NEOFORGE") platform: String = "PAPER",
         @ShellOption(defaultValue = "", help = "loader/build 版本（Fabric loader / Forge / NeoForge；留空用推荐）") loaderVersion: String = "",
+        @ShellOption(value = ["--install-geyser"], defaultValue = "false", help = "同时安装 Geyser 基岩版互通并自动配置") installGeyser: Boolean = false,
+        @ShellOption(value = ["--install-floodgate"], defaultValue = "false", help = "同时安装 Floodgate（需 --install-geyser）") installFloodgate: Boolean = false,
+        @ShellOption(defaultValue = "0", help = "Geyser Bedrock 端口（0 使用默认 19132）") geyserBedrockPort: Int = 0,
     ): String = runCatching {
         val parsedBuild = buildId.trim().takeIf { it.isNotEmpty() }?.let { text ->
             text.toIntOrNull() ?: throw IllegalArgumentException("buildId 必须为整数")
@@ -98,6 +101,9 @@ class WizardShellCommands(
             acceptEula = acceptEula,
             platform = platform.trim().uppercase().ifEmpty { "PAPER" },
             loaderVersion = loaderVersion.trim(),
+            installGeyser = installGeyser,
+            installFloodgate = installFloodgate,
+            geyserBedrockPort = geyserBedrockPort.takeIf { it > 0 },
         )
     }.getOrElse { "安装失败：${it.message ?: it.javaClass.simpleName}" }
 
@@ -135,7 +141,7 @@ class WizardShellCommands(
     @ShellMethod(key = ["selfhost cancel"], value = "取消默认实例正在进行的下载")
     fun cancel(): String = runCatching {
         requireEnabled()
-        if (setupService.cancelDownload()) "已请求取消下载" else "当前没有可取消的下载任务"
+        if (setupService.cancelActiveTask()) "已请求中断当前任务" else "当前没有可中断的任务"
     }.getOrElse { "取消下载失败：${it.message ?: it.javaClass.simpleName}" }
 
     @ShellMethod(key = ["selfhost java-list"], value = "列出本地与 Aluer 托管的 Java 运行时")

@@ -41,6 +41,18 @@ data class ServerInstanceDto(
     val addonKind: String = "plugin",
     val addonDirectory: String = "plugins",
     val proxy: Boolean = false,
+    /** 逻辑体系：JAVA / BEDROCK；旧 JE 实例反序列化后默认 JAVA。 */
+    val edition: String = "JAVA",
+    /** BE 目标 ID（BDS / ENDSTONE / NUKKIT ...）；JE 实例留空。 */
+    val bedrockTarget: String = "",
+    /** BE 目标声明的真实能力清单；JE 实例为 null，继续使用上方 JE 字段。 */
+    val capabilities: com.aluer.protocol.deployment.DeploymentCapabilitiesDto? = null,
+    val runtimeKind: String = "",
+    val runtimeSource: String = "",
+    val runtimeVersion: String = "",
+    val runtimePath: String = "",
+    val maintenanceStatus: String = "ACTIVE",
+    val extraPort: Int? = null,
 )
 
 @Serializable
@@ -86,6 +98,60 @@ data class ServerDownloadRequest(
     val platform: String? = null,
     val gameVersion: String? = null,
     val loaderVersion: String? = null,
+    val installGeyser: Boolean = false,
+    val installFloodgate: Boolean = false,
+    val geyserBedrockPort: Int? = null,
+)
+
+/** 实例 Geyser/Floodgate 安装状态与自动配置摘要。 */
+@Serializable
+data class GeyserStatusDto(
+    val instanceId: String = "",
+    val platform: String = "",
+    val gameVersion: String = "",
+    val supported: Boolean = false,
+    val unsupportedReason: String? = null,
+    val geyserAvailable: Boolean = false,
+    val geyserUnavailableReason: String? = null,
+    val geyserInstalled: Boolean = false,
+    val geyserVersion: String = "",
+    val geyserFile: String = "",
+    val floodgateSupported: Boolean = false,
+    val floodgateAvailable: Boolean = false,
+    val floodgateUnavailableReason: String? = null,
+    val floodgateInstalled: Boolean = false,
+    val floodgateVersion: String = "",
+    val floodgateFile: String = "",
+    val fabricApiRequired: Boolean = false,
+    val fabricApiInstalled: Boolean = false,
+    val bedrockPort: Int = 19132,
+    val javaPort: Int = 0,
+    val authType: String = "",
+    val configPath: String = "",
+    val floodgateConfigPath: String = "",
+    val serverRunning: Boolean = false,
+    val restartRequired: Boolean = false,
+    val warnings: List<String> = emptyList(),
+    val installing: Boolean = false,
+    val installProgressPercent: Int = 0,
+    val installMessage: String = "",
+    val installError: String? = null,
+    val installLogs: List<String> = emptyList(),
+)
+
+@Serializable
+data class GeyserInstallRequest(
+    val floodgate: Boolean = false,
+    val bedrockPort: Int? = null,
+    val restart: Boolean = false,
+)
+
+@Serializable
+data class GeyserOperationResponse(
+    val status: String = "ok",
+    val message: String = "",
+    val geyser: GeyserStatusDto? = null,
+    val jobId: String? = null,
 )
 
 @Serializable
@@ -233,6 +299,8 @@ data class ServerPlatformDto(
     val configFormat: String = "properties",
     val proxy: Boolean = false,
     val playerActions: List<String> = emptyList(),
+    val supportsGeyser: Boolean = true,
+    val supportsFloodgate: Boolean = true,
 )
 
 @Serializable

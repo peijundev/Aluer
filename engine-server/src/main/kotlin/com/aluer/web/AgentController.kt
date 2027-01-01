@@ -58,6 +58,11 @@ class AgentController(
         val parameters: Map<String, Any?> = emptyMap()
     )
 
+    /** 请求体：向指定 Agent 下发 CONFIG_SYNC 热配置。 */
+    data class AgentConfigSyncRequest(
+        val settings: Map<String, Any?> = emptyMap()
+    )
+
     @GetMapping
     fun listAgents(): Map<String, Any?> {
         val agents = registry.listAgents()
@@ -128,6 +133,36 @@ class AgentController(
                 "agentId" to agentId,
                 "requestId" to requestId,
                 "command" to command
+            )
+        )
+    }
+
+    @PostMapping("/{agentId}/config-sync")
+    fun sendConfigSync(
+        @PathVariable agentId: String,
+        @RequestBody request: AgentConfigSyncRequest
+    ): ResponseEntity<Map<String, Any?>> {
+        if (request.settings.isEmpty()) {
+            return failure(HttpStatus.BAD_REQUEST, "settings 不能为空")
+        }
+        if (request.settings.size > 64 || request.settings.values.any { it.toString().length > 2048 }) {
+            return failure(HttpStatus.BAD_REQUEST, "settings 超过大小限制")
+        }
+        if (registry.getAgent(agentId) == null) {
+            return failure(HttpStatus.NOT_FOUND, "未找到 Agent: $agentId")
+        }
+        if (!gateway.isAgentConnected(agentId)) {
+            return failure(HttpStatus.CONFLICT, "Agent 未连接: $agentId")
+        }
+        val settings = toJsonObject(request.settings)
+        if (!gateway.sendConfigSync(agentId, settings)) {
+            return failure(HttpStatus.BAD_GATEWAY, "配置同步发送失败: $agentId")
+        }
+        return ResponseEntity.ok(
+            linkedMapOf(
+                "status" to "sent",
+                "agentId" to agentId,
+                "settingsKeys" to settings.keys.sorted()
             )
         )
     }

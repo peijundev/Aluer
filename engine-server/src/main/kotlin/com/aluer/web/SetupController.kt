@@ -248,6 +248,9 @@ class SetupController(
         val serverPort = parseOptionalInt(body["serverPort"]) ?: 25565
         val rconPort = parseOptionalInt(body["rconPort"]) ?: 25575
         val javaPath = body["javaPath"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val installGeyser = parseOptionalBoolean(body["installGeyser"]) ?: false
+        val installFloodgate = parseOptionalBoolean(body["installFloodgate"]) ?: false
+        val geyserBedrockPort = parseOptionalInt(body["geyserBedrockPort"])
         val result = setupService.startDownload(
             DownloadRequestDto(
                 version = version,
@@ -259,6 +262,9 @@ class SetupController(
                 javaPath = javaPath,
                 platform = platform,
                 loaderVersion = loaderVersion,
+                installGeyser = installGeyser,
+                installFloodgate = installFloodgate,
+                geyserBedrockPort = geyserBedrockPort,
             ),
         )
         val response = linkedMapOf<String, Any?>(
@@ -271,7 +277,7 @@ class SetupController(
     @PostMapping("/api/setup/download/cancel")
     fun cancelDownload(): ResponseEntity<Map<String, Any?>> {
         requireEnabled()
-        val cancelled = setupService.cancelDownload()
+        val cancelled = setupService.cancelActiveTask()
         return ResponseEntity.ok(
             linkedMapOf(
                 "status" to "ok",
@@ -320,6 +326,18 @@ class SetupController(
         null -> null
         is Number -> value.toInt()
         is String -> value.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+        else -> null
+    }
+
+    private fun parseOptionalBoolean(value: Any?): Boolean? = when (value) {
+        null -> null
+        is Boolean -> value
+        is Number -> value.toInt() != 0
+        is String -> when (value.trim().lowercase()) {
+            "true", "1", "yes", "y", "on" -> true
+            "false", "0", "no", "n", "off", "" -> false
+            else -> null
+        }
         else -> null
     }
 

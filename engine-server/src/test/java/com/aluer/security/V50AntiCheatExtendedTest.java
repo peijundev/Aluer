@@ -23,7 +23,7 @@ import com.aluer.anticheat.world.AntiFastBreakService;
  *   AntiFastBreakService  — 快速破坏检测
  *   AntiElytraFlyService  — 鞘翅飞行加速检测
  *
- * 由于 V5.0 服务类尚未实现，本测试内联检测逻辑直接验证算法正确性。
+ * 使用内联生产数据场景验证对应反作弊服务类的算法与阈值行为。
  * 每个模块 3 个测试（正常/异常/边界），共 18 个测试用例。
  */
 class V50AntiCheatExtendedTest {

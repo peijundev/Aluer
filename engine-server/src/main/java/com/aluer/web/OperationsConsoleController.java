@@ -84,7 +84,7 @@ public class OperationsConsoleController {
     @PostMapping("/kernel/pulse")
     public Map<String, Object> pulseKernel(@RequestBody(required = false) TriggerRequest request) {
         String trigger = request == null || request.trigger() == null || request.trigger().isBlank()
-            ? "web-console"
+            ? "desktop"
             : request.trigger().trim();
         return aluerKernelEngine.runKernelPulse(trigger).toMap();
     }
@@ -92,7 +92,7 @@ public class OperationsConsoleController {
     @PostMapping("/healing/run")
     public Map<String, Object> runHealing(@RequestBody(required = false) TriggerRequest request) {
         String trigger = request == null || request.trigger() == null || request.trigger().isBlank()
-            ? "web-console"
+            ? "desktop"
             : request.trigger().trim();
         return aluerSelfHealingOrchestrator.runHealingCycle(trigger).toMap();
     }
@@ -180,7 +180,7 @@ public class OperationsConsoleController {
                 ));
                 case "quarantine-ip" -> ResponseEntity.ok(networkThreatFusionService.quarantineIP(
                     request.ip(),
-                    "web-console",
+                    "desktop",
                     request.reason() == null || request.reason().isBlank() ? "Quick action quarantine" : request.reason()
                 ));
                 default -> failure(HttpStatus.BAD_REQUEST, "未知 quick action: " + action);

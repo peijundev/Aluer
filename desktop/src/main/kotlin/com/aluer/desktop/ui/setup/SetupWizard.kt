@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -53,18 +54,27 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aluer.desktop.config.DesktopSettings
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.data.EulaDocument
 import com.aluer.desktop.data.JavaRuntime
 import com.aluer.desktop.data.PlatformLoaderCatalog
 import com.aluer.desktop.data.PlatformVersionCatalog
 import com.aluer.desktop.data.PlatformVersionOption
+import com.aluer.desktop.data.ServerGeyserInfo
 import com.aluer.desktop.data.ServerPlatformOption
+import com.aluer.desktop.data.SetupJob
 import com.aluer.desktop.data.SetupStatus
 import com.aluer.desktop.state.AppState
+import com.aluer.desktop.state.DeploymentWizardMode
+import com.aluer.desktop.state.JeAddDeploymentInfo
+import com.aluer.desktop.ui.deployment.BedrockDeploymentWizard
 import com.aluer.desktop.state.DataState
+import com.aluer.desktop.state.RemoteConnectOutcome
 import com.aluer.desktop.ui.AluerSpacing
+import com.aluer.desktop.ui.CanvasProgressBar
 import com.aluer.desktop.ui.ErrorState
+import com.aluer.desktop.ui.InlineErrorBanner
 import com.aluer.desktop.ui.JavaRuntimeSelector
 import com.aluer.desktop.ui.LoadingState
 import com.aluer.desktop.ui.SectionCard
@@ -77,13 +87,26 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.system.exitProcess
 
-private enum class WizardStep { WELCOME, PLATFORM, REMOTE, VERSION, DOWNLOADING, EULA, INITIALIZING, DONE }
+private enum class WizardStep { EDITION, BEDROCK, WELCOME, PLATFORM, REMOTE, VERSION, DOWNLOADING, EULA, INITIALIZING, DONE, ADD_DEPLOYING }
 
 private fun formatSize(bytes: Long?): String {
     if (bytes == null || bytes <= 0) return "-"
     val mb = bytes / (1024.0 * 1024.0)
     return String.format(Locale.ROOT, "%.1f MB", mb)
 }
+
+/**
+ * 部署向导默认安装目录解析。
+ *
+ * 远程部署时目录属于远程主机，缺失默认值时必须留空交给远程引擎解析，
+ * 不能回退到客户端本机的 AluerPaths 目录。
+ */
+internal fun wizardDefaultServerDir(
+    defaultsServerDir: String?,
+    remoteTarget: Boolean,
+    localFallback: () -> String,
+): String = defaultsServerDir?.takeIf { it.isNotBlank() }
+    ?: if (remoteTarget) "" else localFallback()
 
 /**
  * 首次启动部署向导。
@@ -93,23 +116,33 @@ private fun formatSize(bytes: Long?): String {
  * 按平台能力展示 EULA 或自动跳过 → 初始化/Agent 注入/启动/RCON 或控制台接管 → 完成进入控制台。
  */
 @Composable
-fun SetupWizard(appState: AppState) {
+fun SetupWizard(
+    appState: AppState,
+    mode: DeploymentWizardMode = DeploymentWizardMode.FIRST_RUN,
+    onDone: (String) -> Unit = { appState.finishJeAddDeployment(it) },
+    onCancel: (() -> Unit)? = null,
+) {
+    val settings by appState.settings.collectAsState()
     val setupState by appState.setupStatus.collectAsState()
     val platformsState by appState.serverPlatforms.collectAsState()
     val versionsState by appState.platformVersions.collectAsState()
     val loadersState by appState.platformLoaders.collectAsState()
     val javaRuntimesState by appState.serverJavaRuntimes.collectAsState()
+    val geyserAvailabilityState by appState.geyserAvailability.collectAsState()
     val eulaState by appState.eula.collectAsState()
     val logsState by appState.logs.collectAsState()
     val busyActions by appState.busyActions.collectAsState()
     val scope = rememberCoroutineScope()
 
-    // 进入部署向导即直接展示服务端品牌选择（入口/连接已有引擎仍可通过“返回”或“连接已有引擎”访问）
-    var step by remember { mutableStateOf(WizardStep.PLATFORM) }
+    // 部署向导入口：先选择 Java Edition（JE）或 Bedrock Edition（BE），两套逻辑互不互通
+    var step by remember { mutableStateOf(WizardStep.EDITION) }
+    var jeSelected by remember { mutableStateOf(false) }
     var selectedPlatformId by remember { mutableStateOf("") }
     var autoHandledNoEula by remember { mutableStateOf(false) }
     val status = setupState.data
     val selectedPlatform = platformsState.data?.firstOrNull { it.id == selectedPlatformId }
+    val remoteTarget = settings.launchMode == DesktopSettings.MODE_REMOTE &&
+        !DesktopSettings.isLoopbackUrl(settings.engineUrl)
 
     LaunchedEffect(Unit) {
         appState.startLogStreaming()
@@ -122,13 +155,37 @@ fun SetupWizard(appState: AppState) {
     }
 
     LaunchedEffect(status?.platform) {
-        if (selectedPlatformId.isBlank() && !status?.platform.isNullOrBlank()) {
+        if (mode == DeploymentWizardMode.FIRST_RUN && jeSelected && selectedPlatformId.isBlank() && !status?.platform.isNullOrBlank()) {
             selectedPlatformId = status?.platform.orEmpty()
         }
     }
 
-    // 由服务端状态机驱动步骤恢复/自动推进。
+    if (step == WizardStep.BEDROCK) {
+        BedrockDeploymentWizard(
+            appState = appState,
+            firstRun = mode == DeploymentWizardMode.FIRST_RUN,
+            onBack = {
+                appState.clearDeploymentTask()
+                step = WizardStep.EDITION
+            },
+            onDone = { instanceId ->
+                appState.finishBedrockDeployment(instanceId, firstRun = mode == DeploymentWizardMode.FIRST_RUN)
+            },
+            onCancel = {
+                appState.clearDeploymentTask()
+                if (mode == DeploymentWizardMode.ADD_INSTANCE) {
+                    (onCancel ?: { appState.closeDeploymentWizard() })()
+                } else {
+                    step = WizardStep.EDITION
+                }
+            },
+        )
+        return
+    }
+
+    // 由服务端状态机驱动步骤恢复/自动推进；新增实例与 BE 流程不依赖默认 JE 状态机。
     LaunchedEffect(status?.phase, status?.platform, status?.gameVersion) {
+        if (mode != DeploymentWizardMode.FIRST_RUN || !jeSelected) return@LaunchedEffect
         val phase = status?.phase?.uppercase().orEmpty()
         when (phase) {
             "DOWNLOADING", "INSTALLING" -> step = WizardStep.DOWNLOADING
@@ -177,12 +234,46 @@ fun SetupWizard(appState: AppState) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 WizardHeader(step = step)
+                if (remoteTarget) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "当前目标引擎：${settings.engineUrl}（远程主机）· 部署、下载与初始化将在远程引擎执行",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 when (step) {
+                    WizardStep.EDITION -> EditionStep(
+                        status = status,
+                        loading = setupState.loading,
+                        error = setupState.error,
+                        mode = mode,
+                        onSelectJava = {
+                            jeSelected = true
+                            step = WizardStep.PLATFORM
+                            appState.loadServerPlatforms()
+                        },
+                        onSelectBedrock = { step = WizardStep.BEDROCK },
+                        onSelectRemote = { step = WizardStep.REMOTE },
+                        onRetry = { appState.refreshSetupStatus() },
+                        onCancel = {
+                            if (mode == DeploymentWizardMode.ADD_INSTANCE) {
+                                (onCancel ?: { appState.closeDeploymentWizard() })()
+                            }
+                        },
+                    )
                     WizardStep.WELCOME -> WelcomeStep(
                         appState = appState,
                         setupState = setupState,
                         onRefresh = { appState.refreshSetupStatus() },
                         onSelectSelfHost = {
+                            jeSelected = true
                             step = WizardStep.PLATFORM
                             appState.loadServerPlatforms()
                         },
@@ -191,9 +282,9 @@ fun SetupWizard(appState: AppState) {
                     WizardStep.PLATFORM -> PlatformStep(
                         platformsState = platformsState,
                         selectedId = selectedPlatformId,
-                        status = status,
+                        status = if (mode == DeploymentWizardMode.ADD_INSTANCE) null else status,
                         onSelect = { selectedPlatformId = it },
-                        onBack = { step = WizardStep.WELCOME },
+                        onBack = { step = WizardStep.EDITION },
                         onSelectRemote = { step = WizardStep.REMOTE },
                         onRetry = { appState.loadServerPlatforms() },
                         onNext = { platform ->
@@ -205,7 +296,17 @@ fun SetupWizard(appState: AppState) {
                     )
                     WizardStep.REMOTE -> RemoteConnectStep(
                         appState = appState,
-                        onBack = { step = WizardStep.WELCOME },
+                        onBack = { step = WizardStep.EDITION },
+                        onConnected = { outcome ->
+                            if (outcome.needsDeployment) {
+                                jeSelected = true
+                                selectedPlatformId = outcome.setupStatus?.platform.orEmpty()
+                                autoHandledNoEula = false
+                                step = WizardStep.PLATFORM
+                                appState.loadServerPlatforms()
+                                appState.refreshSetupStatus()
+                            }
+                        },
                     )
                     WizardStep.VERSION -> VersionStep(
                         appState = appState,
@@ -214,21 +315,40 @@ fun SetupWizard(appState: AppState) {
                         versionsState = versionsState,
                         loadersState = loadersState,
                         javaRuntimesState = javaRuntimesState,
+                        geyserAvailabilityState = geyserAvailabilityState,
+                        remoteTarget = remoteTarget,
                         busy = "setup-download" in busyActions,
                         onBack = { step = WizardStep.PLATFORM },
-                        onDownload = { platformId, gameVersion, loaderVersion, serverDir, memoryMb, serverPort, rconPort, javaPath ->
+                        onDownload = { platformId, gameVersion, loaderVersion, serverDir, memoryMb, serverPort, rconPort, javaPath, installGeyser, installFloodgate, geyserPort ->
                             autoHandledNoEula = false
-                            step = WizardStep.DOWNLOADING
-                            appState.startSelfHostDownload(
-                                version = gameVersion,
-                                serverDir = serverDir,
-                                memoryMb = memoryMb,
-                                serverPort = serverPort,
-                                rconPort = rconPort,
-                                javaPath = javaPath,
-                                platform = platformId,
-                                loaderVersion = loaderVersion,
-                            )
+                            if (mode == DeploymentWizardMode.ADD_INSTANCE) {
+                                step = WizardStep.ADD_DEPLOYING
+                                appState.startJeAddInstanceDeployment(
+                                    platformId = platformId,
+                                    platformName = selectedPlatform?.displayName ?: platformId,
+                                    gameVersion = gameVersion,
+                                    loaderVersion = loaderVersion,
+                                    memoryMb = memoryMb,
+                                    serverPort = serverPort,
+                                    rconPort = rconPort.takeIf { rconPort > 0 },
+                                    javaPath = javaPath,
+                                )
+                            } else {
+                                step = WizardStep.DOWNLOADING
+                                appState.startSelfHostDownload(
+                                    version = gameVersion,
+                                    serverDir = serverDir,
+                                    memoryMb = memoryMb,
+                                    serverPort = serverPort,
+                                    rconPort = rconPort,
+                                    javaPath = javaPath,
+                                    platform = platformId,
+                                    loaderVersion = loaderVersion,
+                                    installGeyser = installGeyser,
+                                    installFloodgate = installFloodgate,
+                                    geyserBedrockPort = geyserPort,
+                                )
+                            }
                         },
                     )
                     WizardStep.DOWNLOADING -> DownloadStep(
@@ -258,6 +378,25 @@ fun SetupWizard(appState: AppState) {
                         status = status,
                         platform = selectedPlatform,
                     )
+                    WizardStep.BEDROCK -> Unit
+                    WizardStep.ADD_DEPLOYING -> JeAddDeployStep(
+                        appState = appState,
+                        logs = logsState.entries,
+                        platformName = selectedPlatform?.displayName ?: "Java Edition",
+                        onBack = {
+                            appState.cancelJeAddDeployment()
+                            step = WizardStep.VERSION
+                        },
+                        onDone = { instanceId -> onDone(instanceId) },
+                        onCancel = {
+                            appState.abortJeAddDeployment()
+                            if (mode == DeploymentWizardMode.ADD_INSTANCE) {
+                                (onCancel ?: { appState.closeDeploymentWizard() })()
+                            } else {
+                                step = WizardStep.PLATFORM
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -267,31 +406,30 @@ fun SetupWizard(appState: AppState) {
 @Composable
 private fun WizardHeader(step: WizardStep) {
     val stepIndex = when (step) {
+        WizardStep.EDITION, WizardStep.BEDROCK -> 0
         WizardStep.WELCOME -> 0
         WizardStep.REMOTE -> 0
         WizardStep.PLATFORM -> 0
         WizardStep.VERSION -> 1
-        WizardStep.DOWNLOADING -> 2
+        WizardStep.DOWNLOADING, WizardStep.ADD_DEPLOYING -> 2
         WizardStep.EULA -> 3
         WizardStep.INITIALIZING -> 4
         WizardStep.DONE -> 5
     }
-    val labels = listOf("选择品牌", "选择版本", "下载安装", "EULA", "初始化接管", "完成")
+    val labels = listOf("选择服务端", "选择版本", "下载", "同意 EULA", "启动并连接", "完成")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Image(
                 painter = painterResource("logo.png"),
                 contentDescription = "Aluer",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.size(34.dp),
             )
             Column {
-                Text("Aluer ServerUtility 部署", style = MaterialTheme.typography.titleLarge)
+                Text("部署 Minecraft 服务端", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "选择服务端品牌与版本，自动下载、配置、启动并接管服务端",
+                    "选择服务端类型和版本，下载后由 Aluer 完成配置与启动",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -322,6 +460,185 @@ private fun WizardHeader(step: WizardStep) {
 }
 
 @Composable
+private fun EditionStep(
+    status: SetupStatus?,
+    loading: Boolean,
+    error: String?,
+    mode: DeploymentWizardMode,
+    onSelectJava: () -> Unit,
+    onSelectBedrock: () -> Unit,
+    onSelectRemote: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        when {
+            status == null && loading -> LoadingState(modifier = Modifier.fillMaxWidth(), text = "正在连接 Aluer 引擎…")
+            status == null && error != null -> ErrorState(
+                message = "无法读取部署状态。请确认引擎已启动，然后重试。",
+                details = error,
+                modifier = Modifier.fillMaxWidth(),
+                onRetry = onRetry,
+            )
+        }
+        Text(
+            if (mode == DeploymentWizardMode.FIRST_RUN) "选择要部署的 Minecraft 版本体系" else "新建实例：选择 Java Edition 或 Bedrock Edition",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            "JE 与 BE 的版本、运行时、插件/Mod 与协议体系互不互通；部署前会按实际系统检查兼容性，只显示目标真正支持的能力。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val engineReady = status?.enabled == true
+        if (status != null && !engineReady) {
+            InlineErrorBanner(message = "当前引擎未启用服务端部署功能，请从 Aluer 桌面端启动或在配置中开启部署功能。")
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SectionCard(
+                title = "Java Edition（JE）",
+                subtitle = "Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge",
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Java 服务端与代理体系：使用 Java 运行时、plugins/mods、RCON、Agent、EULA 与 JE 协议生态。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(enabled = engineReady, onClick = onSelectJava) { Text("进入 Java Edition 部署") }
+                }
+            }
+            SectionCard(
+                title = "Bedrock Edition（BE）",
+                subtitle = "BDS / Endstone / PowerNukkitX / Endlink / LeviLamina / PocketMine-MP",
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "基岩版服务端与代理体系：各目标独立模块、独立运行时（native / Python / PHP / Java / lip），先检测系统兼容性，再按能力清单显示功能。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(enabled = engineReady, onClick = onSelectBedrock) { Text("进入 Bedrock Edition 部署") }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (mode == DeploymentWizardMode.FIRST_RUN) {
+                OutlinedButton(onClick = onSelectRemote, enabled = !loading) { Text("连接已有引擎") }
+                TextButton(onClick = onRetry, enabled = !loading) { Text("重新检测引擎") }
+            } else {
+                OutlinedButton(onClick = onCancel) { Text("取消新建实例") }
+                TextButton(onClick = onRetry, enabled = !loading) { Text("重新检测引擎") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JeAddDeployStep(
+    appState: AppState,
+    logs: List<LogEntry>,
+    platformName: String,
+    onBack: () -> Unit,
+    onDone: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val state by appState.jeAddDeployment.collectAsState()
+    val info: JeAddDeploymentInfo? = state?.data
+    val loading = state?.loading == true
+    val entries = remember(logs, info?.instanceId) {
+        logs.filter { it.fields["instanceId"] == info?.instanceId }.takeLast(500)
+    }
+    SectionCard(
+        title = "部署 Java Edition 实例",
+        subtitle = "${platformName} · 新增实例部署进度（实例创建、下载与初始化）",
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when {
+                info == null && loading -> LoadingState(text = "正在创建实例并提交下载任务…", modifier = Modifier.fillMaxWidth())
+                info == null -> LoadingState(text = "等待部署状态…", modifier = Modifier.fillMaxWidth())
+                else -> {
+                    CanvasProgressBar(progress = info.progressPercent / 100f)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeverityBadge(
+                            when {
+                                info.terminal && info.success -> "可进入实例"
+                                info.terminal -> "失败"
+                                else -> "进行中"
+                            },
+                            when {
+                                info.terminal && info.success -> "success"
+                                info.terminal -> "critical"
+                                else -> "info"
+                            },
+                        )
+                        Text(
+                            "${info.phase} · ${info.progressPercent}% · ${info.message}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (info.error.isNotBlank()) {
+                        InlineErrorBanner(message = "部署未完成。", details = info.error)
+                    }
+                    val job = SetupJob(
+                        jobId = info.instanceId,
+                        phase = info.phase,
+                        status = when {
+                            info.terminal && info.success -> "SUCCEEDED"
+                            info.terminal -> "FAILED"
+                            else -> "RUNNING"
+                        },
+                        progress = info.progressPercent / 100.0,
+                        progressPercent = info.progressPercent,
+                        message = info.message,
+                        error = info.error,
+                    )
+                    InstallerConsole(
+                        entries = entries,
+                        title = "Aluer JE Instance · ${info.instanceId.ifBlank { "creating" }}",
+                        job = job,
+                        height = 280.dp,
+                        emptyText = if (info.terminal) "任务没有更多日志" else "等待实例输出…",
+                    )
+                    if (info.phase.equals("EULA_PENDING", true)) {
+                        Text(
+                            "下载已完成；进入实例后需在服务器页同意 Minecraft EULA 才会继续初始化。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val current = info
+        when {
+            current == null -> OutlinedButton(onClick = onCancel) { Text("取消") }
+            !current.terminal -> {
+                Text("正在部署，中断会回滚尚未完成的实例。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onCancel) { Text("中断部署") }
+            }
+            current.success -> {
+                Button(onClick = { onDone(current.instanceId) }) { Text("进入实例") }
+                OutlinedButton(onClick = { onBack() }) { Text("再建一个（返回版本选择）") }
+            }
+            else -> {
+                OutlinedButton(onClick = onBack) { Text("返回版本选择") }
+                OutlinedButton(onClick = onCancel) { Text("关闭向导") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun WelcomeStep(
     appState: AppState,
     setupState: com.aluer.desktop.state.DataState<SetupStatus>,
@@ -339,10 +656,11 @@ private fun WelcomeStep(
         when {
             status == null && setupState.loading -> LoadingState(
                 modifier = Modifier.fillMaxWidth(),
-                text = "正在连接本地引擎（Spring Boot 引擎终端应已打开）…",
+                text = "正在连接 Aluer 引擎…",
             )
             status == null && setupState.error != null -> ErrorState(
-                message = "无法读取自托管状态：${setupState.error}",
+                message = "无法读取部署状态。请确认引擎已启动，然后重试。",
+                details = setupState.error,
                 modifier = Modifier.fillMaxWidth(),
                 onRetry = onRefresh,
             )
@@ -353,17 +671,17 @@ private fun WelcomeStep(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             SectionCard(
-                title = "部署本地服务端",
-                subtitle = "支持 Paper、Purpur、Folia、Leaves、Leaf、Velocity、Fabric、Forge、NeoForge；按所选品牌下载安装、配置并自动接管。",
+                title = "部署服务端（当前引擎）",
+                subtitle = "在当前引擎（本机或已连接的远程引擎）上支持 Paper、Purpur、Folia、Leaves、Leaf、Velocity、Fabric、Forge、NeoForge；按所选品牌下载安装、配置并自动接管。",
                 modifier = Modifier.weight(1f),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = when {
                             status == null -> "等待引擎就绪…"
-                            !status.enabled -> "当前引擎未启用自托管功能（需由桌面本地启动器启动，或设置 SERVERGUARD_SELFHOST_ENABLED=true）。"
+                            !status.enabled -> "当前引擎未启用服务端部署功能。请从 Aluer 桌面端启动，或在服务端开启部署功能后重试。"
                             status.isReady -> "检测到已部署的服务端（${status.platform} ${status.gameVersion.ifBlank { status.paperVersion }}，${status.serverDir}）。"
-                            else -> "下一步选择服务端品牌（Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge）。"
+                            else -> "下一步选择服务端类型（Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge）。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -371,7 +689,7 @@ private fun WelcomeStep(
                     Button(
                         onClick = onSelectSelfHost,
                         enabled = status?.enabled == true,
-                    ) { Text(if (status?.isReady == true) "查看 / 重新部署" else "选择服务端品牌") }
+                    ) { Text(if (status?.isReady == true) "查看或重新部署" else "选择服务端类型") }
                 }
             }
             SectionCard(
@@ -449,9 +767,9 @@ private fun PlatformStep(
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("选择服务端品牌", style = MaterialTheme.typography.titleMedium)
+                Text("选择服务端类型", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "选择要部署到本机的 Minecraft 服务端或跨服代理；不同品牌对应不同的插件/模组目录、配置格式与 Agent 支持。",
+                    "选择要部署到当前引擎的 Minecraft 服务端或跨服代理；不同品牌对应不同的插件/模组目录、配置格式与 Agent 支持。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -461,7 +779,8 @@ private fun PlatformStep(
         when {
             platformsState.loading && platforms.isEmpty() -> LoadingState(text = "正在加载服务端平台目录…", modifier = Modifier.fillMaxWidth())
             platformsState.error != null && platforms.isEmpty() -> ErrorState(
-                message = "加载平台目录失败：${platformsState.error}",
+                message = "加载服务端列表失败，请检查网络后重试。",
+                details = platformsState.error,
                 modifier = Modifier.fillMaxWidth(),
                 onRetry = onRetry,
             )
@@ -505,16 +824,17 @@ private fun PlatformStep(
                                         if (platform.proxy) SeverityBadge("代理", "info")
                                     }
                                     Text(platform.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (platform.supportsRcon) SeverityBadge("RCON", "success")
-                                        if (platform.supportsAgent) SeverityBadge("Agent", "info")
-                                        if (platform.requiresEula) SeverityBadge("EULA", "warning")
-                                        SeverityBadge(
-                                            if (platform.addonKind == "mod") "mods/" else "plugins/",
-                                            "neutral",
-                                        )
-                                        SeverityBadge(if (platform.configFormat == "toml") "velocity.toml" else "server.properties", "neutral")
-                                    }
+                                    val capabilityText = listOf(
+                                        if (platform.supportsRcon) "RCON 可用" else "仅控制台",
+                                        if (platform.supportsAgent) "支持 Agent" else "无 Agent",
+                                        if (platform.requiresEula) "需要同意 EULA" else "无需 EULA",
+                                        if (platform.addonKind == "mod") "mods/" else "plugins/",
+                                    ).joinToString(" · ")
+                                    Text(
+                                        text = capabilityText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -533,14 +853,18 @@ private fun PlatformStep(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onBack) { Text("返回") }
             Button(enabled = selected != null, onClick = { selected?.let(onNext) }) {
-                Text("下一步：${selected?.displayName ?: "选择品牌"} 版本")
+                Text("下一步：${selected?.displayName ?: "选择服务端"} 版本")
             }
         }
     }
 }
 
 @Composable
-private fun RemoteConnectStep(appState: AppState, onBack: () -> Unit) {
+private fun RemoteConnectStep(
+    appState: AppState,
+    onBack: () -> Unit,
+    onConnected: (RemoteConnectOutcome) -> Unit,
+) {
     val settings by appState.settings.collectAsState()
     var url by remember { mutableStateOf(settings.engineUrl) }
     var token by remember { mutableStateOf(settings.token) }
@@ -552,7 +876,7 @@ private fun RemoteConnectStep(appState: AppState, onBack: () -> Unit) {
 
     SectionCard(
         title = "连接已有引擎",
-        subtitle = "输入远程引擎地址与访问令牌（Bearer Token，可留空）",
+        subtitle = "输入远程引擎地址与访问令牌；地址和令牌会显示在服务端启动日志中，旧本地引擎可留空令牌",
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -567,7 +891,7 @@ private fun RemoteConnectStep(appState: AppState, onBack: () -> Unit) {
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it; error = null },
-                label = { Text("访问令牌（可选）") },
+                label = { Text("访问令牌（远程引擎必填；旧本地引擎可留空）") },
                 singleLine = true,
                 visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = { TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "隐藏" else "显示") } },
@@ -603,18 +927,18 @@ private fun RemoteConnectStep(appState: AppState, onBack: () -> Unit) {
                         testing = true
                         error = null
                         scope.launch {
-                            when (val probe = appState.testConnection(url, token)) {
-                                is ConnectionProbe.Success -> {
-                                    val ok = appState.completeRemoteOnboarding(url, token)
-                                    if (!ok) error = "保存连接设置失败"
-                                }
-                                is ConnectionProbe.Failure -> error = probe.message
+                            val outcome = appState.connectRemoteEngine(url, token)
+                            if (outcome.ok) {
+                                message = outcome.message
+                                onConnected(outcome)
+                            } else {
+                                error = outcome.message
                             }
                             testing = false
                         }
                     },
                     enabled = !testing,
-                ) { Text("连接并进入控制台") }
+                ) { Text(if (testing) "正在连接…" else "连接并继续") }
             }
         }
     }
@@ -628,9 +952,11 @@ private fun VersionStep(
     versionsState: DataState<PlatformVersionCatalog>,
     loadersState: DataState<PlatformLoaderCatalog>,
     javaRuntimesState: DataState<List<JavaRuntime>>,
+    geyserAvailabilityState: DataState<ServerGeyserInfo>,
+    remoteTarget: Boolean,
     busy: Boolean,
     onBack: () -> Unit,
-    onDownload: (String, String, String, String, Int, Int, Int, String) -> Unit,
+    onDownload: (String, String, String, String, Int, Int, Int, String, Boolean, Boolean, Int?) -> Unit,
 ) {
     val platformId = platform?.id ?: "PAPER"
     val displayName = platform?.displayName ?: "Paper"
@@ -642,8 +968,13 @@ private fun VersionStep(
                 .thenByDescending { versionSortKey(it.version) },
         )
     }
-    val defaultDir = status?.defaults?.serverDir?.takeIf { it.isNotBlank() }
-        ?: AluerPaths.instanceDir(AluerPaths.DEFAULT_INSTANCE_ID).toString()
+    // 远程部署时目录属于远端主机：优先使用远程状态返回的默认目录，缺失时留空由远程引擎决定，
+    // 绝不能回退到客户端本机的 AluerPaths 目录。
+    val defaultDir = wizardDefaultServerDir(
+        defaultsServerDir = status?.defaults?.serverDir,
+        remoteTarget = remoteTarget,
+        localFallback = { AluerPaths.instanceDir(AluerPaths.DEFAULT_INSTANCE_ID).toString() },
+    )
     var selectedVersion by remember(platformId) { mutableStateOf("") }
     var selectedLoader by remember(platformId) { mutableStateOf("") }
     var serverDir by remember { mutableStateOf(defaultDir) }
@@ -652,7 +983,15 @@ private fun VersionStep(
     var rconPortText by remember { mutableStateOf((status?.defaults?.rconPort ?: 25575).toString()) }
     var javaPath by remember { mutableStateOf("") }
     var showAdvanced by remember { mutableStateOf(false) }
+    var installGeyser by remember(platformId) { mutableStateOf(false) }
+    var installFloodgate by remember(platformId) { mutableStateOf(false) }
+    var geyserPortText by remember { mutableStateOf("19132") }
     var localError by remember { mutableStateOf<String?>(null) }
+    val geyserSupported = platform?.supportsGeyser ?: (platformId != "FORGE")
+    val floodgateSupported = platform?.supportsFloodgate ?: (platformId != "FORGE")
+    val geyserAvailability = geyserAvailabilityState.data?.takeIf {
+        it.platform.equals(platformId, ignoreCase = true) && it.gameVersion == selectedVersion
+    }
     val loaderCatalog = loadersState.data?.takeIf {
         (it.platform.isBlank() || it.platform.equals(platformId, ignoreCase = true)) && it.gameVersion == selectedVersion
     }
@@ -673,6 +1012,21 @@ private fun VersionStep(
     }
     LaunchedEffect(platformId, selectedVersion) {
         if (selectedVersion.isNotBlank()) appState.loadPlatformLoaders(platformId, selectedVersion, false)
+    }
+    LaunchedEffect(platformId, selectedVersion, geyserSupported) {
+        if (geyserSupported && selectedVersion.isNotBlank()) {
+            appState.loadGeyserAvailability(platformId, selectedVersion)
+        }
+    }
+    LaunchedEffect(geyserAvailability?.geyserAvailable, geyserAvailability?.floodgateAvailable) {
+        if (geyserAvailability != null) {
+            if (!geyserAvailability.geyserAvailable) {
+                installGeyser = false
+                installFloodgate = false
+            } else if (!geyserAvailability.floodgateAvailable) {
+                installFloodgate = false
+            }
+        }
     }
     LaunchedEffect(loaderCatalog, selectedVersion, selectedLoader) {
         if (selectedVersion.isNotBlank() && loaderCatalog != null && loaders.isNotEmpty()) {
@@ -699,7 +1053,8 @@ private fun VersionStep(
         when {
             versionsState.loading && versionCatalog == null -> LoadingState(modifier = Modifier.fillMaxWidth(), text = "正在加载 $displayName 版本目录…")
             versionsState.error != null && versionCatalog == null -> ErrorState(
-                message = "加载 $displayName 版本失败：${versionsState.error}",
+                message = "加载 $displayName 版本失败，请检查网络后重试。",
+                details = versionsState.error,
                 modifier = Modifier.fillMaxWidth(),
                 onRetry = { appState.loadPlatformVersions(platformId, false) },
             )
@@ -793,10 +1148,9 @@ private fun VersionStep(
                             Text("选择构建 / 加载器", style = MaterialTheme.typography.titleSmall)
                             when {
                                 loadersState.loading && loaderCatalog == null -> Text("正在加载构建 / 加载器…", style = MaterialTheme.typography.bodySmall)
-                                loadersState.error != null && loaderCatalog == null -> Text(
-                                    "加载构建 / 加载器失败：${loadersState.error}",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
+                                loadersState.error != null && loaderCatalog == null -> InlineErrorBanner(
+                                    message = "加载构建 / 加载器失败，请检查网络后重试。",
+                                    details = loadersState.error,
                                 )
                                 loaders.isEmpty() -> Text("没有可用的构建 / 加载器", style = MaterialTheme.typography.bodySmall)
                                 else -> Surface(
@@ -853,7 +1207,12 @@ private fun VersionStep(
                         OutlinedTextField(
                             value = serverDir,
                             onValueChange = { serverDir = it; localError = null },
-                            label = { Text("服务端安装目录") },
+                            label = {
+                                Text(
+                                    if (remoteTarget) "服务端安装目录（远程主机路径，留空使用远程默认目录）"
+                                    else "服务端安装目录",
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -886,6 +1245,97 @@ private fun VersionStep(
                                     )
                                 }
                             }
+                        }
+                        if (geyserSupported) {
+                            val geyserInstallAllowed = geyserAvailability?.geyserAvailable != false
+                            val floodgateInstallAllowed = floodgateSupported && geyserAvailability?.floodgateAvailable != false
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (geyserAvailabilityState.loading && geyserAvailability == null) {
+                                    Text(
+                                        "正在解析 Geyser/Floodgate 兼容版本…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (geyserAvailability != null && !geyserAvailability.geyserAvailable) {
+                                    Text(
+                                        "当前版本暂无可用 Geyser：${geyserAvailability.geyserUnavailableReason ?: "上游无兼容构建"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Checkbox(
+                                        checked = installGeyser && geyserInstallAllowed,
+                                        enabled = geyserInstallAllowed,
+                                        onCheckedChange = {
+                                            installGeyser = it && geyserInstallAllowed
+                                            if (!installGeyser) installFloodgate = false
+                                            localError = null
+                                        },
+                                    )
+                                    Column {
+                                        Text("安装 Geyser（基岩版互通）", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "自动下载匹配版本并配置 Bedrock 端口、Java 地址/端口与正版验证方式",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (installGeyser) {
+                                    if (geyserAvailability != null && !geyserAvailability.floodgateAvailable) {
+                                        Text(
+                                            "Floodgate 当前不可用：${geyserAvailability.floodgateUnavailableReason ?: "无兼容版本"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Checkbox(
+                                            checked = installFloodgate && floodgateInstallAllowed,
+                                            enabled = floodgateInstallAllowed,
+                                            onCheckedChange = { installFloodgate = it && floodgateInstallAllowed },
+                                        )
+                                        Text(
+                                            when {
+                                                !floodgateSupported -> "${displayName} 当前不支持 Floodgate"
+                                                geyserAvailability != null && !geyserAvailability.floodgateAvailable ->
+                                                    "Floodgate 暂不适用于当前版本"
+                                                else -> "同时安装 Floodgate（正版服允许基岩玩家加入）"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (floodgateInstallAllowed) MaterialTheme.colorScheme.onSurface
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = geyserPortText,
+                                        onValueChange = { geyserPortText = it.filter(Char::isDigit); localError = null },
+                                        label = { Text("Geyser Bedrock 端口") },
+                                        supportingText = {
+                                            Text(
+                                                if (installFloodgate && floodgateSupported) "将自动设置 auth-type=floodgate"
+                                                else "将按服务器正版验证设置自动写入 auth-type",
+                                            )
+                                        },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                "${displayName} 上游没有 Geyser/Floodgate 产物，无法安装基岩版互通。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         val requiredJava = selectedVersionInfo?.javaMinimum ?: loaderCatalog?.javaMinimum
                         JavaRuntimeSelector(
@@ -933,7 +1383,7 @@ private fun VersionStep(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onBack) { Text("返回选择品牌") }
+            OutlinedButton(onClick = onBack) { Text("返回选择服务端") }
             Button(
                 enabled = !busy && selectedVersion.isNotBlank() && status?.enabled != false,
                 onClick = {
@@ -952,13 +1402,23 @@ private fun VersionStep(
                     }
                     val javaTooOld = minJava != null && selectedRuntime != null &&
                         selectedRuntime.majorVersion in 1 until minJava
+                    val geyserPort = geyserPortText.toIntOrNull()
+                    val geyserAvailableNow = geyserAvailability?.geyserAvailable != false
+                    val floodgateAvailableNow = floodgateSupported && geyserAvailability?.floodgateAvailable != false
+                    val floodgateSelected = installGeyser && installFloodgate && floodgateAvailableNow
                     when {
                         selectedVersion.isBlank() -> localError = "请选择 $displayName 版本"
-                        serverDir.isBlank() -> localError = "安装目录不能为空"
+                        !remoteTarget && serverDir.isBlank() -> localError = "安装目录不能为空"
                         memory == null || memory < 256 -> localError = "内存至少 256 MB"
                         serverPort == null || serverPort !in 1..65535 -> localError = "服务器端口必须在 1–65535 之间"
                         rconPort !in 1..65535 -> localError = "RCON 端口必须在 1–65535 之间"
                         platform?.supportsRcon != false && serverPort == rconPort -> localError = "服务器端口与 RCON 端口不能相同"
+                        installGeyser && !geyserSupported -> localError = "$displayName 不支持 Geyser"
+                        installGeyser && !geyserAvailableNow -> localError =
+                            "当前版本暂无可用 Geyser：${geyserAvailability?.geyserUnavailableReason ?: "无兼容构建"}"
+                        installGeyser && (geyserPort == null || geyserPort !in 1..65535) -> localError = "Geyser Bedrock 端口必须在 1–65535 之间"
+                        installGeyser && geyserPort == serverPort -> localError = "Geyser Bedrock 端口不能与服务器端口相同"
+                        installGeyser && platform?.supportsRcon != false && geyserPort == rconPort -> localError = "Geyser Bedrock 端口不能与 RCON 端口相同"
                         javaTooOld -> localError = "所选 Java ${selectedRuntime?.majorVersion} 低于 $displayName $selectedVersion 要求的 Java ≥ $minJava"
                         else -> onDownload(
                             platformId,
@@ -969,6 +1429,9 @@ private fun VersionStep(
                             serverPort,
                             rconPort,
                             javaPath.trim(),
+                            installGeyser,
+                            floodgateSelected,
+                            if (installGeyser) geyserPort else null,
                         )
                     }
                 },
@@ -978,7 +1441,7 @@ private fun VersionStep(
                     "VELOCITY" -> "下载并初始化代理"
                     else -> "下载并继续"
                 }
-                Text(if (busy) "正在提交…" else action)
+                Text(if (busy) "正在创建任务…" else action)
             }
         }
     }
@@ -1053,20 +1516,29 @@ private fun DownloadStep(
         )
         if (failed) {
             ErrorState(
-                message = status?.lastError?.ifBlank { setupState.error ?: "下载失败" } ?: "下载失败",
+                message = "下载失败，请查看诊断信息后重试。",
+                details = status?.lastError?.ifBlank { setupState.error ?: "未知错误" },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(
                 onClick = onBack,
-                enabled = !status?.isBusy.orFalse() && "setup-download-cancel" !in busyActions,
+                enabled = !status?.isBusy.orFalse() && "setup-task-interrupt" !in busyActions,
             ) { Text("返回选择版本") }
             if (status?.isBusy == true) {
                 OutlinedButton(
-                    onClick = { appState.cancelDownload() },
-                    enabled = "setup-download-cancel" !in busyActions,
-                ) { Text(if (installing) "取消安装" else "取消下载") }
+                    onClick = { appState.interruptSetupTask() },
+                    enabled = "setup-task-interrupt" !in busyActions,
+                ) {
+                    Text(
+                        when {
+                            "setup-task-interrupt" in busyActions -> "正在中断…"
+                            installing -> "中断安装"
+                            else -> "中断下载"
+                        },
+                    )
+                }
             }
             if (failed) {
                 OutlinedButton(onClick = { appState.refreshSetupStatus() }) { Text("重新检查状态") }
@@ -1106,7 +1578,8 @@ private fun EulaStep(
             when {
                 eulaState.loading && eula == null -> LoadingState(modifier = Modifier.fillMaxSize(), text = "正在获取官方 EULA 文本…")
                 eulaState.error != null && eula == null -> ErrorState(
-                    message = "获取 EULA 失败：${eulaState.error}",
+                    message = "获取 EULA 失败，请检查网络后重试。",
+                    details = eulaState.error,
                     modifier = Modifier.padding(16.dp),
                     onRetry = { appState.loadEula() },
                 )
@@ -1248,11 +1721,20 @@ private fun ProvisionStep(
         )
         if (failed) {
             ErrorState(
-                message = status?.lastError?.ifBlank { "初始化失败" } ?: "初始化失败",
+                message = "初始化失败，请查看诊断信息后重试。",
+                details = status?.lastError?.ifBlank { "未知错误" },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val running = phase == "INITIALIZING" || phase == "STARTING_SERVER" || phase == "CONNECTING_RCON" ||
+                status?.activeJob?.status.equals("RUNNING", ignoreCase = true)
+            if (running) {
+                OutlinedButton(
+                    onClick = { appState.interruptSetupTask() },
+                    enabled = "setup-task-interrupt" !in busyActions,
+                ) { Text(if ("setup-task-interrupt" in busyActions) "正在中断…" else "中断初始化") }
+            }
             if (failed) {
                 Button(
                     onClick = { appState.retryInitialize() },

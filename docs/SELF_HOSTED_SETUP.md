@@ -27,7 +27,7 @@ serverguard:
     state-path: ${SERVERGUARD_SELFHOST_STATE:}
     server-dir-default: ${SERVERGUARD_SELFHOST_DIR:}
     default-memory-mb: 2048
-    startup-timeout-seconds: 180
+    startup-timeout-seconds: 600
     rcon-timeout-seconds: 30
 ```
 
@@ -64,13 +64,13 @@ serverguard:
 
 1. **目录与 EULA**：校验 `serverDir`（新实例默认 `<Aluer 所在目录>/server/<instanceId>`，`default` 实例为 `<Aluer目录>/server/default`；兼容显式 `server-dir-default` / `SERVERGUARD_SELFHOST_DIR` 覆盖，规范化、拒绝根目录/系统目录、可写检查）；写入 `eula.txt`（包含同意时间说明与 `eula=true`）。`POST /api/setup/eula/decline` 不写 `eula.txt`、不初始化。每个实例独立同意 EULA；版本切换保留已同意 EULA。
 2. **`server.properties`**：`ServerPropertiesStore` 保留已有注释、顺序和未知键，覆盖写入 `server-port`、`enable-rcon=true`、`rcon.port`、`rcon.password`（`SecureRandom` 生成强密码）。
-3. **Agent 插件注入**：`AgentPluginProvisioner` 调用现有 `AgentDeployService.resolveAgentJar()`/`deployTo(serverDir, "serverguard-agent.jar")` 复制插件并校验 SHA-256；同时写入/合并 `serverDir/plugins/AluerServerGuard/config.yml`：
+3. **Agent 注入**：`AgentPluginProvisioner` 通过 `AgentDeployService` 从内嵌产物中选择与平台、版本匹配的 Agent（Bukkit 插件或 Fabric/Forge/NeoForge 模组），写入对应服务端目录并校验 SHA-256；Bukkit 平台同时写入/合并 `serverDir/plugins/AluerServerGuard/config.yml`：
    - `server-url: ws://127.0.0.1:<enginePort>/agent/v2`（端口由 `EnginePortProvider` 读取当前 Web 服务器实际端口；后续每次启动 `SelfHostedBootstrap` 会同步该地址）；
    - `token`：`agentToken`（自动生成 UUID/随机令牌并持久化+脱敏）；
    - `agent-id`：生成的稳定 UUID；
    - 其余键保留原值或使用 `AgentConfig` 默认值（`log-outbound`、心跳/重连/队列参数）。
 4. **运行时配置**：更新 `ServerGuardConfig` 的 `minecraft.workingDir`、`agentJarPath`、`agentToken`、`autoInject` 与 `rcon.enabled/host/port/password`，使 `MinecraftAgentGateway`、`AgentDeployService`、`RconClient` 与监控模块立即使用新配置。
-5. **启动 Paper**：`MinecraftServerProcessManager` 使用 `ProcessBuilder(javaPath, -Xms<mem>M, -Xmx<mem>M, -jar, jarName, nogui)` 在 `serverDir` 启动；stdout/stderr 合并读取并逐行发布到 `EngineLogHub`（`source=minecraft`）；等待匹配 `Done (…)! For help, type "help"`（默认超时 180 秒）；保留 stdin 写入；退出/超时给出含日志摘要的错误。
+5. **启动 Paper**：`MinecraftServerProcessManager` 使用 `ProcessBuilder(javaPath, -Xms<mem>M, -Xmx<mem>M, -jar, jarName, nogui)` 在 `serverDir` 启动；stdout/stderr 合并读取并逐行发布到 `EngineLogHub`（`source=minecraft`）；等待匹配 `Done (…)! For help, type "help"`（默认超时 600 秒（10 分钟））；保留 stdin 写入；退出/超时给出含日志摘要的错误。
 6. **RCON 接管**：`RconTakeoverService` 使用上述 host/port/password 通过 `RconClient` 重试连接（默认总超时 30 秒，间隔 500ms），认证成功后执行 `list` 验证可用性，记录接管日志与审计事件，并在服务端运行期间维持连接/重连。
 7. **Agent 上线确认**：轮询 `MinecraftAgentGateway.isAgentConnected(agentId)`（默认等待约 15 秒）；成功记录上线，超时记录警告并保留“已注入、待上线”状态，不阻断向导完成。
 8. **READY**：状态持久化为 `READY` 并通知订阅者。
@@ -98,7 +98,7 @@ serverguard:
 | `GET /api/setup/java/runtimes?refresh=false` | 检测并列出可用于自托管部署的系统 Java 与 Aluer 托管 Java（`runtimes`、`managedJavaRoot`）；`refresh=true` 强制重新扫描 |
 | `GET /api/setup/paper/versions` | Fill v3 版本目录（`versions`、`javaRuntimes`、`selectedJava`、`preferredVersion`、`recommendedVersion`） |
 | `GET /api/setup/paper/versions/{version}/builds` | 指定版本的 build 列表（含下载 URL、大小、SHA-256） |
-| `POST /api/setup/selfhost/download` | 请求体 `{version, buildId?, serverDir, memoryMb, serverPort, rconPort, javaPath?}`；返回 202 `{jobId, state}` |
+| `POST /api/setup/selfhost/download` | 请求体 `{version, buildId?, serverDir, memoryMb, serverPort, rconPort, javaPath?, installGeyser?, installFloodgate?, geyserBedrockPort?}`；返回 202 `{jobId, state}` |
 | `POST /api/setup/download/cancel` | 取消当前下载并清理临时文件 |
 | `GET /api/setup/eula` | 获取官方 EULA 正文（`sourceUrl`、`fetchedAt`、`text`；带本地缓存） |
 | `POST /api/setup/eula/agree` | 写入 `eula.txt` 并自动启动初始化任务，返回 202 状态 |
@@ -117,9 +117,46 @@ serverguard:
 - 路径和端口参数在服务端校验；进程命令使用参数列表 `ProcessBuilder(List<String>)`，不经过 shell 拼接。
 - 下载 URL 与校验值仅取 PaperMC Fill v3 响应；校验失败不落地最终 JAR。
 
-## 9. 已知边界与 TODO
+## 9. 已知边界
 
 - 真实 Paper 1.21.1 服务端的端到端打靶（含首次世界生成、插件加载、客户端连接）需在具备网络和显示环境的手工验证中完成；自动测试使用测试替身/本地 HTTP 与假进程。
 - Paper 最新版本可能要求高于 Java 21 的运行时；向导以 Fill 元数据 `java.version.minimum` 为准禁用不兼容版本或允许选择更高版本 Java。
 - 受管 Paper 进程与桌面客户端生命周期绑定：关闭 Aluer 会优雅停止服务端；如需独立守护进程部署，请继续使用 systemd/容器方式运行引擎与 Minecraft 服务端。
-- TODO 位置：`operations/selfhost/src/main/kotlin/com/aluer/selfhost/` 中真实联网 Paper 端到端验证标记、`desktop/.../TerminalLauncher.kt` 的 macOS 终端回收标记。
+- 自托管状态文件、下载缓存、托管 Java 与实例目录均位于 `<AluerDir>/data`、`<AluerDir>/server/<id>` 及系统临时缓存；macOS Terminal.app 启动的内嵌引擎通过 PID 文件跟踪并在停止/退出时回收。
+
+## 10. Geyser / Floodgate 基岩版互通（可选）
+
+部署向导与 `selfhost install` 可在安装服务端 JAR 之后、进入 `EULA_PENDING` 之前可选安装并自动配置 Geyser，`installFloodgate=true` 时同时安装 Floodgate。
+
+- 部署请求字段：`installGeyser`、`installFloodgate`、`geyserBedrockPort?`（默认 19132；不能与服务器/RCON 端口冲突；`installFloodgate` 必须同时 `installGeyser`）。
+- 上游解析（`operations/selfhost/geyser/GeyserCatalogClient`）：
+  - Geyser 优先通过 Modrinth 按平台 loader 与实例游戏版本解析，失败时回退 GeyserMC 官方最新构建并记录兼容性警告；
+  - Floodgate 在 Fabric/NeoForge 通过 Modrinth 按游戏版本解析，在 Spigot/Velocity 使用官方 API（官方接口不按游戏版本筛选，会产生提示）；
+  - Fabric 缺少 Fabric API 时自动安装匹配游戏版本的 Modrinth `fabric-api`；
+  - 下载缓存位于 `<serverDir>/.aluer/cache/geyser/`，校验 SHA-256/SHA-512 与大小后原子复制。
+- 平台目录与配置：
+
+| 平台 | Geyser / Floodgate 文件 | 配置目录 |
+|---|---|---|
+| Paper/Purpur/Folia/Leaves/Leaf | `plugins/Geyser-Spigot.jar`、`plugins/floodgate-spigot.jar` | `plugins/Geyser-Spigot/config.yml` |
+| Velocity | `plugins/Geyser-Velocity.jar`、`plugins/floodgate-velocity.jar` | `plugins/Geyser-Velocity/config.yml` |
+| Fabric | `mods/Geyser-Fabric.jar`、`mods/Floodgate-Fabric.jar`（+ `fabric-api-*.jar`） | `config/Geyser-Fabric/config.yml` |
+| NeoForge | `mods/Geyser-NeoForge.jar`、`mods/Floodgate-NeoForge.jar` | `config/Geyser-NeoForge/config.yml` |
+| Forge | 不支持（上游无产物，向导/API 明确拒绝） | — |
+
+- `config.yml` 使用 SnakeYAML 合并：只更新 `bedrock.port`、`java`（旧版为 `remote`）段的 `auth-type` 与同服 `address=127.0.0.1`/`port=实例端口`，保留其他自定义配置项；Velocity 不写 Java 连接地址/端口。未安装 Floodgate 时按 `server.properties`/`velocity.toml` 的 `online-mode` 自动选择 `online` 或 `offline`，安装 Floodgate 时为 `floodgate`。
+- Floodgate 首次启动生成 `key.pem`，Aluer 不生成/覆盖该密钥；首次启动后若 Geyser 未连接基岩玩家，重启一次服务端即可。
+- 部署阶段安装失败会使当前安装任务失败并保留日志，已下载的服务端 JAR 可用于重试；取消下载会清理 `.part` 临时文件且不写入半安装插件。
+
+## 11. 无头服务模式与远程桌面初始化
+
+无头服务器可使用 `SVC=1` 启动服务模式：
+
+```bash
+SVC=1 java -jar aluer-serverutility.jar
+```
+
+- 自动进入 `server` Profile，关闭 GUI/交互式 Shell，默认监听 `0.0.0.0:8080`（`SERVER_ADDRESS`/`SERVER_PORT` 可覆盖）并启用自托管（`SERVERGUARD_SELFHOST_ENABLED` 可显式关闭）。
+- 未配置 `SERVERGUARD_API_TOKEN`（或 `serverguard.dashboard.api-token`）时，首次启动生成随机令牌并持久化到 `<AluerDir>/data/state/service-token`（0600），重启复用；启动完成后在标准输出打印远程引擎地址、访问令牌与连接步骤。
+- 另一台机器打开 Aluer 桌面端，在首次向导或设置页选择“连接已有引擎”，填写日志中的地址与访问令牌。若远程引擎尚未初始化且启用了自托管，向导会继续执行平台/版本/Java/EULA/下载/初始化流程；所有路径、Java 检测、下载与启动均在远程主机完成，不会使用客户端本机默认目录。
+- 远程已有受管实例时直接进入服务器管理；连接设置保存在客户端 `data/desktop-settings.json`，重启后继续使用远程目标。

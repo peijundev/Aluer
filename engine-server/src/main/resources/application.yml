@@ -317,7 +317,7 @@ serverguard:
     state-path: ${SERVERGUARD_SELFHOST_STATE:}
     server-dir-default: ${SERVERGUARD_SELFHOST_DIR:}
     default-memory-mb: 2048
-    startup-timeout-seconds: 180
+    startup-timeout-seconds: 600
     rcon-timeout-seconds: 30
     # 推荐版本留空 = 自动推荐与可用 Java 兼容的最新稳定版
     preferred-version: ""

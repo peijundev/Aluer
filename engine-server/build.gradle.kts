@@ -51,6 +51,13 @@ dependencies {
     implementation(project(":operations:cli"))
     implementation(project(":operations:deploy"))
     implementation(project(":operations:selfhost"))
+    implementation(project(":operations:bedrock:common"))
+    implementation(project(":operations:bedrock:bds"))
+    implementation(project(":operations:bedrock:levilamina"))
+    implementation(project(":operations:bedrock:endstone"))
+    implementation(project(":operations:bedrock:nukkit"))
+    implementation(project(":operations:bedrock:pocketmine"))
+    implementation(project(":operations:bedrock:endlink"))
     // 合并 GUI（Compose Desktop）与 CLI/引擎为单一 Aluer 本体 JAR
     implementation(project(":desktop"))
 

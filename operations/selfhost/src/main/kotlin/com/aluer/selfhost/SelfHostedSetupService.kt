@@ -3,6 +3,9 @@ package com.aluer.selfhost
 import com.aluer.config.ServerGuardConfig
 import com.aluer.protocol.log.LogLevels
 import com.aluer.protocol.server.ServerPlatform
+import com.aluer.selfhost.geyser.GeyserInstallOptions
+import com.aluer.selfhost.geyser.GeyserInstallReport
+import com.aluer.selfhost.geyser.GeyserProvisioner
 import com.aluer.selfhost.platform.PlatformArtifactDownloader
 import com.aluer.selfhost.platform.PlatformCatalogService
 import com.aluer.protocol.setup.DownloadRequestDto
@@ -62,6 +65,7 @@ open class SelfHostedSetupService(
     /** 多平台版本/构建目录服务；为空时仅支持 PAPER 旧流程。 */
     private val platformCatalog: PlatformCatalogService? = null,
     private val platformDownloader: PlatformArtifactDownloader = PlatformArtifactDownloader(),
+    private val geyserProvisioner: GeyserProvisioner = GeyserProvisioner(),
 ) {
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<(SetupStatusDto) -> Unit>()
@@ -216,7 +220,7 @@ open class SelfHostedSetupService(
     private fun defaultServerDir(): String {
         val configured = config.selfhost.serverDirDefault.trim()
         if (configured.isNotEmpty()) return configured
-        // TODO(aluer-selfhost): 评估将自托管状态文件/下载缓存也迁移到 Aluer 数据目录（当前保持 ~/.aluer）。
+        // 默认安装目录由 AluerPaths 解析到 <AluerDir>/server/<id>；状态与缓存同样位于 <AluerDir>/data。
         return defaultServerDirProvider()
     }
 
@@ -265,6 +269,18 @@ open class SelfHostedSetupService(
         if (serverPort !in 1..65535) throw SetupValidationException("serverPort 无效: $serverPort")
         if (rconPort !in 1..65535) throw SetupValidationException("rconPort 无效: $rconPort")
         if (serverPort == rconPort) throw SetupValidationException("serverPort 与 rconPort 不能相同: $serverPort")
+        if (request.installFloodgate && !request.installGeyser) {
+            throw SetupValidationException("安装 Floodgate 需要同时勾选安装 Geyser")
+        }
+        if (request.installGeyser) {
+            geyserProvisioner.validateInstallRequest(
+                platform = platform,
+                serverPort = serverPort,
+                rconPort = rconPort,
+                floodgate = request.installFloodgate,
+                bedrockPort = request.geyserBedrockPort,
+            )
+        }
         val serverDirRaw = request.serverDir.trim().ifEmpty { defaultServerDir() }
         val serverDir = ServerPropertiesStore.validateServerDir(serverDirRaw)
         val requestedJava = request.javaPath?.trim()?.takeIf { it.isNotEmpty() }
@@ -359,29 +375,61 @@ open class SelfHostedSetupService(
         return StartOperationResult(createdJob, status())
     }
 
-    /** 取消当前下载任务；清理 .part 临时文件。无活动下载任务时返回 false。 */
-    open fun cancelDownload(): Boolean {
+    /**
+     * 中断当前下载/初始化/启动任务。
+     *
+     * 下载按取消标志协作退出；初始化/启动还会中断执行线程，尽快结束等待进程就绪或 RCON 接管。
+     * 无活动任务时返回 false。
+     */
+    open fun cancelActiveTask(): Boolean {
         val jobId: String?
+        val jobType: String
+        val futureToInterrupt: Future<*>?
         synchronized(lock) {
             val flag = cancelFlag
             val job = currentJob
-            if (!taskRunning || flag == null || job?.type != "download") {
+            if (!taskRunning || flag == null || job == null || job.status != SetupJobStatus.RUNNING) {
                 return false
             }
             flag.set(true)
             jobId = job.id
+            jobType = job.type
             val snapshot = state
-            if (snapshot.jarName.isNotBlank() && snapshot.serverDir.isNotBlank()) {
+            if (job.type == "download" && snapshot.jarName.isNotBlank() && snapshot.serverDir.isNotBlank()) {
                 runCatching {
                     downloadService.cleanupPart(Path.of(snapshot.serverDir), snapshot.jarName)
                 }
             }
-            currentJob = job.copy(message = "正在取消下载...")
+            val message = when (job.type) {
+                "download" -> "正在中断下载..."
+                "initialize" -> "正在中断初始化..."
+                "start" -> "正在中断启动..."
+                else -> "正在中断任务..."
+            }
+            currentJob = job.copy(message = message)
+            futureToInterrupt = if (job.type == "download") null else activeFuture
         }
-        publishInstallerLog(logSink, LogLevels.WARN, "收到取消下载请求", jobId)
+        if (jobType != "download") {
+            // 唤醒阻塞在进程启动等待 / RCON 重试上的初始化线程；异常路径会把任务标记为已中断。
+            runCatching { futureToInterrupt?.cancel(true) }
+        }
+        publishInstallerLog(
+            logSink,
+            LogLevels.WARN,
+            when (jobType) {
+                "download" -> "收到中断下载请求"
+                "initialize" -> "收到中断初始化请求"
+                "start" -> "收到中断启动请求"
+                else -> "收到中断任务请求"
+            },
+            jobId,
+        )
         emit()
         return true
     }
+
+    /** 兼容旧调用方：取消当前任务（下载/初始化/启动）。 */
+    open fun cancelDownload(): Boolean = cancelActiveTask()
 
     private fun runDownloadTask(
         jobId: String,
@@ -483,7 +531,16 @@ open class SelfHostedSetupService(
                 return
             }
 
-            val message = if (result.reused) "已复用本地 Paper JAR（SHA-256 一致）" else "下载完成并通过 SHA-256 校验"
+            val geyserReport = installGeyserDuringDeployment(
+                jobId = jobId,
+                request = request,
+                platform = platform,
+                serverDir = serverDir,
+                gameVersion = request.version,
+                cancel = cancel,
+            )
+            val baseMessage = if (result.reused) "已复用本地 Paper JAR（SHA-256 一致）" else "下载完成并通过 SHA-256 校验"
+            val message = baseMessage + geyserSummary(geyserReport)
             finishJob(jobId, SetupJobStatus.SUCCEEDED, message = message, phaseOverride = SetupPhases.EULA_PENDING)
             updateState {
                 it.copy(
@@ -640,7 +697,16 @@ open class SelfHostedSetupService(
             }
             runPlatformInstaller(jobId, platform, serverDir, javaPath, serverDir.resolve(artifact.fileName), artifact, cancel)
         }
-        val message = if (result.reused) "已复用本地文件（${artifact.fileName}）" else "下载完成（${artifact.fileName}）"
+        val geyserReport = installGeyserDuringDeployment(
+            jobId = jobId,
+            request = request,
+            platform = platform,
+            serverDir = serverDir,
+            gameVersion = request.version,
+            cancel = cancel,
+        )
+        val baseMessage = if (result.reused) "已复用本地文件（${artifact.fileName}）" else "下载完成（${artifact.fileName}）"
+        val message = baseMessage + geyserSummary(geyserReport)
         finishJob(jobId, SetupJobStatus.SUCCEEDED, message = message, phaseOverride = SetupPhases.EULA_PENDING)
         val now = clock()
         updateState {
@@ -658,6 +724,66 @@ open class SelfHostedSetupService(
             )
         }
         publishInstallerLog(logSink, LogLevels.INFO, "$message: ${artifact.fileName}", jobId)
+    }
+
+    private fun installGeyserDuringDeployment(
+        jobId: String,
+        request: DownloadRequestDto,
+        platform: ServerPlatform,
+        serverDir: Path,
+        gameVersion: String,
+        cancel: AtomicBoolean,
+    ): GeyserInstallReport? {
+        if (!request.installGeyser) return null
+        checkCancelled(cancel)
+        val options = GeyserInstallOptions(
+            floodgate = request.installFloodgate,
+            bedrockPort = request.geyserBedrockPort ?: GeyserProvisioner.DEFAULT_BEDROCK_PORT,
+        )
+        updateJob(jobId) {
+            it.copy(
+                phase = SetupPhases.DOWNLOADING,
+                message = "安装 Geyser${if (options.floodgate) " + Floodgate" else ""}",
+                progressPercent = 0,
+                progress = 0.0,
+            )
+        }
+        publishInstallerLog(
+            logSink,
+            LogLevels.INFO,
+            "开始安装 Geyser${if (options.floodgate) " 与 Floodgate" else ""}（Bedrock 端口 ${options.bedrockPort}）",
+            jobId,
+        )
+        val report = geyserProvisioner.install(
+            serverDir = serverDir,
+            platform = platform,
+            gameVersion = gameVersion,
+            serverPort = request.serverPort,
+            options = options,
+            rconPort = request.rconPort,
+            cancel = cancel,
+            log = { level, message -> publishInstallerLog(logSink, level, "[Geyser] $message", jobId) },
+            progress = { percent, message ->
+                updateJob(jobId) {
+                    it.copy(
+                        phase = SetupPhases.DOWNLOADING,
+                        message = message,
+                        progressPercent = percent.coerceIn(0, 100),
+                        progress = (percent.coerceIn(0, 100)) / 100.0,
+                    )
+                }
+            },
+        )
+        return report
+    }
+
+    private fun geyserSummary(report: GeyserInstallReport?): String {
+        if (report == null) return ""
+        return buildString {
+            append("；Geyser ${report.geyser.versionLabel} 已安装")
+            report.floodgate?.let { append(" + Floodgate ${it.versionLabel}") }
+            if (report.floodgateKeyPending) append("（首次启动后如未连接请重启一次）")
+        }
     }
 
     private fun runPlatformInstaller(
@@ -973,7 +1099,7 @@ open class SelfHostedSetupService(
                 updateState { it.copy(javaPath = selected, updatedAt = clock()) }
                 selected
             }
-            val startupTimeout = config.selfhost.startupTimeoutSeconds.toLong().takeIf { it > 0 } ?: 180L
+            val startupTimeout = config.selfhost.startupTimeoutSeconds.toLong().takeIf { it > 0 } ?: 600L
             val startResult = processManager.start(
                 serverDir = serverDir,
                 javaPath = javaPath,
@@ -1024,21 +1150,32 @@ open class SelfHostedSetupService(
             }
             spawnAgentWait(jobId, snapshot.agentId)
         } catch (e: TaskCancelledException) {
-            publishInstallerLog(logSink, LogLevels.WARN, "初始化任务已取消", jobId)
+            publishInstallerLog(logSink, LogLevels.WARN, "初始化任务已中断", jobId)
+            runCatching { processManager.stop(10) }
             if (!shuttingDown) {
-                val message = "初始化任务已取消"
+                val message = "初始化任务已中断"
                 finishJob(jobId, SetupJobStatus.CANCELLED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
                 updateState { it.copy(phase = SetupPhases.FAILED, lastError = message, updatedAt = clock()) }
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
+            publishInstallerLog(logSink, LogLevels.WARN, "初始化任务已中断", jobId)
+            runCatching { processManager.stop(10) }
             if (!shuttingDown) {
-                val message = "初始化任务被中断"
-                finishJob(jobId, SetupJobStatus.FAILED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
+                val message = "初始化任务已中断"
+                finishJob(jobId, SetupJobStatus.CANCELLED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
                 updateState { it.copy(phase = SetupPhases.FAILED, lastError = message, updatedAt = clock()) }
             }
         } catch (e: Exception) {
             if (shuttingDown) return
+            if (cancel.get()) {
+                publishInstallerLog(logSink, LogLevels.WARN, "初始化任务已中断", jobId)
+                runCatching { processManager.stop(10) }
+                val message = "初始化任务已中断"
+                finishJob(jobId, SetupJobStatus.CANCELLED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
+                updateState { it.copy(phase = SetupPhases.FAILED, lastError = message, updatedAt = clock()) }
+                return
+            }
             val message = readableMessage(e)
             finishJob(jobId, SetupJobStatus.FAILED, message = message, error = message, phaseOverride = SetupPhases.FAILED)
             updateState { it.copy(phase = SetupPhases.FAILED, lastError = message, updatedAt = clock()) }

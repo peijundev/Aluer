@@ -48,6 +48,15 @@ class ApiTokenFilterTest {
     }
 
     @Test
+    fun `health liveness and readiness probes bypass token while health remains protected`() {
+        val filter = filterWithToken("secret")
+        assertTrue(filter.shouldNotFilter(MockHttpServletRequest("GET", "/api/health/live")))
+        assertTrue(filter.shouldNotFilter(MockHttpServletRequest("GET", "/api/health/ready")))
+        assertFalse(filter.shouldNotFilter(MockHttpServletRequest("GET", "/api/health")))
+        assertFalse(filter.shouldNotFilter(MockHttpServletRequest("POST", "/api/health/live")))
+    }
+
+    @Test
     fun `missing token returns unauthorized`() {
         val filter = filterWithToken("secret")
         val (response, called) = runFilter(filter, MockHttpServletRequest("GET", "/api/console/overview"))

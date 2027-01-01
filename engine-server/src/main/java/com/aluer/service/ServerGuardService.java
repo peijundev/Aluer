@@ -233,7 +233,7 @@ public class ServerGuardService implements ApplicationRunner {
         // Banner 已由 src/main/resources/banner.txt 提供（Spring Boot 启动时自动渲染）
         // 此处仅输出补充信息
         boolean hasAgent = agentServer != null;
-        logger.info("Web Console: http://0.0.0.0:{}/", serverPort);
+        logger.info("Aluer API:  http://0.0.0.0:{}/api", serverPort);
         if (hasAgent) {
             logger.info("Agent WS:   ws://0.0.0.0:{}/agent/v2", serverPort);
         }

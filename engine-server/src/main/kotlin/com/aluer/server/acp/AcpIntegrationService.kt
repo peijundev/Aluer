@@ -40,10 +40,16 @@ class AcpIntegrationService(
         profileId: String? = null,
         agentId: String? = null,
     ): Map<String, Any?> {
+        logger.info("开始检测系统 ACP Agent: kind={}", kind)
         val integration = detector.detect(kind)
         if (!integration.ready) {
+            logger.warn("系统 ACP Agent 不可用: kind={}, hint={}", kind, integration.hint)
             throw IllegalArgumentException(integration.hint)
         }
+        logger.info(
+            "系统 ACP Agent 已就绪: kind={}, displayName={}, launchMode={}",
+            integration.kind, integration.displayName, integration.launchMode,
+        )
         val normalizedKind = integration.kind
         val targetProfileId = profileId?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_PROFILE_ID
         val targetAgentId = agentId?.trim()?.takeIf { it.isNotEmpty() } ?: when (normalizedKind) {
@@ -99,12 +105,20 @@ class AcpIntegrationService(
             acpAgents = baseProfile.acpAgents.filterNot { it.id == targetAgentId } + agentConfig,
         )
         acpEngineService.saveProfile(updatedProfile)
+        logger.info(
+            "已写入 ACP 环境 Profile: profile={}, agent={}, permissionMode={}, workspace={}",
+            targetProfileId, targetAgentId, mode, workspace,
+        )
         runCatching { acpEngineService.stopAgent(targetAgentId) }
         logger.info(
-            "一键连接 ACP Agent: kind={}, profile={}, agent={}, launchMode={}, command={}",
+            "正在启动 ACP Agent 并等待握手: kind={}, profile={}, agent={}, launchMode={}, command={}",
             normalizedKind, targetProfileId, targetAgentId, integration.launchMode, integration.command,
         )
         val status = acpEngineService.startAgent(targetProfileId, targetAgentId)
+        logger.info(
+            "ACP Agent 启动并握手完成: kind={}, profile={}, agent={}, running={}",
+            normalizedKind, targetProfileId, targetAgentId, status["running"],
+        )
         return linkedMapOf(
             "status" to "connected",
             "profileId" to targetProfileId,

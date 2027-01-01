@@ -1,6 +1,7 @@
 package com.aluer.server.setup
 
 import com.aluer.config.ServerGuardConfig
+import com.aluer.protocol.server.GeyserInstallRequest
 import com.aluer.protocol.server.ServerConfigUpdateRequest
 import com.aluer.protocol.server.ServerCreateInstanceRequest
 import com.aluer.protocol.server.ServerDownloadRequest
@@ -94,10 +95,11 @@ class ServerManagementShellCommands(
         @ShellOption(defaultValue = "PAPER", help = "平台：PAPER/PURPUR/FOLIA/VELOCITY/FABRIC/FORGE/NEOFORGE") platform: String = "PAPER",
         @ShellOption(defaultValue = "", help = "游戏版本（同 --paper-version 别名）") gameVersion: String = "",
         @ShellOption(defaultValue = "", help = "加载器/构建版本（Fabric loader/Forge/NeoForge）") loaderVersion: String = "",
+        @ShellOption(defaultValue = "", help = "实例默认 Java 可执行文件路径（留空自动选择/托管下载）") javaPath: String = "",
     ): String = runCatching {
         requireEnabled()
         val resolvedPlatform = ServerPlatform.fromId(platform) ?: throw IllegalArgumentException("不支持的平台: $platform")
-        val created = manager.createDocumented(
+        val created = manager.createInstance(
             ServerCreateInstanceRequest(
                 id = id.trim(),
                 name = name.trim(),
@@ -111,7 +113,19 @@ class ServerManagementShellCommands(
                 loaderVersion = loaderVersion.trim(),
             ),
         )
-        "已创建实例 ${created.id}（${created.name}，${created.platform}）：端口 ${created.serverPort}/${created.rconPort}，目录 ${created.serverDir}"
+        val requestedJava = javaPath.trim()
+        val finalInstance = if (requestedJava.isNotEmpty()) {
+            val executable = runCatching { Path.of(requestedJava).toAbsolutePath().normalize() }.getOrNull()
+                ?: throw IllegalArgumentException("Java 路径无效: $requestedJava")
+            if (!Files.isRegularFile(executable)) throw IllegalArgumentException("Java 路径不存在: $requestedJava")
+            if (!Files.isExecutable(executable)) throw IllegalArgumentException("Java 文件不可执行: $requestedJava")
+            store.update(created.copy(state = created.state.copy(javaPath = executable.toString())))
+        } else {
+            created
+        }
+        val dto = manager.instanceDto(finalInstance)
+        "已创建实例 ${dto.id}（${dto.name}，${dto.platform}）：端口 ${dto.serverPort}/${dto.rconPort}，目录 ${dto.serverDir}" +
+            if (dto.javaPath.isNotBlank()) "，Java ${dto.javaPath}" else ""
     }.getOrElse { "创建实例失败：${it.message ?: it.javaClass.simpleName}" }
 
     @ShellMethod(key = ["server delete"], value = "删除指定实例（可选同时删除实例目录）")
@@ -230,7 +244,7 @@ class ServerManagementShellCommands(
     @ShellMethod(key = ["server cancel"], value = "取消指定实例正在进行的下载任务")
     fun cancelDownload(@ShellOption(help = "实例 ID") id: String): String = runCatching {
         requireEnabled()
-        manager.cancelDownload(id).message
+        manager.cancelTask(id).message
     }.getOrElse { "取消下载失败：${it.message ?: it.javaClass.simpleName}" }
 
     @ShellMethod(key = ["server eula"], value = "同意或拒绝指定实例的 Minecraft EULA（agree / decline）")
@@ -452,6 +466,29 @@ class ServerManagementShellCommands(
         }.trimEnd()
     }.getOrElse { "切换插件/模组状态失败：${it.message ?: it.javaClass.simpleName}" }
 
+    @ShellMethod(key = ["server addon download"], value = "下载实例中的插件/模组 JAR 到本地文件")
+    fun downloadAddon(
+        @ShellOption(help = "实例 ID") id: String,
+        @ShellOption(help = "插件/模组文件名，如 MyPlugin.jar") fileName: String,
+        @ShellOption(defaultValue = "", help = "本地目标文件或目录（留空保存到当前目录同名文件）") destination: String = "",
+    ): String = runCatching {
+        val source = manager.addonFile(id, fileName.trim()).toAbsolutePath().normalize()
+        if (!Files.isRegularFile(source)) return@runCatching "文件不存在：$fileName"
+        val rawTarget = destination.trim()
+        val target = if (rawTarget.isEmpty()) {
+            Path.of("").toAbsolutePath().resolve(source.fileName)
+        } else {
+            val candidate = Path.of(rawTarget).toAbsolutePath().normalize()
+            if (Files.isDirectory(candidate)) candidate.resolve(source.fileName) else candidate
+        }
+        if (target.toAbsolutePath().normalize() == source) {
+            return@runCatching "源文件与目标文件相同：$source"
+        }
+        target.parent?.let { Files.createDirectories(it) }
+        Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        "已下载 ${source.fileName} -> $target（${Files.size(target)} 字节）"
+    }.getOrElse { "下载插件/模组失败：${it.message ?: it.javaClass.simpleName}" }
+
     @ShellMethod(key = ["server addon remove"], value = "删除实例的插件/模组文件")
     fun removeAddon(
         @ShellOption(help = "实例 ID") id: String,
@@ -466,6 +503,102 @@ class ServerManagementShellCommands(
             else if (response.restartRequired) appendLine("实例正在运行，需要重启服务器后生效（可运行 `server restart $id`）")
         }.trimEnd()
     }.getOrElse { "删除插件/模组失败：${it.message ?: it.javaClass.simpleName}" }
+
+    // ─── Geyser / Floodgate ────────────────────────────
+
+    @ShellMethod(key = ["server geyser status"], value = "查看实例 Geyser/Floodgate 安装状态、自动配置与上游可用性")
+    fun geyserStatus(@ShellOption(help = "实例 ID") id: String): String = runCatching {
+        requireEnabled()
+        val status = manager.geyserStatus(id)
+        buildString {
+            appendLine("实例 ${status.instanceId}（${status.platform} ${status.gameVersion}）")
+            if (!status.supported) {
+                appendLine("  Geyser: 不支持 - ${status.unsupportedReason ?: "当前平台无上游产物"}")
+                return@buildString
+            }
+            appendLine(
+                "  Geyser: ${if (status.geyserInstalled) "已安装 ${status.geyserVersion.ifBlank { status.geyserFile }}" else if (status.geyserAvailable) "未安装（可安装）" else "不可安装"}",
+            )
+            if (!status.geyserAvailable && !status.geyserUnavailableReason.isNullOrBlank()) {
+                appendLine("    原因: ${status.geyserUnavailableReason}")
+            }
+            appendLine(
+                "  Floodgate: " + when {
+                    !status.floodgateSupported -> "不支持"
+                    status.floodgateInstalled -> "已安装 ${status.floodgateVersion.ifBlank { status.floodgateFile }}"
+                    status.floodgateAvailable -> "未安装（可安装）"
+                    else -> "不可安装 - ${status.floodgateUnavailableReason ?: "无兼容版本"}"
+                },
+            )
+            appendLine("  Bedrock 端口: ${status.bedrockPort} · Java 端口: ${status.javaPort.takeIf { it > 0 } ?: "-"} · auth-type=${status.authType.ifBlank { "-" }}")
+            appendLine("  配置: ${status.configPath}")
+            if (status.fabricApiRequired) {
+                appendLine("  Fabric API: ${if (status.fabricApiInstalled) "已安装" else "缺失（安装时自动下载）"}")
+            }
+            status.warnings.forEach { appendLine("  [警告] $it") }
+            if (status.installing) {
+                appendLine("  安装中 ${status.installProgressPercent}%: ${status.installMessage}")
+            } else if (!status.installError.isNullOrBlank()) {
+                appendLine("  最近安装失败: ${status.installError}")
+            }
+        }.trimEnd()
+    }.getOrElse { "读取 Geyser 状态失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server geyser install"], value = "安装/更新 Geyser 并自动配置（可选 Floodgate、Bedrock 端口与运行中自动重启）")
+    fun installGeyser(
+        @ShellOption(help = "实例 ID") id: String,
+        @ShellOption(value = ["--floodgate"], defaultValue = "false", help = "同时安装 Floodgate 并设置 auth-type=floodgate") floodgate: Boolean = false,
+        @ShellOption(defaultValue = "0", help = "Bedrock 端口（0 使用默认 19132）") bedrockPort: Int = 0,
+        @ShellOption(value = ["--restart"], defaultValue = "false", help = "服务端运行中时先停止，安装完成后自动重启") restart: Boolean = false,
+    ): String = runCatching {
+        requireEnabled()
+        val response = manager.installGeyser(
+            id,
+            GeyserInstallRequest(
+                floodgate = floodgate,
+                bedrockPort = bedrockPort.takeIf { it > 0 },
+                restart = restart,
+            ),
+            wait = true,
+        )
+        response.message
+    }.getOrElse { "安装 Geyser 失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server geyser remove"], value = "卸载实例的 Geyser/Floodgate JAR（默认保留配置目录）")
+    fun removeGeyser(
+        @ShellOption(help = "实例 ID") id: String,
+        @ShellOption(value = ["--remove-config"], defaultValue = "false", help = "同时删除 Geyser/Floodgate 配置目录") removeConfig: Boolean = false,
+    ): String = runCatching {
+        requireEnabled()
+        manager.uninstallGeyser(id, removeConfig).message
+    }.getOrElse { "卸载 Geyser 失败：${it.message ?: it.javaClass.simpleName}" }
+
+    @ShellMethod(key = ["server stop-all"], value = "停止所有运行中的服务器实例（多实例逐个优雅停止）")
+    fun stopAll(): String = runCatching {
+        requireEnabled()
+        val targets = manager.listDtos().filter { it.serverRunning || it.rconConnected }
+        if (targets.isEmpty()) return@runCatching "没有正在运行的服务器"
+        val stopped = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        targets.forEach { instance ->
+            runCatching { manager.stopServer(instance.id) }
+                .onSuccess { response ->
+                    if (response.message.contains("仍在停止中")) {
+                        stopped.add("${instance.name}(${instance.id}): ${response.message}")
+                    } else {
+                        stopped.add("${instance.name}(${instance.id})")
+                    }
+                }
+                .onFailure { error ->
+                    failed.add("${instance.name}(${instance.id}): ${error.message ?: error.javaClass.simpleName}")
+                }
+        }
+        buildString {
+            appendLine("已处理 ${targets.size} 个运行中的服务器：成功 ${stopped.size}，失败 ${failed.size}")
+            stopped.forEach { appendLine("  [已停止] $it") }
+            failed.forEach { appendLine("  [失败] $it") }
+        }.trimEnd()
+    }.getOrElse { "关闭所有服务器失败：${it.message ?: it.javaClass.simpleName}" }
 
     private fun parseOptionalInt(raw: String, name: String): Int? {
         val text = raw.trim()

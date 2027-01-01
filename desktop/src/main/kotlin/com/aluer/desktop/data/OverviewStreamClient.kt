@@ -1,20 +1,9 @@
 package com.aluer.desktop.data
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URL
-import java.nio.charset.StandardCharsets
 
 /** 一条已解析的 SSE 事件。 */
 data class SseEvent(
@@ -127,170 +116,36 @@ object SseBackoff {
 /**
  * 概览 SSE 实时流客户端。
  *
- * WHY：`GET /api/console/stream/overview` 以 `event: overview` 持续推送与
- * `/api/console/overview` 同构的 JSON。客户端建立长连接后可暂停 HTTP 轮询，降低引擎负载；
- * 连接断开时按指数退避自动重连（1s → 2s → … → 30s），期间状态通过 [state] 暴露，
- * 由上层恢复轮询并在顶栏提示“重连中”。
- *
- * @param baseUrlProvider 每次重连时重新读取引擎地址，设置页修改地址后无需重建客户端
- * @param tokenProvider 动态读取 Bearer 令牌
- * @param scope 宿主生命周期作用域（应用关闭时整体取消）
- * @param onOverview 收到 overview 事件并成功解析为 JSON 对象后的回调
- * @param readTimeoutMillis 读超时；须大于引擎推送间隔，避免空闲误判断线
+ * 复用 [SseStreamClient] 的鉴权长连接与指数退避重连；仅处理 `overview`（或未命名）事件，
+ * 解析失败不结束流，避免单个坏包导致循环重连。
  */
 class OverviewStreamClient(
-    private val baseUrlProvider: () -> String,
-    private val tokenProvider: () -> String? = { null },
-    private val scope: CoroutineScope,
+    baseUrlProvider: () -> String,
+    tokenProvider: () -> String? = { null },
+    scope: CoroutineScope,
     private val onOverview: (JsonObject) -> Unit,
     private val onMalformedEvent: (String) -> Unit = {},
-    private val connectTimeoutMillis: Int = 5_000,
-    private val readTimeoutMillis: Int = 45_000,
-    private val initialBackoffMillis: Long = SseBackoff.DEFAULT_INITIAL_MS,
-    private val maxBackoffMillis: Long = SseBackoff.DEFAULT_MAX_MS,
-    private val sleeper: suspend (Long) -> Unit = { delay(it) },
+    connectTimeoutMillis: Int = 5_000,
+    readTimeoutMillis: Int = 45_000,
+    initialBackoffMillis: Long = SseBackoff.DEFAULT_INITIAL_MS,
+    maxBackoffMillis: Long = SseBackoff.DEFAULT_MAX_MS,
+    sleeper: suspend (Long) -> Unit = { delay(it) },
+) : SseStreamClient(
+    baseUrlProvider = baseUrlProvider,
+    tokenProvider = tokenProvider,
+    scope = scope,
+    requestLabel = "GET /api/console/stream/overview",
+    connectTimeoutMillis = connectTimeoutMillis,
+    readTimeoutMillis = readTimeoutMillis,
+    initialBackoffMillis = initialBackoffMillis,
+    maxBackoffMillis = maxBackoffMillis,
+    sleeper = sleeper,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val _state = kotlinx.coroutines.flow.MutableStateFlow<StreamState>(StreamState.Disconnected)
 
-    /** 对外只读的实时流状态。 */
-    val state: kotlinx.coroutines.flow.StateFlow<StreamState> = _state
+    override fun endpointPath(): String = "/api/console/stream/overview"
 
-    private var job: Job? = null
-
-    /**
-     * 连接代际号：每次 start/stop 自增。旧连接循环在代际号变化后不得再改写 [state]，
-     * 避免 stop() 断开底层流时旧循环竞态写回 Reconnecting。
-     */
-    @Volatile
-    private var generation: Long = 0L
-
-    @Volatile
-    private var activeConnection: HttpURLConnection? = null
-
-    /** 当前是否处于已连接存活状态，供轮询调度判断是否暂停。 */
-    fun isAlive(): Boolean = _state.value is StreamState.Connected
-
-    /** 启动连接循环；重复调用无副作用。 */
-    @Synchronized
-    fun start() {
-        if (job?.isActive == true) return
-        val myGeneration = ++generation
-        job = scope.launch(Dispatchers.IO) { runLoop(myGeneration) }
-    }
-
-    /** 停止连接循环并立即断开底层连接，唤醒阻塞中的 readLine。 */
-    fun stop() {
-        val currentJob = synchronized(this) {
-            val j = job
-            job = null
-            generation += 1
-            j
-        }
-        // 先 cancel 使旧循环失去 isActive，再断开阻塞读；最后写 Disconnected 覆盖任何迟到状态。
-        currentJob?.cancel()
-        activeConnection?.let { runCatching { it.disconnect() } }
-        activeConnection = null
-        _state.value = StreamState.Disconnected
-    }
-
-    /** 仅当代际号仍匹配时写状态，防止已停止的旧循环覆盖新状态。 */
-    private fun updateState(myGeneration: Long, state: StreamState) {
-        if (myGeneration == generation) {
-            _state.value = state
-        }
-    }
-
-    /**
-     * 连接 + 重连主循环。
-     *
-     * 每次失败（含正常 EOF）都计入 attempt 并指数退避；成功建立连接后 attempt 归零。
-     * 取消属于宿主主动停止，必须原样抛出 CancellationException，不能进入重连。
-     */
-    private suspend fun runLoop(myGeneration: Long) {
-        var attempt = 0
-        var lastError = ""
-        while (kotlin.coroutines.coroutineContext.isActive && myGeneration == generation) {
-            if (attempt == 0) {
-                updateState(myGeneration, StreamState.Connecting)
-            } else {
-                updateState(
-                    myGeneration,
-                    StreamState.Reconnecting(
-                        attempt = attempt,
-                        delayMillis = SseBackoff.delayMillis(attempt, initialBackoffMillis, maxBackoffMillis),
-                        reason = lastError,
-                    ),
-                )
-            }
-            try {
-                // 连接成功后把重连计数归零，这样本次长连接断开后从 1 秒重新退避。
-                readOneConnection(myGeneration) { attempt = 0 }
-                // 服务端主动关闭了长连接：视为一次断线，进入退避重连。
-                throw java.io.IOException("SSE 连接已关闭")
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                if (!kotlin.coroutines.coroutineContext.isActive || myGeneration != generation) break
-                lastError = normalizeStreamError(e)
-                attempt += 1
-                val waitMs = SseBackoff.delayMillis(attempt, initialBackoffMillis, maxBackoffMillis)
-                updateState(myGeneration, StreamState.Reconnecting(attempt, waitMs, lastError))
-                try {
-                    sleeper(waitMs)
-                } catch (c: CancellationException) {
-                    throw c
-                }
-            }
-        }
-        if (myGeneration == generation && _state.value !is StreamState.Disconnected) {
-            _state.value = StreamState.Disconnected
-        }
-    }
-
-    /** 建立一次 SSE 连接并持续读行，直到 EOF 或异常；正常返回表示连接被服务端关闭。 */
-    private fun readOneConnection(myGeneration: Long, onConnected: () -> Unit) {
-        val base = EngineApiClient.normalizeBaseUrl(baseUrlProvider())
-        val uri = URI.create(base + "/api/console/stream/overview")
-        val connection = (uri.toURL().openConnection() as? HttpURLConnection)
-            ?: throw java.io.IOException("SSE 仅支持 HTTP(S) 地址")
-        activeConnection = connection
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = connectTimeoutMillis
-            connection.readTimeout = readTimeoutMillis
-            connection.setRequestProperty("Accept", "text/event-stream")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("User-Agent", EngineApiClient.USER_AGENT)
-            EngineApiClient.bearerHeader(tokenProvider())?.let {
-                connection.setRequestProperty("Authorization", it)
-            }
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                val body = runCatching {
-                    connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
-                }.getOrNull()
-                throw EngineApiClient.httpError(status, body, "GET /api/console/stream/overview")
-            }
-            updateState(myGeneration, StreamState.Connected(System.currentTimeMillis()))
-            onConnected()
-            val parser = SseParser()
-            BufferedReader(InputStreamReader(connection.inputStream, StandardCharsets.UTF_8)).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    val event = parser.feedLine(line)
-                    if (event != null && myGeneration == generation) dispatchEvent(event)
-                }
-                if (myGeneration == generation) parser.finish()?.let(::dispatchEvent)
-            }
-        } finally {
-            if (activeConnection === connection) activeConnection = null
-            runCatching { connection.disconnect() }
-        }
-    }
-
-    /** 只处理 `overview`（或未命名）事件；解析失败不结束流，避免单个坏包导致循环重连。 */
-    private fun dispatchEvent(event: SseEvent) {
+    override fun dispatchEvent(event: SseEvent) {
         val name = event.event
         if (!name.isNullOrBlank() && name != "overview" && name != "message") return
         val element = runCatching { json.parseToJsonElement(event.data) }.getOrNull()
@@ -301,7 +156,7 @@ class OverviewStreamClient(
         }
     }
 
-    private fun normalizeStreamError(error: Exception): String = when (error) {
+    override fun normalizeError(error: Exception): String = when (error) {
         is EngineApiException -> error.userMessage
         is java.net.SocketTimeoutException -> "SSE 读取超时"
         is java.net.ConnectException -> "无法连接引擎 SSE 端点"

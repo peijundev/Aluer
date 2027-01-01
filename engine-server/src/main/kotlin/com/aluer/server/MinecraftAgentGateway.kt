@@ -360,6 +360,16 @@ class MinecraftAgentGateway(
         return requestId
     }
 
+    /** 向指定 Agent 下发配置同步载荷；Agent 未连接或发送失败返回 false。 */
+    fun sendConfigSync(agentId: String, settings: KJsonObject): Boolean {
+        val session = sessions[agentId]?.takeIf { it.isOpen } ?: return false
+        val envelope = AgentProtocolJson.configSync(agentId, settings)
+        if (!sendEnvelope(session, envelope)) return false
+        registry.recordEvent(agentId, "CONFIG_SYNC_SENT", "settings keys=${settings.keys}")
+        audit(agentId, "CONFIG_SYNC_SENT", "keys=${settings.keys}")
+        return true
+    }
+
     /** 向所有已连接 Agent 广播命令（兼容旧调用签名），返回成功下发的 Agent 数量。 */
     fun broadcastCommand(commandType: String, target: String, reason: String): Int =
         broadcastCommand(AgentCommandPayload(commandType, target, reason))

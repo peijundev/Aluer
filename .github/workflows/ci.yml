@@ -1,7 +1,7 @@
 name: CI
 
 # 持续集成：推送到 main 或发起 PR 时触发
-# 流程：构建 Material 3 Web 控制台 → Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
+# 流程：Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
 on:
   push:
     branches: [ main ]
@@ -25,20 +25,6 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      # Web 控制台构建产物输出到 engine-server/src/main/resources/static，最终内嵌进 aluer-serverutility.jar
-      - name: 安装 Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: web-console/package-lock.json
-
-      - name: 构建 Web 控制台
-        run: |
-          cd web-console
-          npm ci
-          npm run build
-
       # 使用 Gradle Wrapper 固定版本，避免不同环境构建差异
       - name: Gradle 全量测试
         run: ./gradlew test --console=plain
@@ -53,6 +39,7 @@ jobs:
           test "$(find dist -maxdepth 1 -type f -name '*.jar' | wc -l)" -eq 1
           jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/agents.properties$'
           jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/aluer-serverutility-agent-bukkit.jar$'
+          if jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/static/'; then echo 'Web UI 静态资源不应进入发布产物'; exit 1; fi
 
       - name: 上传测试报告
         if: always()

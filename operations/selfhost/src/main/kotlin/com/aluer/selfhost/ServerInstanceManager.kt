@@ -5,6 +5,9 @@ import com.aluer.paths.AluerPaths
 import com.aluer.protocol.log.LogEntry
 import com.aluer.protocol.log.LogLevels
 import com.aluer.protocol.log.LogSources
+import com.aluer.protocol.server.GeyserInstallRequest
+import com.aluer.protocol.server.GeyserOperationResponse
+import com.aluer.protocol.server.GeyserStatusDto
 import com.aluer.protocol.server.ServerCommandResponse
 import com.aluer.protocol.server.ServerConfigDto
 import com.aluer.protocol.server.ServerConfigUpdateRequest
@@ -29,8 +32,13 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Base64
+import com.aluer.selfhost.geyser.GeyserInstallOptions
+import com.aluer.selfhost.geyser.GeyserInstallReport
+import com.aluer.selfhost.geyser.GeyserProvisioner
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -55,6 +63,7 @@ open class ServerInstanceManager(
     private val auditHook: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     private val managedJavaManager: ManagedJavaRuntimeManager? = null,
     private val platformCatalog: com.aluer.selfhost.platform.PlatformCatalogService? = null,
+    private val geyserProvisioner: GeyserProvisioner = GeyserProvisioner(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     private val logger = LoggerFactory.getLogger(ServerInstanceManager::class.java)
@@ -64,6 +73,43 @@ open class ServerInstanceManager(
     private val restarting = ConcurrentHashMap<String, AtomicBoolean>()
     private val restartExecutor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "aluer-instance-restart").apply { isDaemon = true }
+    }
+    private val geyserTasks = ConcurrentHashMap<String, GeyserTask>()
+    private val geyserExecutor = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "aluer-geyser-install").apply { isDaemon = true }
+    }
+
+    /** 单个实例的异步 Geyser 安装任务状态。 */
+    private class GeyserTask(val restartRequested: Boolean) {
+        val cancel = AtomicBoolean(false)
+        @Volatile var running: Boolean = true
+        @Volatile var message: String = "准备安装 Geyser…"
+        @Volatile var progressPercent: Int = 0
+        @Volatile var error: String? = null
+        @Volatile var logs: List<String> = emptyList()
+        val done = CountDownLatch(1)
+
+        fun update(progress: Int? = null, nextMessage: String? = null) {
+            synchronized(this) {
+                if (progress != null) progressPercent = progress.coerceIn(0, 100)
+                if (nextMessage != null) message = nextMessage
+            }
+        }
+
+        fun appendLog(level: String, line: String) {
+            synchronized(this) {
+                logs = (logs + "[$level] $line").takeLast(120)
+            }
+        }
+
+        fun finish(nextMessage: String, failure: String? = null) {
+            synchronized(this) {
+                running = false
+                message = nextMessage
+                error = failure
+                if (failure == null) progressPercent = 100
+            }
+        }
     }
 
     /** 单个实例的运行时组件集合。 */
@@ -79,7 +125,7 @@ open class ServerInstanceManager(
 
         val processManager: MinecraftServerProcessManager = MinecraftServerProcessManager(
             logSink = logSink,
-            defaultStartupTimeoutSeconds = config.selfhost.startupTimeoutSeconds.toLong().takeIf { it > 0 } ?: 180L,
+            defaultStartupTimeoutSeconds = config.selfhost.startupTimeoutSeconds.toLong().takeIf { it > 0 } ?: 600L,
         )
 
         val rconClient: RconClient = RconClient(config)
@@ -114,6 +160,7 @@ open class ServerInstanceManager(
             },
             managedJavaManager = managedJavaManager,
             platformCatalog = platformCatalog,
+            geyserProvisioner = geyserProvisioner,
         )
 
         fun shutdown() {
@@ -233,6 +280,7 @@ open class ServerInstanceManager(
 
     fun updateInstance(id: String, request: ServerUpdateInstanceRequest): ServerInstance {
         val existing = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         val managed = instances[id]
         val running = managed?.processManager?.isRunning() == true
         val activeJob = managed?.setupService?.status()?.activeJob != null
@@ -269,6 +317,7 @@ open class ServerInstanceManager(
     /** 删除实例（可选删除实例目录）；运行中或任务进行中不允许删除。 */
     fun deleteInstance(id: String, deleteFiles: Boolean = false): Boolean {
         val instance = store.get(id) ?: return false
+        ensureNoGeyserTask(id)
         val managed = instances[id]
         if (managed != null) {
             val status = managed.setupService.status()
@@ -295,6 +344,7 @@ open class ServerInstanceManager(
     /** 开始下载/安装新版本 JAR（新实例首次安装）。 */
     fun startDownload(id: String, request: ServerDownloadRequest): ServerOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         val managed = managed(id)
         if (managed.processManager.isRunning()) {
             throw SetupConflictException("服务端正在运行，请先停止服务端再下载新版本")
@@ -324,6 +374,9 @@ open class ServerInstanceManager(
                 javaPath = request.javaPath,
                 platform = platform.id,
                 loaderVersion = request.loaderVersion.orEmpty(),
+                installGeyser = request.installGeyser,
+                installFloodgate = request.installFloodgate,
+                geyserBedrockPort = request.geyserBedrockPort,
             ),
         )
         return ServerOperationResponse(
@@ -339,6 +392,7 @@ open class ServerInstanceManager(
      */
     fun switchVersion(id: String, request: ServerDownloadRequest): ServerOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         val managed = managed(id)
         val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
         if (!request.platform.isNullOrBlank()) {
@@ -413,17 +467,22 @@ open class ServerInstanceManager(
         )
     }
 
-    fun cancelDownload(id: String): ServerOperationResponse {
+    /** 中断当前实例的下载/初始化/启动任务。 */
+    fun cancelTask(id: String): ServerOperationResponse {
         val managed = managedRequire(id)
-        val cancelled = managed.setupService.cancelDownload()
+        val cancelled = managed.setupService.cancelActiveTask()
         return ServerOperationResponse(
             status = "ok",
-            message = if (cancelled) "已请求取消下载" else "当前没有可取消的下载任务",
+            message = if (cancelled) "已请求中断任务" else "当前没有可中断的任务",
             instance = store.get(id)?.let { instanceDto(it) },
         )
     }
 
+    /** 兼容旧接口：等价于中断当前任务。 */
+    fun cancelDownload(id: String): ServerOperationResponse = cancelTask(id)
+
     fun startServer(id: String): ServerOperationResponse {
+        ensureNoGeyserTask(id)
         val managed = managedRequire(id)
         val result = managed.setupService.startServer()
         return ServerOperationResponse(
@@ -435,6 +494,7 @@ open class ServerInstanceManager(
     }
 
     fun stopServer(id: String): ServerOperationResponse {
+        ensureNoGeyserTask(id)
         val managed = managedRequire(id)
         val status = managed.setupService.stopServer()
         return ServerOperationResponse(
@@ -447,6 +507,7 @@ open class ServerInstanceManager(
     /** 异步重启：停止当前进程后重新启动并重新接管 RCON；结果通过实例状态轮询查看。 */
     fun restartServer(id: String): ServerOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         val managed = managed(id)
         val status = managed.setupService.status()
         if (status.activeJob != null) throw SetupConflictException("已有任务正在进行")
@@ -478,6 +539,210 @@ open class ServerInstanceManager(
             message = "已提交重启任务",
             instance = store.get(id)?.let { instanceDto(it) },
         )
+    }
+
+    // ─── Geyser / Floodgate ────────────────────────────
+
+    /** 部署向导用：按平台与游戏版本解析 Geyser/Floodgate 上游可用性。 */
+    fun geyserAvailability(platform: ServerPlatform, gameVersion: String): GeyserStatusDto =
+        geyserProvisioner.availability(platform, gameVersion)
+
+    /** 读取实例 Geyser/Floodgate 状态、自动配置与上游可用性。 */
+    fun geyserStatus(id: String): GeyserStatusDto = geyserStatusInternal(id, resolveAvailability = true)
+
+    private fun geyserStatusInternal(id: String, resolveAvailability: Boolean): GeyserStatusDto {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = managed(id)
+        val state = instance.state
+        val platform = ServerPlatform.fromIdOrDefault(state.platform)
+        val gameVersion = state.gameVersion.ifBlank { state.paperVersion }
+        val task = geyserTasks[id]
+        val base = geyserProvisioner.status(
+            serverDir = resolveServerDir(instance),
+            platform = platform,
+            gameVersion = gameVersion,
+            serverPort = state.serverPort,
+            serverRunning = managed.processManager.isRunning(),
+            resolveAvailability = resolveAvailability && task?.running != true,
+        )
+        return overlayGeyserTask(base.copy(instanceId = id), task)
+    }
+
+    /**
+     * 异步安装/更新 Geyser（可选 Floodgate）并自动配置。
+     *
+     * <p>运行中的实例必须显式 `restart=true`：任务先优雅停止服务端，再安装并在完成后重启。
+     * [wait] 为 true 时阻塞到任务结束（CLI 使用），否则立即返回并可通过 [geyserStatus] 轮询进度。</p>
+     */
+    fun installGeyser(id: String, request: GeyserInstallRequest, wait: Boolean = false): GeyserOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = managed(id)
+        val state = instance.state
+        val platform = ServerPlatform.fromIdOrDefault(state.platform)
+        val serverDir = resolveServerDir(instance)
+        val gameVersion = state.gameVersion.ifBlank { state.paperVersion }
+        val bedrockPort = request.bedrockPort ?: GeyserProvisioner.DEFAULT_BEDROCK_PORT
+        geyserProvisioner.validateInstallRequest(platform, state.serverPort, state.rconPort, request.floodgate, bedrockPort)
+
+        if (managed.setupService.status().activeJob != null) {
+            throw SetupConflictException("实例已有下载/初始化任务正在进行，请等待完成后再安装 Geyser")
+        }
+        val running = managed.processManager.isRunning() || managed.rconTakeover.isConnected()
+        if (running && !request.restart) {
+            throw SetupConflictException("服务端正在运行，请先停止服务端，或勾选自动重启后再安装 Geyser")
+        }
+        if (geyserTasks[id]?.running == true) {
+            throw SetupConflictException("该实例已有 Geyser 安装任务正在进行")
+        }
+
+        val task = GeyserTask(restartRequested = running && request.restart)
+        geyserTasks[id] = task
+        geyserExecutor.execute {
+            fun publish(level: String, line: String) {
+                task.appendLog(level, line)
+                publishInstallerLog(
+                    managed.logSink,
+                    LogLevels.normalize(level),
+                    "[Geyser] $line",
+                    fields = mapOf("console" to "true"),
+                )
+            }
+            try {
+                if (task.cancel.get()) throw SetupException("Geyser 安装已中断", 499)
+                if (running) {
+                    task.update(2, "停止服务端以安装 Geyser…")
+                    publish("INFO", "正在优雅停止服务端…")
+                    managed.setupService.stopServer()
+                    if (managed.processManager.isRunning()) {
+                        throw SetupException("服务端未能在安装前停止，已取消 Geyser 安装", 500)
+                    }
+                    publish("INFO", "服务端已停止")
+                }
+                val report = geyserProvisioner.install(
+                    serverDir = serverDir,
+                    platform = platform,
+                    gameVersion = gameVersion,
+                    serverPort = state.serverPort,
+                    options = GeyserInstallOptions(request.floodgate, bedrockPort),
+                    rconPort = state.rconPort,
+                    log = { level, line -> publish(level, line) },
+                    progress = { percent, message -> task.update(percent, message) },
+                    cancel = task.cancel,
+                )
+                if (task.cancel.get()) throw SetupException("Geyser 安装已中断", 499)
+                val summary = geyserInstallSummary(report)
+                if (running) {
+                    task.update(99, "重新启动服务端…")
+                    publish("INFO", "Geyser 配置完成，正在重新启动服务端…")
+                    managed.setupService.startServer()
+                }
+                task.finish(if (running) "$summary，已提交服务端重启任务" else summary)
+                publish("INFO", if (running) "$summary，已提交服务端重启任务" else summary)
+                audit("system", "GEYSER_INSTALL", "instance=$id floodgate=${request.floodgate} port=$bedrockPort")
+            } catch (e: Exception) {
+                if (task.cancel.get()) {
+                    val message = "Geyser 安装已中断"
+                    task.finish(message, message)
+                    publish("WARN", message)
+                    if (running && !managed.processManager.isRunning()) {
+                        runCatching {
+                            managed.setupService.startServer()
+                            publish("INFO", "已提交服务端重新启动任务")
+                        }.onFailure { failure ->
+                            publish("WARN", "Geyser 中断后重新启动服务端失败: ${failure.message ?: failure.javaClass.simpleName}")
+                        }
+                    }
+                } else {
+                    val message = e.message ?: e.javaClass.simpleName
+                    task.finish("Geyser 安装失败", message)
+                    publish("ERROR", "Geyser 安装失败: $message")
+                }
+            } finally {
+                task.done.countDown()
+            }
+        }
+
+        if (wait) {
+            val finished = try {
+                task.done.await(15, TimeUnit.MINUTES)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw SetupException("等待 Geyser 安装被中断", 499, e)
+            }
+            if (!finished) throw SetupException("等待 Geyser 安装超时（15 分钟）", 504)
+            task.error?.let { throw SetupException("Geyser 安装失败: $it", 500) }
+            return GeyserOperationResponse(
+                status = "ok",
+                message = task.message,
+                geyser = geyserStatusInternal(id, resolveAvailability = false),
+            )
+        }
+        return GeyserOperationResponse(
+            status = "started",
+            message = "已开始安装 Geyser${if (request.floodgate) " 与 Floodgate" else ""}",
+            geyser = geyserStatus(id),
+        )
+    }
+
+    /** 中断正在进行的 Geyser 安装任务。 */
+    fun cancelGeyser(id: String): GeyserOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val task = geyserTasks[id] ?: throw SetupValidationException("该实例没有进行中的 Geyser 安装任务")
+        if (!task.running) throw SetupConflictException("Geyser 安装任务已结束")
+        task.cancel.set(true)
+        task.update(nextMessage = "正在中断 Geyser 安装…")
+        return GeyserOperationResponse(
+            status = "ok",
+            message = "已请求中断 Geyser 安装",
+            geyser = geyserStatus(instance.id),
+        )
+    }
+
+    /** 卸载 Geyser/Floodgate（默认保留配置目录），运行中禁止卸载。 */
+    fun uninstallGeyser(id: String, removeConfig: Boolean = false): GeyserOperationResponse {
+        val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        val managed = managed(id)
+        if (managed.processManager.isRunning() || managed.rconTakeover.isConnected()) {
+            throw SetupConflictException("服务端正在运行，请先停止服务端后再卸载 Geyser/Floodgate")
+        }
+        if (managed.setupService.status().activeJob != null) {
+            throw SetupConflictException("实例已有任务正在进行")
+        }
+        if (geyserTasks[id]?.running == true) throw SetupConflictException("Geyser 安装任务正在进行")
+        val platform = ServerPlatform.fromIdOrDefault(instance.state.platform)
+        val removed = geyserProvisioner.uninstall(resolveServerDir(instance), platform, removeConfig)
+        geyserTasks.remove(id)
+        val message = "已卸载 Geyser/Floodgate（删除 $removed 个文件${if (removeConfig) "与配置目录" else "，配置已保留"}）"
+        publishInstallerLog(
+            managed.logSink,
+            LogLevels.INFO,
+            "[Geyser] $message",
+            fields = mapOf("console" to "true"),
+        )
+        audit("system", "GEYSER_UNINSTALL", "instance=$id removeConfig=$removeConfig removed=$removed")
+        return GeyserOperationResponse(
+            status = "ok",
+            message = message,
+            geyser = geyserStatusInternal(id, resolveAvailability = false),
+        )
+    }
+
+    private fun overlayGeyserTask(base: GeyserStatusDto, task: GeyserTask?): GeyserStatusDto {
+        if (task == null) return base
+        return base.copy(
+            installing = task.running,
+            installProgressPercent = task.progressPercent,
+            installMessage = task.message,
+            installError = task.error,
+            installLogs = task.logs.toList(),
+            restartRequired = base.restartRequired || (task.restartRequested && task.running),
+        )
+    }
+
+    private fun geyserInstallSummary(report: GeyserInstallReport): String = buildString {
+        append("Geyser ${report.geyser.versionLabel} 已安装并自动配置（Bedrock ${report.bedrockPort}，auth-type=${report.authType}）")
+        report.floodgate?.let { append("；Floodgate ${it.versionLabel} 已安装") }
+        if (report.floodgateKeyPending) append("；首次启动后如基岩玩家无法连接请重启服务端一次")
     }
 
     fun executeConsoleCommand(id: String, command: String): ServerCommandResponse {
@@ -784,6 +1049,7 @@ open class ServerInstanceManager(
         restart: Boolean = false,
     ): ServerAddonOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         if (instances[id]?.setupService?.status()?.activeJob != null) {
             throw SetupConflictException("实例有任务进行中，无法修改插件/模组")
         }
@@ -797,6 +1063,7 @@ open class ServerInstanceManager(
 
     fun toggleAddon(id: String, fileName: String, restart: Boolean = false): ServerAddonOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         if (instances[id]?.setupService?.status()?.activeJob != null) {
             throw SetupConflictException("实例有任务进行中，无法修改插件/模组")
         }
@@ -810,6 +1077,7 @@ open class ServerInstanceManager(
 
     fun deleteAddon(id: String, fileName: String, restart: Boolean = false): ServerAddonOperationResponse {
         val instance = store.get(id) ?: throw SetupValidationException("未找到实例: $id")
+        ensureNoGeyserTask(id)
         if (instances[id]?.setupService?.status()?.activeJob != null) {
             throw SetupConflictException("实例有任务进行中，无法修改插件/模组")
         }
@@ -914,6 +1182,7 @@ open class ServerInstanceManager(
 
     fun shutdown() {
         restartExecutor.shutdownNow()
+        geyserExecutor.shutdownNow()
         for (managed in instances.values) {
             runCatching { managed.shutdown() }
         }
@@ -923,6 +1192,12 @@ open class ServerInstanceManager(
     private fun managedRequire(id: String): ManagedInstance {
         store.get(id) ?: throw SetupValidationException("未找到实例: $id")
         return managed(id)
+    }
+
+    private fun ensureNoGeyserTask(id: String) {
+        if (geyserTasks[id]?.running == true) {
+            throw SetupConflictException("该实例有 Geyser 安装任务正在进行，请等待完成后再操作")
+        }
     }
 
     private data class ConsoleResult(val output: String, val transport: String)

@@ -164,5 +164,26 @@ class AgentCommonContractTest {
             reconnectMaxSeconds = 20,
             queueCapacity = 100,
         ), parsed)
+
+        // 保存 Agent 管理的键时必须保留 provisioner 写入的未知字段。
+        AgentJsonConfig.write(path, parsed.copy(heartbeatSeconds = 45))
+        val rewritten = Files.readString(path)
+        assertTrue(rewritten.contains("\"platform\": \"FABRIC\""))
+        assertTrue(rewritten.contains("\"game-version\": \"1.21.1\""))
+        assertTrue(rewritten.contains("\"heartbeat-seconds\": 45"))
+    }
+
+    @Test
+    fun `spawn rate state scales multiplier and reports unsupported class`() {
+        assertEquals(5, com.aluer.agent.plugin.common.SpawnRateState.DEFAULT_RATE)
+        assertEquals(1.0, com.aluer.agent.plugin.common.SpawnRateState.multiplier(5), 0.001)
+        assertEquals(0.0, com.aluer.agent.plugin.common.SpawnRateState.multiplier(0), 0.001)
+        assertEquals(2.0, com.aluer.agent.plugin.common.SpawnRateState.multiplier(10), 0.001)
+        assertFalse(
+            com.aluer.agent.plugin.common.SpawnRateState.setRate(
+                5, "com.aluer.NotExistingSpawnGroup", "getCapacity", "capacity"
+            )
+        )
+        assertEquals(5, com.aluer.agent.plugin.common.SpawnRateState.currentRate)
     }
 }

@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Material 3 设计令牌（与 `config/design-tokens/material3.json` 一一对应）。
+ * Material 3 设计令牌（桌面端 Material 3 语义色）。
  *
  * WHY：桌面端打包后无法可靠读取仓库内的 JSON 文件，因此把共享令牌固化为 Kotlin 常量，
  * 并保留与 JSON 相同的角色命名；修改令牌时两端仍按同一份定义手动/脚本同步。
@@ -27,92 +27,92 @@ import androidx.compose.ui.unit.sp
  */
 object AluerTokens {
     object Light {
-        val primary = Color(0xFF0061A4)
+        val primary = Color(0xFF1B5E8C)
         val onPrimary = Color(0xFFFFFFFF)
-        val primaryContainer = Color(0xFFD1E4FF)
-        val onPrimaryContainer = Color(0xFF001D36)
-        val secondary = Color(0xFF565E71)
+        val primaryContainer = Color(0xFFD3E5F8)
+        val onPrimaryContainer = Color(0xFF0A2D4A)
+        val secondary = Color(0xFF4E6173)
         val onSecondary = Color(0xFFFFFFFF)
-        val secondaryContainer = Color(0xFFDAE2F9)
-        val onSecondaryContainer = Color(0xFF131C2B)
-        val tertiary = Color(0xFF006A6A)
+        val secondaryContainer = Color(0xFFD7E4F0)
+        val onSecondaryContainer = Color(0xFF132330)
+        val tertiary = Color(0xFF2C6E75)
         val onTertiary = Color(0xFFFFFFFF)
-        val tertiaryContainer = Color(0xFF9CF0F0)
-        val onTertiaryContainer = Color(0xFF002020)
-        val error = Color(0xFFBA1A1A)
+        val tertiaryContainer = Color(0xFFB8E4E8)
+        val onTertiaryContainer = Color(0xFF00363C)
+        val error = Color(0xFFB3261E)
         val onError = Color(0xFFFFFFFF)
-        val errorContainer = Color(0xFFFFDAD6)
-        val onErrorContainer = Color(0xFF410002)
-        val background = Color(0xFFF8F9FF)
-        val onBackground = Color(0xFF191C20)
-        val surface = Color(0xFFF8F9FF)
-        val onSurface = Color(0xFF191C20)
-        val surfaceVariant = Color(0xFFDFE2EB)
-        val onSurfaceVariant = Color(0xFF43474E)
-        val outline = Color(0xFF73777F)
-        val outlineVariant = Color(0xFFC3C6CF)
+        val errorContainer = Color(0xFFF9DEDC)
+        val onErrorContainer = Color(0xFF410E0B)
+        val background = Color(0xFFF7F9FC)
+        val onBackground = Color(0xFF171C22)
+        val surface = Color(0xFFF7F9FC)
+        val onSurface = Color(0xFF171C22)
+        val surfaceVariant = Color(0xFFDDE3EA)
+        val onSurfaceVariant = Color(0xFF40484F)
+        val outline = Color(0xFF70787F)
+        val outlineVariant = Color(0xFFC0C8CF)
         val scrim = Color(0xFF000000)
-        val inverseSurface = Color(0xFF2E3036)
-        val inverseOnSurface = Color(0xFFF0F0F7)
-        val inversePrimary = Color(0xFF9ECAFF)
+        val inverseSurface = Color(0xFF2C3136)
+        val inverseOnSurface = Color(0xFFEEF1F5)
+        val inversePrimary = Color(0xFF9CCBFF)
         val surfaceContainerLowest = Color(0xFFFFFFFF)
-        val surfaceContainerLow = Color(0xFFF2F3FA)
-        val surfaceContainer = Color(0xFFECEDF4)
-        val surfaceContainerHigh = Color(0xFFE6E8EF)
-        val surfaceContainerHighest = Color(0xFFE0E2E9)
+        val surfaceContainerLow = Color(0xFFF1F4F8)
+        val surfaceContainer = Color(0xFFEBEFF4)
+        val surfaceContainerHigh = Color(0xFFE5E9EF)
+        val surfaceContainerHighest = Color(0xFFDFE4EA)
     }
 
     object Dark {
-        val primary = Color(0xFFA6C8FF)
-        val onPrimary = Color(0xFF00315F)
-        val primaryContainer = Color(0xFF004784)
-        val onPrimaryContainer = Color(0xFFD4E3FF)
-        val secondary = Color(0xFFBDC7DC)
-        val onSecondary = Color(0xFF273141)
-        val secondaryContainer = Color(0xFF3E4759)
-        val onSecondaryContainer = Color(0xFFD9E3F8)
-        val tertiary = Color(0xFF8FD8D8)
-        val onTertiary = Color(0xFF003737)
-        val tertiaryContainer = Color(0xFF004F50)
-        val onTertiaryContainer = Color(0xFFACE4E4)
+        val primary = Color(0xFF9CCBFF)
+        val onPrimary = Color(0xFF003258)
+        val primaryContainer = Color(0xFF174A73)
+        val onPrimaryContainer = Color(0xFFD3E5FF)
+        val secondary = Color(0xFFB4C5D6)
+        val onSecondary = Color(0xFF1F2E3B)
+        val secondaryContainer = Color(0xFF354654)
+        val onSecondaryContainer = Color(0xFFD0E1F2)
+        val tertiary = Color(0xFF8FD0D8)
+        val onTertiary = Color(0xFF00373D)
+        val tertiaryContainer = Color(0xFF144B52)
+        val onTertiaryContainer = Color(0xFFACE6EC)
         val error = Color(0xFFFFB4AB)
         val onError = Color(0xFF690005)
         val errorContainer = Color(0xFF93000A)
         val onErrorContainer = Color(0xFFFFDAD6)
-        val background = Color(0xFF111318)
-        val onBackground = Color(0xFFE2E2E9)
-        val surface = Color(0xFF111318)
-        val onSurface = Color(0xFFE2E2E9)
-        val surfaceVariant = Color(0xFF43474E)
-        val onSurfaceVariant = Color(0xFFC3C6CF)
-        val outline = Color(0xFF8D9199)
-        val outlineVariant = Color(0xFF43474E)
+        val background = Color(0xFF0B1117)
+        val onBackground = Color(0xFFE0E5EB)
+        val surface = Color(0xFF0B1117)
+        val onSurface = Color(0xFFE0E5EB)
+        val surfaceVariant = Color(0xFF3F474F)
+        val onSurfaceVariant = Color(0xFFBFC8D0)
+        val outline = Color(0xFF89929A)
+        val outlineVariant = Color(0xFF3F474F)
         val scrim = Color(0xFF000000)
-        val inverseSurface = Color(0xFFE2E2E9)
-        val inverseOnSurface = Color(0xFF2E3036)
-        val inversePrimary = Color(0xFF0061A4)
-        val surfaceContainerLowest = Color(0xFF0C0E13)
-        val surfaceContainerLow = Color(0xFF191C20)
-        val surfaceContainer = Color(0xFF1D2024)
-        val surfaceContainerHigh = Color(0xFF282A2F)
-        val surfaceContainerHighest = Color(0xFF33353A)
+        val inverseSurface = Color(0xFFE0E5EB)
+        val inverseOnSurface = Color(0xFF2C3136)
+        val inversePrimary = Color(0xFF1B5E8C)
+        val surfaceContainerLowest = Color(0xFF080D12)
+        val surfaceContainerLow = Color(0xFF111922)
+        val surfaceContainer = Color(0xFF151F29)
+        val surfaceContainerHigh = Color(0xFF1B2732)
+        val surfaceContainerHighest = Color(0xFF22303D)
     }
 
     /** 语义色：用于 SeverityBadge、状态点与图表，不随 Material 角色重映射而丢失含义。 */
     object SemanticLight {
-        val info = Color(0xFF0061A4)
-        val success = Color(0xFF146C2E)
+        val info = Color(0xFF1B5E8C)
+        val success = Color(0xFF1E6B3A)
         val warning = Color(0xFF8A5100)
-        val critical = Color(0xFFBA1A1A)
-        val unknown = Color(0xFF5F6368)
+        val critical = Color(0xFFB3261E)
+        val unknown = Color(0xFF5B636A)
     }
 
     object SemanticDark {
-        val info = Color(0xFF9ECAFF)
+        val info = Color(0xFF9CCBFF)
         val success = Color(0xFF7BD88F)
         val warning = Color(0xFFFFD27D)
         val critical = Color(0xFFFFB4AB)
-        val unknown = Color(0xFFC3C6CF)
+        val unknown = Color(0xFFBFC8D0)
     }
 }
 
@@ -173,15 +173,14 @@ object AluerDensity {
 /**
  * 形状令牌。
  *
- * WHY：参考 Android 系统设置的圆角风格（分组卡片 24dp、大容器 28dp），
- * 统一放大圆角令牌，页面与组件直接使用 MaterialTheme.shapes。
+ * 圆角保持克制：分组容器与卡片使用 10–12dp，页面与组件优先复用 MaterialTheme.shapes。
  */
 val AluerShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )
 
 /** 字阶辅助：统一使用系统无衬线字体，按令牌填写字号/行高/字重。 */
@@ -192,7 +191,7 @@ private fun tokenStyle(size: Int, lineHeight: Int, weight: FontWeight): TextStyl
     lineHeight = lineHeight.sp,
 )
 
-/** 与 material3.json typography.styles 对应的完整 Typography。 */
+/** 桌面端 Material 3 完整 Typography。 */
 val AluerTypography = Typography(
     displayLarge = tokenStyle(57, 64, FontWeight.Normal),
     displayMedium = tokenStyle(45, 52, FontWeight.Normal),

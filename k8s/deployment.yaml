@@ -40,6 +40,12 @@ spec:
                 name: serverguard-secret
           volumeMounts:
             - name: data
+              mountPath: /opt/serverguard/data
+              subPath: data
+            - name: data
+              mountPath: /opt/serverguard/server
+              subPath: server
+            - name: data
               mountPath: /var/log
               subPath: logs
             - name: data

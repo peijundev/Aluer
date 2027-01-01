@@ -5,6 +5,7 @@ import com.aluer.launcher.AluerProfiles;
 import com.aluer.server.data.AluerDataBootstrap;
 import com.aluer.launcher.AluerStartupProfiles;
 import com.aluer.launcher.ResolvedStartup;
+import com.aluer.launcher.ServiceModeBootstrap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -33,6 +34,11 @@ public class ServerGuardApplication {
         // 在 Spring Boot / Logback 初始化前确定统一数据目录并迁移旧 ~/.aluer 数据
         AluerDataBootstrap.prepare();
         ResolvedStartup startup = AluerStartupProfiles.resolve(args);
+        if (startup.getServiceMode()) {
+            // SVC=1 强制服务模式：固定 server Profile，避免外部显式 Profile 意外启动 GUI/CLI。
+            System.setProperty("spring.profiles.active", AluerProfiles.SERVER);
+            ServiceModeBootstrap.prepare(startup.getArgs().toArray(new String[0]));
+        }
         SpringApplication application = new SpringApplication(ServerGuardApplication.class);
         if (!startup.getProfiles().isEmpty()) {
             logger.info("Aluer 启动 Profile: {}", String.join(",", startup.getProfiles()));

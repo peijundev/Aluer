@@ -16,6 +16,8 @@ import com.aluer.selfhost.SelfHostedSetupService
 import com.aluer.selfhost.ServerInstanceManager
 import com.aluer.selfhost.ServerInstanceStore
 import com.aluer.selfhost.ServerPropertiesStore
+import com.aluer.selfhost.geyser.GeyserCatalogClient
+import com.aluer.selfhost.geyser.GeyserProvisioner
 import com.aluer.selfhost.platform.PlatformCatalogService
 import com.aluer.server.MinecraftAgentGateway
 import com.aluer.server.logs.LogHub
@@ -84,6 +86,12 @@ class SelfHostConfig {
     )
 
     @Bean
+    fun geyserCatalogClient(): GeyserCatalogClient = GeyserCatalogClient()
+
+    @Bean
+    fun geyserProvisioner(catalog: GeyserCatalogClient): GeyserProvisioner = GeyserProvisioner(catalog = catalog)
+
+    @Bean
     fun paperDownloadService(): PaperDownloadService = PaperDownloadService()
 
     @Bean
@@ -125,6 +133,7 @@ class SelfHostConfig {
         auditProvider: ObjectProvider<SecurityAuditService>,
         managedJavaManager: ManagedJavaRuntimeManager,
         platformCatalog: PlatformCatalogService,
+        geyserProvisioner: GeyserProvisioner,
         properties: AluerProperties,
     ): ServerInstanceManager = ServerInstanceManager(
         store = store,
@@ -143,6 +152,7 @@ class SelfHostConfig {
         },
         managedJavaManager = managedJavaManager,
         platformCatalog = platformCatalog,
+        geyserProvisioner = geyserProvisioner,
     )
 
     /** 旧单实例 API/Bean 兼容：委托默认实例。 */

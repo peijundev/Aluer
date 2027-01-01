@@ -1,6 +1,8 @@
 package com.aluer.desktop.ui.pages
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,9 +66,18 @@ import com.aluer.desktop.ui.Format
 private val shieldModes = listOf(
     "FORTIFY" to "强化",
     "MIRAGE" to "偏转",
-    "SHELTER" to "掩体",
+    "SHELTER" to "封锁",
     "RECOVERY" to "恢复",
 )
+
+private fun shieldModeLabel(mode: String): String = when (mode.uppercase()) {
+    "OBSERVE" -> "观察"
+    "FORTIFY" -> "强化"
+    "MIRAGE" -> "偏转"
+    "SHELTER" -> "封锁"
+    "RECOVERY" -> "恢复"
+    else -> mode
+}
 
 private fun modeDescription(mode: String): String = when (mode.uppercase()) {
     "FORTIFY" -> "提升分布式防御等级到 MEDIUM，并把边缘安全级别调至 high；适合风险上升初期。"
@@ -106,16 +118,16 @@ private val quickActionDialogs = listOf(
     ),
     QuickActionDialog(
         action = "shield-mirage",
-        title = "快捷启用 MIRAGE？",
+        title = "启用偏转模式？",
         message = modeDescription("MIRAGE"),
-        confirmLabel = "启用 MIRAGE",
+        confirmLabel = "启用偏转模式",
         showReason = true,
     ),
     QuickActionDialog(
         action = "shield-shelter",
-        title = "快捷启用 SHELTER（高风险）",
+        title = "进入封锁模式（高风险）",
         message = modeDescription("SHELTER"),
-        confirmLabel = "确认进入 SHELTER",
+        confirmLabel = "确认进入封锁模式",
         danger = true,
         showReason = true,
         requireReason = true,
@@ -173,7 +185,8 @@ fun OverviewPage(appState: AppState) {
     ) {
         if (overviewState.error != null) {
             InlineErrorBanner(
-                message = "刷新失败（显示上次数据）：${overviewState.error}",
+                message = "刷新失败，当前显示上次读取的数据。",
+                details = overviewState.error,
                 onRetry = { appState.refreshCurrent() },
             )
         }
@@ -226,14 +239,14 @@ fun OverviewPage(appState: AppState) {
     shieldModeDialog?.let { mode ->
         val danger = mode == "SHELTER"
         ConfirmDialog(
-            title = if (danger) "二次确认：进入 SHELTER 封锁？" else "切换到 $mode 模式？",
+            title = if (danger) "二次确认：进入封锁模式？" else "切换到${shieldModeLabel(mode)}模式？",
             message = modeDescription(mode),
-            confirmLabel = if (danger) "确认进入 SHELTER" else "确认切换",
+            confirmLabel = if (danger) "确认进入封锁模式" else "确认切换",
             danger = danger,
             showReason = true,
             requireReason = danger,
             reasonLabel = "切换原因",
-            reasonPlaceholder = if (danger) "例如：detected DDoS swarm, emergency lockdown" else "可选，将写入审计日志",
+            reasonPlaceholder = if (danger) "例如：检测到 DDoS，需要立即封锁" else "可选，将写入审计日志",
             onConfirm = { reason ->
                 shieldModeDialog = null
                 appState.engageShield(mode, reason)
@@ -280,14 +293,32 @@ fun OverviewPage(appState: AppState) {
 
 @Composable
 private fun OverviewHeading(data: OverviewData) {
+    val activeAlerts = data.audit.activeAlerts.size
+    val riskScore = data.defense.shield.riskScore.coerceIn(0, 100)
+    val headline = when {
+        !data.server.processRunning -> "服务端未运行"
+        activeAlerts > 0 -> "有 $activeAlerts 条活跃告警"
+        riskScore >= 60 -> "风险评分偏高"
+        else -> "服务运行正常"
+    }
+    val detail = buildString {
+        append(if (data.server.processRunning) "服务端运行中" else "服务端未运行")
+        append(" · 活跃告警 ").append(activeAlerts)
+        append(" · 风险分 ").append(riskScore)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = data.subtitle.ifBlank { "实时态势与健康概览" },
+                text = headline,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = detail,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -311,60 +342,139 @@ private fun OverviewHeading(data: OverviewData) {
 private fun OverviewKpiRow(data: OverviewData) {
     val metrics = data.server.metrics
     val shield = data.defense.shield
-    Row(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AluerSpacing.md),
-        verticalAlignment = Alignment.Top,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        KpiCard(
-            title = "TPS",
-            value = Format.tps(metrics.tps),
-            unit = "/ 20",
-            subtitle = "tick ${Format.decimal(metrics.tickTime, 2)} ms",
-            severityKey = Format.tpsSeverity(metrics.tps),
-            progress = (metrics.tps / 20.0).toFloat().coerceIn(0f, 1f),
-            modifier = Modifier.weight(1f),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            OverviewMetric(
+                title = "TPS",
+                value = Format.tps(metrics.tps),
+                unit = "/ 20",
+                detail = "tick ${Format.decimal(metrics.tickTime, 2)} ms",
+                severityKey = Format.tpsSeverity(metrics.tps),
+                progress = (metrics.tps / 20.0).toFloat().coerceIn(0f, 1f),
+                modifier = Modifier.weight(1f),
+            )
+            MetricDivider()
+            OverviewMetric(
+                title = "在线玩家",
+                value = metrics.onlinePlayers.toString(),
+                detail = "连接数 ${metrics.connections}",
+                severityKey = if (data.server.processRunning) "info" else "warning",
+                modifier = Modifier.weight(1f),
+            )
+            MetricDivider()
+            OverviewMetric(
+                title = "CPU",
+                value = Format.decimal(metrics.cpuUsage, 1),
+                unit = "%",
+                detail = "Minecraft 进程",
+                severityKey = Format.cpuSeverity(metrics.cpuUsage),
+                progress = (metrics.cpuUsage / 100.0).toFloat().coerceIn(0f, 1f),
+                modifier = Modifier.weight(1f),
+            )
+            MetricDivider()
+            OverviewMetric(
+                title = "内存",
+                value = Format.decimal(metrics.memoryUsage, 1),
+                unit = "%",
+                detail = "每 ${data.refreshIntervalSeconds}s 刷新",
+                severityKey = Format.memorySeverity(metrics.memoryUsage),
+                progress = (metrics.memoryUsage / 100.0).toFloat().coerceIn(0f, 1f),
+                modifier = Modifier.weight(1f),
+            )
+            MetricDivider()
+            OverviewMetric(
+                title = "连接数",
+                value = metrics.connections.toString(),
+                detail = if (data.server.rconConnected) "RCON 已连接" else "RCON 未连接",
+                severityKey = if (data.server.rconConnected) "success" else "unknown",
+                modifier = Modifier.weight(1f),
+            )
+            MetricDivider()
+            OverviewMetric(
+                title = "风险分",
+                value = shield.riskScore.coerceIn(0, 100).toString(),
+                unit = "/ 100",
+                detail = "当前 ${shieldModeLabel(shield.currentMode)}",
+                severityKey = Format.riskSeverity(shield.riskScore),
+                progress = (shield.riskScore / 100f).coerceIn(0f, 1f),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(58.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    )
+}
+
+@Composable
+private fun OverviewMetric(
+    title: String,
+    value: String,
+    detail: String,
+    severityKey: String,
+    modifier: Modifier = Modifier,
+    unit: String = "",
+    progress: Float? = null,
+) {
+    val semantic = LocalAluerSemanticColors.current
+    Column(
+        modifier = modifier.padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        KpiCard(
-            title = "在线玩家",
-            value = metrics.onlinePlayers.toString(),
-            subtitle = "连接数 ${metrics.connections}",
-            severityKey = if (data.server.processRunning) "info" else "warning",
-            modifier = Modifier.weight(1f),
-        )
-        KpiCard(
-            title = "CPU",
-            value = Format.decimal(metrics.cpuUsage, 1),
-            unit = "%",
-            subtitle = "Minecraft 进程",
-            severityKey = Format.cpuSeverity(metrics.cpuUsage),
-            progress = (metrics.cpuUsage / 100.0).toFloat().coerceIn(0f, 1f),
-            modifier = Modifier.weight(1f),
-        )
-        KpiCard(
-            title = "内存",
-            value = Format.decimal(metrics.memoryUsage, 1),
-            unit = "%",
-            subtitle = "采样历史 ${data.refreshIntervalSeconds}s 刷新",
-            severityKey = Format.memorySeverity(metrics.memoryUsage),
-            progress = (metrics.memoryUsage / 100.0).toFloat().coerceIn(0f, 1f),
-            modifier = Modifier.weight(1f),
-        )
-        KpiCard(
-            title = "连接数",
-            value = metrics.connections.toString(),
-            subtitle = if (data.server.rconConnected) "RCON 已连接" else "RCON 未连接",
-            severityKey = if (data.server.rconConnected) "success" else "unknown",
-            modifier = Modifier.weight(1f),
-        )
-        KpiCard(
-            title = "风险分",
-            value = shield.riskScore.coerceIn(0, 100).toString(),
-            unit = "/ 100",
-            subtitle = "当前 ${shield.currentMode}",
-            severityKey = Format.riskSeverity(shield.riskScore),
-            progress = (shield.riskScore / 100f).coerceIn(0f, 1f),
-            modifier = Modifier.weight(1f),
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (unit.isNotBlank()) {
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+        }
+        if (progress != null) {
+            CanvasProgressBar(
+                progress = progress,
+                color = semantic.colorFor(severityKey),
+                height = 3.dp,
+            )
+        }
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -379,16 +489,16 @@ private fun ShieldPanel(
     val semantic = LocalAluerSemanticColors.current
     val riskColor = semantic.colorFor(Format.riskSeverity(shield.riskScore))
     SectionCard(
-        title = "Mirage Shield",
-        subtitle = "风险分 ${shield.riskScore} · 内核热度 ${shield.kernelHeat} · 共振 ${shield.kernelResonance}",
+        title = "防护模式",
+        subtitle = "当前模式、风险评分和切换入口",
         modifier = modifier,
         actions = {
             SeverityBadge(
-                text = "当前 ${shield.currentMode}",
+                text = "当前 ${shieldModeLabel(shield.currentMode)}",
                 severityKey = Format.shieldModeSeverity(shield.currentMode),
             )
             SeverityBadge(
-                text = "推荐 ${shield.recommendedMode}",
+                text = "推荐 ${shieldModeLabel(shield.recommendedMode)}",
                 severityKey = Format.shieldModeSeverity(shield.recommendedMode),
             )
         },
@@ -411,7 +521,7 @@ private fun ShieldPanel(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = shield.lastTransition?.let { "上次切换 ${it.mode} · ${Format.relativeTime(it.timestamp)}" } ?: "尚无切换记录",
+                text = shield.lastTransition?.let { "上次切换为${shieldModeLabel(it.mode)} · ${Format.relativeTime(it.timestamp)}" } ?: "尚无切换记录",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -422,7 +532,7 @@ private fun ShieldPanel(
 
         if (shield.deterrenceMessage.isNotBlank()) {
             Text(
-                text = "威慑通告：${shield.deterrenceMessage}",
+                text = "对外提示：${shield.deterrenceMessage}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = AluerSpacing.md),
@@ -437,7 +547,7 @@ private fun ShieldPanel(
                 val selected = shield.currentMode.equals(mode, ignoreCase = true)
                 val busy = "shield-$mode" in busyActions
                 val modifier = Modifier.weight(1f)
-                val text = if (busy) "$mode…" else "$mode\n$label"
+                val text = if (busy) "$label…" else "$label\n$mode"
                 if (selected) {
                     Button(
                         onClick = { onModeClick(mode) },
@@ -452,7 +562,7 @@ private fun ShieldPanel(
                             ButtonDefaults.buttonColors()
                         },
                     ) {
-                        Text(text = text.uppercase(), style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                        Text(text = text, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                     }
                 } else {
                     OutlinedButton(
@@ -465,13 +575,13 @@ private fun ShieldPanel(
                             ButtonDefaults.outlinedButtonColors()
                         },
                     ) {
-                        Text(text = text.uppercase(), style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                        Text(text = text, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                     }
                 }
             }
         }
         Text(
-            text = "SHELTER 会锁定白名单并封禁高风险 IP，切换前需二次确认并填写原因。",
+            text = "封锁模式会锁定白名单并封禁高风险 IP，切换前需要二次确认并填写原因。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = AluerSpacing.sm),
@@ -481,13 +591,13 @@ private fun ShieldPanel(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Spacer(Modifier.height(AluerSpacing.sm))
         Text(
-            text = "高风险攻击者（Top ${shield.topOffenders.size.coerceAtMost(5)}）",
+            text = "高风险 IP（最多显示 5 个）",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (shield.topOffenders.isEmpty()) {
             Text(
-                text = "当前没有高风险 IP 记录",
+                text = "当前没有高风险 IP",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -534,7 +644,7 @@ private fun MemoryTrendCard(values: List<Double>) {
     val lineColor = LocalAluerSemanticColors.current.colorFor(severity)
     SectionCard(
         title = "内存历史趋势",
-        subtitle = "overview.server.metrics.memoryUsage · 最近 ${values.size} / 60 个采样点",
+        subtitle = "最近 ${values.size} 个采样点 · 最多保留 60 个",
         actions = {
             if (values.isNotEmpty()) {
                 SeverityBadge(text = "当前 ${Format.percent(current)}", severityKey = severity)
@@ -587,7 +697,7 @@ private fun ServerAndKernelCard(data: OverviewData) {
     val sovereign = data.defense.sovereign
     SectionCard(
         title = "服务端与内核",
-        subtitle = "进程、RCON、任务总线与自愈编排状态",
+        subtitle = "进程、RCON 与自愈任务状态",
         actions = {
             SeverityBadge(
                 text = if (server.processRunning) "进程运行" else "进程未运行",
@@ -599,27 +709,33 @@ private fun ServerAndKernelCard(data: OverviewData) {
             )
         },
     ) {
+        var showDetails by remember { mutableStateOf(false) }
         KeyValueRow("服务名", server.serviceName)
         KeyValueRow("工作目录", server.workingDir, mono = true)
-        KeyValueRow(
-            "内核脉冲",
-            "heat=${lastPulse.intOr("heat")} · resonance=${lastPulse.intOr("resonance")} · pulses=${kernelEngine.intOr("pulseCount")}",
-        )
-        KeyValueRow(
-            "主权决策环",
-            "${sovereign.strOr("engine", "ALUER_SOVEREIGN_LOOP")} · cycles=${sovereign.intOr("cycles")} · hardening=${sovereign.strOr("hardeningExposureLevel", "-")}",
-        )
-        KeyValueRow(
-            "任务总线",
-            "queued=${taskBus.intOr("queuedTasks")} · executed=${taskBus.intOr("executedTasks")} · enabled=${taskBus.strOr("enabled", "-")}",
-        )
-        KeyValueRow(
-            "自愈编排",
-            "cycles=${selfHealing.intOr("cycles")} · dryRun=${selfHealing.strOr("dryRun", "-")}",
-        )
         KeyValueRow("备份数量", data.backupsCount.toString())
         KeyValueRow("活跃告警", data.audit.activeAlerts.size.toString())
         KeyValueRow("SSH 会话", data.ssh.longOr("activeSessions").toString())
+        TextButton(onClick = { showDetails = !showDetails }) {
+            Text(if (showDetails) "收起运行细节" else "查看运行细节")
+        }
+        if (showDetails) {
+            KeyValueRow(
+                "内核脉冲",
+                "heat=${lastPulse.intOr("heat")} · resonance=${lastPulse.intOr("resonance")} · pulses=${kernelEngine.intOr("pulseCount")}",
+            )
+            KeyValueRow(
+                "决策循环",
+                "${sovereign.strOr("engine", "ALUER_SOVEREIGN_LOOP")} · cycles=${sovereign.intOr("cycles")} · hardening=${sovereign.strOr("hardeningExposureLevel", "-")}",
+            )
+            KeyValueRow(
+                "自愈任务",
+                "queued=${taskBus.intOr("queuedTasks")} · executed=${taskBus.intOr("executedTasks")} · enabled=${taskBus.strOr("enabled", "-")}",
+            )
+            KeyValueRow(
+                "自愈编排",
+                "cycles=${selfHealing.intOr("cycles")} · dryRun=${selfHealing.strOr("dryRun", "-")}",
+            )
+        }
     }
 }
 
@@ -633,7 +749,7 @@ private fun HealthComponentsCard(
     SectionCard(
         title = "健康组件",
         subtitle = health?.let { "引擎 ${it.version.ifBlank { "-" }} · 运行 ${Format.durationSeconds(it.uptimeSeconds)}" }
-            ?: "/api/health",
+            ?: "尚未获取健康状态",
         modifier = modifier,
         actions = {
             if (health != null) {
@@ -808,7 +924,7 @@ private fun QuickActionsCard(
 ) {
     SectionCard(
         title = "快捷操作",
-        subtitle = "所有操作经 /api/console/quick-action 执行并写入审计日志",
+        subtitle = "快捷操作会写入审计日志",
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -818,8 +934,8 @@ private fun QuickActionsCard(
                 val busy = "quick-${dialog.action}" in busyActions
                 val label = when (dialog.action) {
                     "backup-now" -> "立即备份"
-                    "shield-mirage" -> "启用 MIRAGE"
-                    "shield-shelter" -> "紧急 SHELTER"
+                    "shield-mirage" -> "启用偏转模式"
+                    "shield-shelter" -> "进入封锁模式"
                     "whitelist-on" -> "开启白名单"
                     "quarantine-ip" -> "隔离 IP"
                     else -> dialog.confirmLabel

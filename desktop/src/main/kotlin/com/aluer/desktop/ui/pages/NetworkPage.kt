@@ -88,7 +88,7 @@ fun NetworkPage(appState: AppState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "GET /api/security/network/offenders|incidents|ip · POST quarantine|release",
+                    text = "查看风险 IP 和连接事件，或查询指定 IP 的当前状态。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -99,7 +99,7 @@ fun NetworkPage(appState: AppState) {
         val anyError = offendersState.error ?: incidentsState.error
         if (anyError != null && (offenders.isNotEmpty() || incidents.isNotEmpty())) {
             InlineErrorBanner(
-                message = "刷新网络数据失败（显示上次数据）：$anyError",
+                message = "刷新网络数据失败，当前显示上次数据。",
                 onRetry = { appState.refreshCurrent() },
             )
         }
@@ -111,21 +111,21 @@ fun NetworkPage(appState: AppState) {
             KpiCard(
                 title = "风险 IP",
                 value = offenders.size.toString(),
-                subtitle = "接口返回的评估对象",
+                subtitle = "当前评估对象",
                 severityKey = if (offenders.isEmpty()) "success" else "warning",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
                 title = "已隔离",
                 value = offenders.count { it.quarantined }.toString(),
-                subtitle = "处于融合隔离名单",
+                subtitle = "已加入隔离名单",
                 severityKey = if (offenders.any { it.quarantined }) "critical" else "success",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
                 title = "网络事件",
                 value = incidents.size.toString(),
-                subtitle = "最近 20 条融合事件",
+                subtitle = "最近 20 条事件",
                 severityKey = if (incidents.isEmpty()) "success" else "warning",
                 modifier = Modifier.weight(1f),
             )
@@ -147,7 +147,7 @@ fun NetworkPage(appState: AppState) {
         ) {
             SectionCard(
                 title = "高风险 IP",
-                subtitle = "GET /api/security/network/offenders?limit=20",
+                subtitle = "最近 20 个风险 IP",
                 modifier = Modifier.weight(1.25f),
             ) {
                 when {
@@ -234,7 +234,7 @@ fun NetworkPage(appState: AppState) {
 
         SectionCard(
             title = "网络事件",
-            subtitle = "GET /api/security/network/incidents?limit=20（按时间倒序）",
+            subtitle = "最近 20 条事件，最新在前",
         ) {
             when {
                 incidents.isEmpty() && incidentsState.loading -> LoadingState(text = "正在加载网络事件…")
@@ -320,7 +320,7 @@ private fun IpInspectCard(
     val inspected = inspectState.data
     SectionCard(
         title = "IP 画像查询",
-        subtitle = "GET /api/security/network/ip?ip=",
+        subtitle = "查询指定 IP 的当前状态",
         modifier = modifier,
     ) {
         Row(
@@ -354,7 +354,7 @@ private fun IpInspectCard(
                 val severity = inspected.severityKey()
                 val accent = LocalAluerSemanticColors.current.colorFor(Format.riskSeverity(inspected.riskScore))
                 if (inspectState.error != null) {
-                    InlineErrorBanner(message = "刷新失败（显示上次结果）：${inspectState.error}")
+                    InlineErrorBanner(message = "刷新失败，当前显示上次结果。", details = inspectState.error)
                     Spacer(Modifier.height(AluerSpacing.sm))
                 }
                 Row(

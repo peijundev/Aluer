@@ -10,6 +10,8 @@ import com.aluer.agent.plugin.common.AgentJsonConfig;
 import com.aluer.agent.plugin.common.ChatDecision;
 import com.aluer.agent.plugin.common.ChatGuard;
 import com.aluer.agent.plugin.config.AgentConfig;
+import com.aluer.protocol.agent.AgentCommandPayload;
+import com.aluer.protocol.agent.AgentCommandResultPayload;
 import com.aluer.protocol.agent.AgentEvents;
 import com.aluer.protocol.agent.AgentMetricsPayload;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -28,6 +30,7 @@ import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.message.MessageType;
 import net.minecraft.network.message.SignedMessage;
@@ -52,6 +55,8 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /** Fabric 服务端 Agent 运行时：生命周期、事件监听、指标、命令桥与游戏内命令。 */
 public final class FabricAgentRuntime {
@@ -285,12 +290,13 @@ public final class FabricAgentRuntime {
         this.dispatcher = new AgentCommandDispatcher(backend);
         AgentClient created = AgentClients.create(
             config,
-            (command, requestId) -> dispatcher.handle(command),
+            (command, requestId) -> runOnServerThread(srv, command, requestId),
             () -> new AgentRuntimeInfo("6.0.0", srv.getVersion(), "Fabric", srv.getServerPort()),
             () -> {
                 double tps = sampleTps(srv);
                 return new AgentHeartbeatMetrics(tps, srv.getPlayerManager().getCurrentPlayerCount());
-            }
+            },
+            updated -> AgentJsonConfig.INSTANCE.write(configPath, updated)
         );
         this.client = created;
         created.connect();
@@ -305,6 +311,35 @@ public final class FabricAgentRuntime {
             c.disconnect();
         }
         LOGGER.info("Aluer Fabric Agent 已停止");
+    }
+
+    private AgentCommandResultPayload runOnServerThread(
+        MinecraftServer srv, AgentCommandPayload command, String requestId
+    ) {
+        AgentCommandDispatcher d = this.dispatcher;
+        if (d == null) {
+            return new AgentCommandResultPayload(command.getCommand(), false, "Agent dispatcher 未就绪", System.currentTimeMillis());
+        }
+        if (srv.isOnThread()) {
+            return d.handle(command);
+        }
+        try {
+            CompletableFuture<AgentCommandResultPayload> future = srv.submit(() -> d.handle(command));
+            return future.get(10, TimeUnit.SECONDS);
+        } catch (Throwable error) {
+            LOGGER.warn("[命令执行] 主线程执行命令 {} 失败: {}", command.getCommand(), error.getMessage());
+            return new AgentCommandResultPayload(
+                command.getCommand(), false, "Server thread execution failed: " + error.getMessage(), System.currentTimeMillis()
+            );
+        }
+    }
+
+    public AgentConfig reloadConfigFromDisk() {
+        Path path = FabricLoader.getInstance().getConfigDir().resolve(AgentJsonConfig.FILE_NAME);
+        AgentConfig updated = AgentJsonConfig.INSTANCE.loadOrCreate(path);
+        AgentClient current = client;
+        if (current != null) current.reconfigure(updated);
+        return updated;
     }
 
     public AgentClient getClient() {
@@ -362,8 +397,9 @@ public final class FabricAgentRuntime {
         String cursorItem = cursor.isEmpty() ? "AIR" : Registries.ITEM.getId(cursor.getItem()).toString();
         String type = String.valueOf(player.currentScreenHandler.getType());
         if (packet.getActionType().name().contains("QUICK_CRAFT")) {
+            int slotsCount = packet.getModifiedStacks() == null ? 0 : packet.getModifiedStacks().size();
             c.sendEvent(AgentEvents.INVENTORY_DRAG, AgentEventPayloads.INSTANCE.inventoryDrag(
-                player.getName().getString(), 1));
+                player.getName().getString(), Math.max(1, slotsCount)));
         } else {
             c.sendEvent(AgentEvents.INVENTORY_CLICK, AgentEventPayloads.INSTANCE.inventoryClick(
                 player.getName().getString(), type, packet.getActionType().name(),
@@ -399,8 +435,10 @@ public final class FabricAgentRuntime {
     }
 
     public void handleBlockPlace(ServerPlayerEntity player, BlockHitResult hit, ActionResult result) {
-        if (result != ActionResult.SUCCESS && result != ActionResult.CONSUME) return;
+        if (result != ActionResult.SUCCESS) return;
+        if (!(player.getMainHandStack().getItem() instanceof BlockItem)) return;
         BlockPos pos = hit.getBlockPos().offset(hit.getSide());
+        if (player.getWorld().getBlockState(pos).isAir()) return;
         String material = Registries.ITEM.getId(player.getMainHandStack().getItem()).toString();
         AgentClient c = client;
         if (c != null) {

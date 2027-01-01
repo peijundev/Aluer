@@ -55,6 +55,7 @@ import com.aluer.desktop.data.ServerConfigEntryInfo
 import com.aluer.desktop.data.ServerConfigInfo
 import com.aluer.desktop.data.ServerAddonInfo
 import com.aluer.desktop.data.ServerAddonsInfo
+import com.aluer.desktop.data.ServerGeyserInfo
 import com.aluer.desktop.data.ServerConfigSaveResult
 import com.aluer.desktop.data.ServerInstanceInfo
 import com.aluer.desktop.data.PlatformLoaderOption
@@ -93,6 +94,7 @@ fun ServerPage(appState: AppState) {
     val configState by appState.serverConfig.collectAsState()
     val configSaveResult by appState.serverConfigSaveResult.collectAsState()
     val addonsState by appState.serverAddons.collectAsState()
+    val geyserState by appState.serverGeyser.collectAsState()
     val platformVersionsState by appState.platformVersions.collectAsState()
     val platformLoadersState by appState.platformLoaders.collectAsState()
 
@@ -100,7 +102,6 @@ fun ServerPage(appState: AppState) {
     val instances = payload?.items.orEmpty()
     val selected = instances.firstOrNull { it.id == selectedId } ?: instances.firstOrNull()
 
-    var showCreateDialog by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf<ServerInstanceInfo?>(null) }
     var confirmRestart by remember { mutableStateOf<ServerInstanceInfo?>(null) }
     var confirmDelete by remember { mutableStateOf<ServerInstanceInfo?>(null) }
@@ -113,10 +114,15 @@ fun ServerPage(appState: AppState) {
     LaunchedEffect(Unit) {
         if (versionsState.data == null && !versionsState.loading) appState.loadPaperVersions(false)
     }
-    LaunchedEffect(selected?.id, selected?.isInitialized) {
-        if (selected != null && selected.isInitialized) {
+    LaunchedEffect(selected?.id, selected?.isInitialized, selected?.isBedrock) {
+        if (selected != null && (selected.isInitialized || selected.isBedrock)) {
             appState.loadServerConfig(selected.id)
-            appState.loadServerAddons(selected.id)
+            if (!selected.isBedrock || selected.capabilities?.addonsSupported == true) {
+                appState.loadServerAddons(selected.id)
+            }
+            if (!selected.isBedrock) {
+                appState.loadServerGeyser(selected.id)
+            }
         }
     }
     LaunchedEffect(selected?.id, selected?.phase) {
@@ -142,27 +148,25 @@ fun ServerPage(appState: AppState) {
                 modifier = Modifier.weight(1f),
             )
             OutlinedButton(onClick = { appState.refreshServerInstances() }) { Text("刷新") }
-            Button(onClick = {
-                appState.loadPaperVersions(false)
-                showCreateDialog = true
-            }) { Text("新建实例") }
+            Button(onClick = { appState.openDeploymentWizard() }) { Text("新建实例") }
         }
 
         if (instancesState.error != null) {
             InlineErrorBanner(
-                message = "加载实例失败：${instancesState.error}",
+                message = "加载服务端实例失败，请检查引擎连接后重试。",
+                details = instancesState.error,
                 onRetry = { appState.refreshServerInstances() },
             )
         }
         if (payload?.enabled == false) {
-            InlineErrorBanner(message = "当前引擎未启用自托管功能（desktop Profile 默认启用；server 模式需 SERVERGUARD_SELFHOST_ENABLED=true）")
+            InlineErrorBanner(message = "当前引擎未启用服务端部署功能。请从 Aluer 桌面端启动，或在服务端开启部署功能后重试。")
         }
 
         when {
             instances.isEmpty() && instancesState.loading -> LoadingState(text = "正在加载服务器实例…", modifier = Modifier.fillMaxWidth())
             instances.isEmpty() -> EmptyState(
                 title = "还没有服务端实例",
-                description = "点击“新建实例”选择 Paper / Purpur / Folia / Leaves / Leaf / Velocity / Fabric / Forge / NeoForge，再下载并托管",
+                description = "点击“新建实例”进入部署向导：Java Edition 与 Bedrock Edition 分开入口，按系统兼容性与目标能力选择运行时和版本",
             )
             else -> Row(
                 modifier = Modifier.fillMaxSize(),
@@ -181,6 +185,19 @@ fun ServerPage(appState: AppState) {
                 ) {
                     if (selected == null) {
                         EmptyState(title = "未选择实例", description = "从左侧选择一个实例")
+                    } else if (selected.isBedrock) {
+                        BedrockInstanceDetail(
+                            appState = appState,
+                            instance = selected,
+                            logs = logs.entries,
+                            commandText = commandText,
+                            onCommandTextChange = { commandText = it },
+                            busy = busyActions,
+                            lastOutput = lastCommand?.takeIf { it.command.isNotBlank() }?.output.orEmpty(),
+                            onStop = { confirmStop = selected },
+                            onRestart = { confirmRestart = selected },
+                            onDelete = { deleteFiles = false; confirmDelete = selected },
+                        )
                     } else {
                         InstanceHeaderCard(
                             appState = appState,
@@ -236,6 +253,12 @@ fun ServerPage(appState: AppState) {
                                 saveResult = configSaveResult,
                                 busy = busyActions,
                             )
+                            GeyserCard(
+                                appState = appState,
+                                instance = selected,
+                                state = geyserState,
+                                busy = busyActions,
+                            )
                             ServerAddonsCard(
                                 appState = appState,
                                 instance = selected,
@@ -275,18 +298,14 @@ fun ServerPage(appState: AppState) {
         }
     }
 
-    if (showCreateDialog) {
-        CreateInstanceDialog(
-            appState = appState,
-            onDismiss = { showCreateDialog = false },
-            onCreated = { showCreateDialog = false },
-        )
-    }
-
     confirmStop?.let { instance ->
         ConfirmDialog(
             title = "停止服务器",
-            message = "确定要优雅停止实例 ${instance.name}（${instance.id}）吗？服务端将执行 stop 并断开 RCON/Agent 连接。",
+            message = if (instance.isBedrock) {
+                "确定要停止基岩版实例 ${instance.name}（${instance.id}）吗？将向控制台发送 stop，超时后终止进程。"
+            } else {
+                "确定要优雅停止实例 ${instance.name}（${instance.id}）吗？服务端将执行 stop 并断开 RCON/Agent 连接。"
+            },
             confirmLabel = "停止服务器",
             danger = true,
             onConfirm = {
@@ -299,7 +318,11 @@ fun ServerPage(appState: AppState) {
     confirmRestart?.let { instance ->
         ConfirmDialog(
             title = "重启服务器",
-            message = "实例 ${instance.name} 将先优雅停止，再按当前版本与配置重新启动并重新接管 RCON。",
+            message = if (instance.isBedrock) {
+                "实例 ${instance.name} 将先停止，再按当前版本、运行时与配置重新启动。"
+            } else {
+                "实例 ${instance.name} 将先优雅停止，再按当前版本与配置重新启动并重新接管 RCON。"
+            },
             confirmLabel = "重启服务器",
             onConfirm = {
                 appState.restartServerInstance(instance.id)
@@ -413,13 +436,23 @@ private fun InstanceListCard(
                             )
                         }
                         Text(
-                            text = "${instance.id} · ${instance.paperVersion.ifBlank { "未选择版本" }}${instance.paperBuild?.let { " b$it" }.orEmpty()}",
+                            text = if (instance.isBedrock) {
+                                "BE · ${instance.bedrockTarget.ifBlank { instance.platform }} · ${instance.paperVersion.ifBlank { "未选择版本" }}"
+                            } else {
+                                "${instance.id} · ${instance.paperVersion.ifBlank { "未选择版本" }}${instance.paperBuild?.let { " b$it" }.orEmpty()}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "端口 ${instance.serverPort} / RCON ${instance.rconPort} · ${instance.memoryMb} MB",
+                            text = if (instance.isBedrock) {
+                                "端口 ${instance.serverPort}" +
+                                    (instance.capabilities?.rcon?.takeIf { it }?.let { " / RCON ${instance.rconPort}" } ?: "") +
+                                    " · ${instance.runtimeKind.ifBlank { "NATIVE" }}"
+                            } else {
+                                "端口 ${instance.serverPort} / RCON ${instance.rconPort} · ${instance.memoryMb} MB"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -478,7 +511,9 @@ private fun InstanceHeaderCard(
                     instance.gameVersion.ifBlank { instance.paperVersion }.ifBlank { "-" } +
                     instance.loaderVersion.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty(),
             )
-            KeyValueRow("服务端 / RCON / Agent", "running=${instance.serverRunning} · rcon=${instance.rconConnected} · agent=${instance.agentConnected}")
+            KeyValueRow("服务端", if (instance.serverRunning) "运行中" else "未运行")
+            KeyValueRow("RCON", if (instance.rconConnected) "已连接" else "未连接")
+            KeyValueRow("Agent", if (instance.agentConnected) "已连接" else "未连接")
             KeyValueRow("端口", "Game ${instance.serverPort} / RCON ${instance.rconPort}")
             KeyValueRow("内存", "${instance.memoryMb} MB")
             KeyValueRow("Java", instance.javaPath.ifBlank { "自动选择（缺少时自动下载 Temurin 到 data/java）" } + if (instance.managedJava) " [托管]" else "", mono = true)
@@ -490,11 +525,20 @@ private fun InstanceHeaderCard(
             }
             instance.activeJob?.takeIf { it.status.equals("RUNNING", true) }?.let { job ->
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    "任务：${job.message} ${job.progressPercent}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "任务：${job.message} ${job.progressPercent}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        enabled = "server-task-cancel-${instance.id}" !in busy,
+                        onClick = { appState.interruptServerTask(instance.id) },
+                    ) {
+                        Text(if ("server-task-cancel-${instance.id}" in busy) "正在中断…" else "中断任务")
+                    }
+                }
             }
         }
     }
@@ -526,8 +570,11 @@ private fun InstallOrEulaPanel(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("当前阶段：$phase · 任务：${instance.activeJob?.message ?: "-"} ${instance.activeJob?.progressPercent ?: 0}%")
-                if (phase == "DOWNLOADING" || phase == "INSTALLING") {
-                    TextButton(onClick = { appState.cancelServerDownload(instance.id) }) { Text("取消任务") }
+                OutlinedButton(
+                    enabled = "server-task-cancel-${instance.id}" !in busy,
+                    onClick = { appState.interruptServerTask(instance.id) },
+                ) {
+                    Text(if ("server-task-cancel-${instance.id}" in busy) "正在中断…" else "中断任务")
                 }
             }
         }
@@ -562,6 +609,9 @@ private fun InstallOrEulaPanel(
     var serverPortText by remember { mutableStateOf(instance.serverPort.toString()) }
     var rconPortText by remember { mutableStateOf(instance.rconPort.toString()) }
     var javaPath by remember { mutableStateOf(instance.javaPath) }
+    var installGeyser by remember(instance.id) { mutableStateOf(false) }
+    var installFloodgate by remember(instance.id) { mutableStateOf(false) }
+    var geyserPortText by remember { mutableStateOf("19132") }
     var localError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(selectedVersion, includePrereleases) {
@@ -588,7 +638,7 @@ private fun InstallOrEulaPanel(
             if (versionsState.loading && versionsState.data == null) {
                 LoadingState(text = "正在加载 Paper 版本目录…")
             } else if (versionsState.error != null && versionsState.data == null) {
-                InlineErrorBanner(message = "加载版本目录失败：${versionsState.error}", onRetry = { appState.loadPaperVersions(includePrereleases) })
+                InlineErrorBanner(message = "加载版本列表失败，请检查网络后重试。", details = versionsState.error, onRetry = { appState.loadPaperVersions(includePrereleases) })
             } else {
                 val versions = versionsState.data?.versions.orEmpty()
                 if (versions.isEmpty()) {
@@ -668,7 +718,10 @@ private fun InstallOrEulaPanel(
                 Text("构建（Build）", style = MaterialTheme.typography.titleSmall)
                 when {
                     buildsState.loading && buildsState.data == null -> Text("正在加载构建列表…", style = MaterialTheme.typography.bodySmall)
-                    buildsState.error != null -> Text("加载构建失败：${buildsState.error}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    buildsState.error != null -> InlineErrorBanner(
+                        message = "加载构建列表失败，请检查网络后重试。",
+                        details = buildsState.error,
+                    )
                     else -> {
                         val builds = buildsState.data.orEmpty()
                         if (builds.isEmpty()) {
@@ -727,6 +780,19 @@ private fun InstallOrEulaPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
+            GeyserDeployOptions(
+                platform = ServerPlatform.fromIdOrDefault(instance.platform),
+                installGeyser = installGeyser,
+                onInstallGeyserChange = {
+                    installGeyser = it
+                    if (!it) installFloodgate = false
+                    localError = null
+                },
+                installFloodgate = installFloodgate,
+                onInstallFloodgateChange = { installFloodgate = it },
+                bedrockPortText = geyserPortText,
+                onBedrockPortChange = { geyserPortText = it.filter(Char::isDigit); localError = null },
+            )
             localError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 val downloadBusy = "server-download-${instance.id}" in busy
@@ -736,12 +802,16 @@ private fun InstallOrEulaPanel(
                         val memory = memoryText.toIntOrNull()
                         val sp = serverPortText.toIntOrNull()
                         val rp = rconPortText.toIntOrNull()
+                        val geyserPort = geyserPortText.toIntOrNull()
                         when {
                             selectedVersion.isBlank() -> localError = "请选择 Paper 版本"
                             memory == null || memory < 128 -> localError = "内存至少 128 MB"
                             sp == null || sp !in 1..65535 -> localError = "游戏端口必须在 1–65535 之间"
                             rp == null || rp !in 1..65535 -> localError = "RCON 端口必须在 1–65535 之间"
                             sp == rp -> localError = "游戏端口与 RCON 端口不能相同"
+                            installGeyser && (geyserPort == null || geyserPort !in 1..65535) -> localError = "Geyser Bedrock 端口必须在 1–65535 之间"
+                            installGeyser && geyserPort == sp -> localError = "Geyser Bedrock 端口不能与游戏端口相同"
+                            installGeyser && geyserPort == rp -> localError = "Geyser Bedrock 端口不能与 RCON 端口相同"
                             else -> {
                                 localError = null
                                 appState.downloadToServerInstance(
@@ -752,6 +822,9 @@ private fun InstallOrEulaPanel(
                                     sp,
                                     rp,
                                     javaPath.trim().ifBlank { null },
+                                    installGeyser = installGeyser,
+                                    installFloodgate = installGeyser && installFloodgate,
+                                    geyserBedrockPort = if (installGeyser) geyserPort else null,
                                 )
                             }
                         }
@@ -817,7 +890,7 @@ private fun EulaPanel(
                 val eula = eulaState.data
                 when {
                     eulaState.loading && eula == null -> LoadingState(text = "正在获取官方 EULA…")
-                    eulaState.error != null && eula == null -> InlineErrorBanner(message = "获取 EULA 失败：${eulaState.error}", onRetry = { appState.loadEula() })
+                    eulaState.error != null && eula == null -> InlineErrorBanner(message = "获取 EULA 失败，请检查网络后重试。", details = eulaState.error, onRetry = { appState.loadEula() })
                     eula != null -> {
                         Surface(
                             modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
@@ -961,7 +1034,7 @@ private fun SwitchVersionPanel(
 }
 
 @Composable
-private fun ConsoleCard(
+internal fun ConsoleCard(
     appState: AppState,
     instance: ServerInstanceInfo,
     logs: List<com.aluer.protocol.log.LogEntry>,
@@ -976,7 +1049,11 @@ private fun ConsoleCard(
     }.takeLast(800)
     SectionCard(
         title = "服务器控制台 · ${instance.name}",
-        subtitle = "实时输出 Paper 日志；输入原生命令（list / tps / say / save-all / whitelist ...）",
+        subtitle = if (instance.isBedrock) {
+            "实时输出目标进程日志；命令通过 stdin 控制台执行（${instance.bedrockTarget.ifBlank { instance.platform }}）"
+        } else {
+            "实时输出 Paper 日志；输入原生命令（list / tps / say / save-all / whitelist ...）"
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             InstallerConsole(
@@ -1026,7 +1103,14 @@ private fun ConsoleCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("快捷：", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                listOf("list", "tps", "save-all", "whitelist list", "plugins").forEach { cmd ->
+                val quickCommands = if (instance.isBedrock && instance.proxy) {
+                    listOf("help", "list", "greload", "maintenance status")
+                } else if (instance.isBedrock) {
+                    listOf("list", "save", "say 欢迎", "whitelist list")
+                } else {
+                    listOf("list", "tps", "save-all", "whitelist list", "plugins")
+                }
+                quickCommands.forEach { cmd ->
                     TextButton(
                         enabled = instance.serverRunning && "server-command-${instance.id}" !in busy,
                         onClick = { appState.sendServerCommand(instance.id, cmd) },
@@ -1038,7 +1122,7 @@ private fun ConsoleCard(
 }
 
 @Composable
-private fun BroadcastCard(
+internal fun BroadcastCard(
     instance: ServerInstanceInfo,
     text: String,
     onTextChange: (String) -> Unit,
@@ -1102,7 +1186,7 @@ private fun PlayersCard(
             when {
                 !instance.serverRunning -> Text("服务端未运行", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 players == null && playersState.loading -> LoadingState(text = "正在查询在线玩家…")
-                players == null && playersState.error != null -> InlineErrorBanner(message = "查询在线玩家失败：${playersState.error}", onRetry = { appState.refreshServerPlayers() })
+                players == null && playersState.error != null -> InlineErrorBanner(message = "查询在线玩家失败。", details = playersState.error, onRetry = { appState.refreshServerPlayers() })
                 players != null && !players.available -> Text(
                     text = "无法解析 list 输出${if (players.raw.isNotBlank()) "：${players.raw.take(200)}" else ""}",
                     style = MaterialTheme.typography.bodySmall,
@@ -1153,109 +1237,6 @@ private fun PlayersCard(
 }
 
 @Composable
-private fun CreateInstanceDialog(
-    appState: AppState,
-    onDismiss: () -> Unit,
-    onCreated: () -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var memoryText by remember { mutableStateOf("2048") }
-    var serverPortText by remember { mutableStateOf("") }
-    var rconPortText by remember { mutableStateOf("") }
-    var autoStart by remember { mutableStateOf(true) }
-    var platform by remember { mutableStateOf(ServerPlatform.PAPER.id) }
-    var platformMenu by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val busy = "server-create" in appState.busyActions.collectAsState().value
-    val selectedPlatform = ServerPlatform.fromIdOrDefault(platform)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新建服务器实例") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("服务器平台", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box {
-                    OutlinedButton(onClick = { platformMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("${selectedPlatform.displayName} · ${selectedPlatform.description.take(28)}", maxLines = 1)
-                    }
-                    DropdownMenu(expanded = platformMenu, onDismissRequest = { platformMenu = false }) {
-                        ServerPlatform.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text("${option.displayName} — ${option.addonKind} · ${if (option.supportsAgent) "Agent ${option.agentKind}" else "无 Agent"}") },
-                                onClick = { platform = option.id; platformMenu = false },
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it; error = null },
-                    label = { Text("实例名称") },
-                    placeholder = { Text("例如：生存服 / Lobby") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = memoryText,
-                    onValueChange = { memoryText = it.filter(Char::isDigit) },
-                    label = { Text("内存 MB") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = serverPortText,
-                        onValueChange = { serverPortText = it.filter(Char::isDigit) },
-                        label = { Text("游戏端口（留空自动）") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = rconPortText,
-                        onValueChange = { rconPortText = it.filter(Char::isDigit) },
-                        label = { Text("RCON 端口（留空自动）") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Switch(checked = autoStart, onCheckedChange = { autoStart = it })
-                    Text("启动 Aluer 时自动启动该实例", style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    "实例目录将创建在 <Aluer目录>/server/<实例ID>；创建后选择 ${selectedPlatform.displayName} 版本并下载安装。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                onClick = {
-                    val memory = memoryText.toIntOrNull()
-                    val sp = serverPortText.toIntOrNull()
-                    val rp = rconPortText.toIntOrNull()
-                    when {
-                        name.isBlank() -> error = "请输入实例名称"
-                        memory == null || memory < 128 -> error = "内存至少 128 MB"
-                        serverPortText.isNotBlank() && (sp == null || sp !in 1..65535) -> error = "游戏端口无效"
-                        rconPortText.isNotBlank() && (rp == null || rp !in 1..65535) -> error = "RCON 端口无效"
-                        else -> {
-                            error = null
-                            appState.createServerInstance(name.trim(), memory, sp, rp, autoStart, "", platform)
-                            onCreated()
-                        }
-                    }
-                },
-            ) { Text(if (busy) "创建中…" else "创建") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
-@Composable
 private fun ServerConfigCard(
     appState: AppState,
     instance: ServerInstanceInfo,
@@ -1280,7 +1261,8 @@ private fun ServerConfigCard(
         when {
             config == null && state.loading -> LoadingState(text = "正在读取 server.properties…", modifier = Modifier.fillMaxWidth())
             config == null && state.error != null -> InlineErrorBanner(
-                message = "读取服务器配置失败：${state.error}",
+                message = "读取服务器配置失败，请重试。",
+                details = state.error,
                 onRetry = { appState.loadServerConfig(instance.id) },
             )
             config == null -> EmptyState(title = "暂无服务器配置", description = "初始化实例后可编辑 server.properties")
@@ -1500,6 +1482,307 @@ private fun decodeServerIcon(dataUrl: String): ImageBitmap? {
 }
 
 @Composable
+private fun GeyserDeployOptions(
+    platform: ServerPlatform,
+    installGeyser: Boolean,
+    onInstallGeyserChange: (Boolean) -> Unit,
+    installFloodgate: Boolean,
+    onInstallFloodgateChange: (Boolean) -> Unit,
+    bedrockPortText: String,
+    onBedrockPortChange: (String) -> Unit,
+) {
+    if (!platform.supportsGeyser) {
+        Text(
+            "${platform.displayName} 上游没有 Geyser/Floodgate 产物，无法安装基岩版互通。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Checkbox(checked = installGeyser, onCheckedChange = onInstallGeyserChange)
+            Column {
+                Text("安装 Geyser（基岩版互通）", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "下载匹配版本的 Geyser 并自动配置 Bedrock 端口、Java 地址/端口与 auth-type",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (installGeyser) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Checkbox(
+                    checked = installFloodgate && platform.supportsFloodgate,
+                    enabled = platform.supportsFloodgate,
+                    onCheckedChange = { onInstallFloodgateChange(it && platform.supportsFloodgate) },
+                )
+                Text(
+                    if (platform.supportsFloodgate) "同时安装 Floodgate（正版服允许基岩玩家加入）"
+                    else "${platform.displayName} 当前不支持 Floodgate",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            OutlinedTextField(
+                value = bedrockPortText,
+                onValueChange = onBedrockPortChange,
+                label = { Text("Geyser Bedrock 端口") },
+                supportingText = {
+                    Text(
+                        if (installFloodgate && platform.supportsFloodgate) "将自动设置 auth-type=floodgate"
+                        else "将按服务器正版验证设置自动写入 auth-type",
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeyserCard(
+    appState: AppState,
+    instance: ServerInstanceInfo,
+    state: DataState<ServerGeyserInfo>,
+    busy: Set<String>,
+) {
+    val platform = ServerPlatform.fromIdOrDefault(instance.platform)
+    val data = state.data?.takeIf { it.instanceId == instance.id }
+    val installing = "server-geyser-install-${instance.id}" in busy || data?.installing == true
+    val removing = "server-geyser-remove-${instance.id}" in busy
+    var localError by remember(instance.id) { mutableStateOf<String?>(null) }
+    var floodgate by remember(instance.id, data?.floodgateInstalled, data?.configPath) {
+        mutableStateOf(data?.floodgateInstalled ?: false)
+    }
+    var portText by remember(instance.id, data?.configPath, data?.bedrockPort) {
+        mutableStateOf((data?.bedrockPort ?: 19132).toString())
+    }
+    var restart by remember(instance.id, instance.serverRunning) { mutableStateOf(instance.serverRunning) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    var removeConfig by remember { mutableStateOf(false) }
+
+    SectionCard(
+        title = "基岩版互通（Geyser / Floodgate）",
+        subtitle = "自动下载匹配构建并写入 Bedrock/Java/auth-type 配置；保留 config.yml 其他自定义项",
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                state.error != null && data == null -> InlineErrorBanner(
+                    message = "读取 Geyser 状态失败，请重试。",
+                    details = state.error,
+                    onRetry = { appState.loadServerGeyser(instance.id) },
+                )
+                data == null -> LoadingState(text = "正在读取 Geyser 状态…")
+                !data.supported -> Text(
+                    data.unsupportedReason ?: "${platform.displayName} 不支持 Geyser/Floodgate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    Text(
+                        "Geyser: " + when {
+                            data.geyserInstalled -> "已安装 ${data.geyserVersion.ifBlank { data.geyserFile }}"
+                            data.geyserAvailable -> "未安装（可安装）"
+                            else -> "当前不可安装"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (!data.geyserInstalled && !data.geyserAvailable && !data.geyserUnavailableReason.isNullOrBlank()) {
+                        Text(
+                            "Geyser 解析失败：${data.geyserUnavailableReason}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        "Floodgate: " + when {
+                            !data.floodgateSupported -> "当前平台不支持"
+                            data.floodgateInstalled -> "已安装 ${data.floodgateVersion.ifBlank { data.floodgateFile }}"
+                            data.floodgateAvailable -> "未安装（可安装）"
+                            else -> "当前不可用${data.floodgateUnavailableReason?.let { "：$it" }.orEmpty()}"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (data.fabricApiRequired) {
+                        Text(
+                            "Fabric API: ${if (data.fabricApiInstalled) "已安装" else "缺失（安装 Geyser 时将自动下载匹配版本）"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        "Bedrock 端口 ${data.bedrockPort} · Java 端口 ${data.javaPort.takeIf { it > 0 } ?: "-"} · " +
+                            "auth-type ${data.authType.ifBlank { "-" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (data.configPath.isNotBlank()) {
+                        Text(
+                            "配置：${data.configPath}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    data.warnings.forEach { warning ->
+                        Text("提示：$warning", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                    if (installing) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "安装中 ${data.installProgressPercent}% · ${data.installMessage.ifBlank { "正在安装…" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                enabled = !removing && "server-geyser-cancel-${instance.id}" !in busy,
+                                onClick = { appState.interruptServerGeyser(instance.id) },
+                            ) { Text(if ("server-geyser-cancel-${instance.id}" in busy) "正在中断…" else "中断安装") }
+                        }
+                    } else if (!data.installError.isNullOrBlank()) {
+                        Text(
+                            "最近一次安装失败：${data.installError}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (data.geyserAvailable) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(
+                                checked = floodgate && data.floodgateSupported && data.floodgateAvailable,
+                                enabled = !installing && !removing && data.floodgateSupported && data.floodgateAvailable,
+                                onCheckedChange = { floodgate = it && data.floodgateSupported && data.floodgateAvailable },
+                            )
+                            Text(
+                                when {
+                                    !data.floodgateSupported -> "当前平台不支持 Floodgate"
+                                    !data.floodgateAvailable -> "Floodgate 当前不可用${data.floodgateUnavailableReason?.let { "：$it" }.orEmpty()}"
+                                    data.floodgateInstalled -> "保留 / 更新 Floodgate（auth-type=floodgate）"
+                                    else -> "同时安装 Floodgate（正版服允许基岩玩家加入）"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = portText,
+                                onValueChange = { portText = it.filter(Char::isDigit); localError = null },
+                                label = { Text("Geyser Bedrock 端口") },
+                                singleLine = true,
+                                enabled = !installing && !removing,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (instance.serverRunning) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = restart, onCheckedChange = { restart = it; localError = null }, enabled = !installing)
+                                    Text("安装后自动重启", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (instance.serverRunning && !restart) {
+                            Text(
+                                "服务端正在运行：请勾选“安装后自动重启”，或先停止服务端再安装。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                        localError?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(
+                                enabled = !installing && !removing && !instance.isBusy &&
+                                    (!instance.serverRunning || restart),
+                                onClick = {
+                                    val port = portText.toIntOrNull()
+                                    when {
+                                        port == null || port !in 1..65535 -> localError = "Bedrock 端口必须在 1–65535 之间"
+                                        port == instance.serverPort -> localError = "Bedrock 端口不能与服务器端口相同"
+                                        platform.supportsRcon && port == instance.rconPort -> localError = "Bedrock 端口不能与 RCON 端口相同"
+                                        instance.serverRunning && !restart -> localError = "服务端正在运行，请勾选自动重启或先停止服务端"
+                                        else -> {
+                                            localError = null
+                                            appState.installServerGeyser(
+                                                id = instance.id,
+                                                floodgate = floodgate && data.floodgateSupported && data.floodgateAvailable,
+                                                bedrockPort = port,
+                                                restart = restart && instance.serverRunning,
+                                            )
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    when {
+                                        installing -> "正在安装 ${data.installProgressPercent}%"
+                                        data.geyserInstalled -> "更新 / 重新配置 Geyser"
+                                        floodgate && data.floodgateSupported && data.floodgateAvailable -> "安装 Geyser + Floodgate"
+                                        else -> "安装 Geyser"
+                                    },
+                                )
+                            }
+                            OutlinedButton(
+                                enabled = !installing && !removing,
+                                onClick = { appState.loadServerGeyser(instance.id) },
+                            ) { Text("刷新状态") }
+                            if (data.geyserInstalled || data.floodgateInstalled) {
+                                TextButton(
+                                    enabled = !installing && !removing && !instance.serverRunning,
+                                    onClick = { removeConfig = false; confirmRemove = true },
+                                ) { Text("卸载") }
+                            }
+                        }
+                    } else {
+                        OutlinedButton(onClick = { appState.loadServerGeyser(instance.id) }) { Text("重新解析 / 刷新状态") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmRemove) {
+        ConfirmDialog(
+            title = "卸载 Geyser / Floodgate",
+            message = "将删除实例中的 Geyser 与 Floodgate JAR；默认保留配置目录以便重新安装。",
+            confirmLabel = "卸载",
+            danger = true,
+            extraContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm),
+                ) {
+                    Checkbox(checked = removeConfig, onCheckedChange = { removeConfig = it })
+                    Text("同时删除 Geyser / Floodgate 配置目录", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            onConfirm = {
+                appState.uninstallServerGeyser(instance.id, removeConfig)
+                confirmRemove = false
+            },
+            onDismiss = { confirmRemove = false },
+        )
+    }
+}
+
+@Composable
 private fun PlatformInstallPanel(
     appState: AppState,
     instance: ServerInstanceInfo,
@@ -1516,6 +1799,9 @@ private fun PlatformInstallPanel(
     var serverPortText by remember { mutableStateOf(instance.serverPort.toString()) }
     var rconPortText by remember { mutableStateOf(instance.rconPort.toString()) }
     var javaPath by remember { mutableStateOf(instance.javaPath) }
+    var installGeyser by remember(instance.id) { mutableStateOf(false) }
+    var installFloodgate by remember(instance.id) { mutableStateOf(false) }
+    var geyserPortText by remember { mutableStateOf("19132") }
     var localError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(platform.id, includePrereleases) {
@@ -1556,7 +1842,8 @@ private fun PlatformInstallPanel(
             when {
                 versionsState.loading && versionsState.data == null -> LoadingState(text = "正在加载 ${platform.displayName} 版本目录…")
                 versionsState.error != null && versionsState.data == null -> InlineErrorBanner(
-                    message = "加载版本目录失败：${versionsState.error}",
+                    message = "加载版本目录失败，请检查网络后重试。",
+                    details = versionsState.error,
                     onRetry = { appState.loadPlatformVersions(platform.id, includePrereleases) },
                 )
                 else -> {
@@ -1581,7 +1868,10 @@ private fun PlatformInstallPanel(
                         Text("选择构建 / 加载器", style = MaterialTheme.typography.titleSmall)
                         when {
                             loadersState.loading && loadersState.data == null -> Text("正在加载构建/加载器…", style = MaterialTheme.typography.bodySmall)
-                            loadersState.error != null -> Text("加载构建失败：${loadersState.error}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            loadersState.error != null -> InlineErrorBanner(
+                                message = "加载构建列表失败，请检查网络后重试。",
+                                details = loadersState.error,
+                            )
                             else -> {
                                 val loaders = loadersState.data?.loaders.orEmpty()
                                 Box(Modifier.fillMaxWidth().heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
@@ -1635,6 +1925,21 @@ private fun PlatformInstallPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
+            if (!instance.isInitialized) {
+                GeyserDeployOptions(
+                    platform = platform,
+                    installGeyser = installGeyser,
+                    onInstallGeyserChange = {
+                        installGeyser = it
+                        if (!it) installFloodgate = false
+                        localError = null
+                    },
+                    installFloodgate = installFloodgate,
+                    onInstallFloodgateChange = { installFloodgate = it },
+                    bedrockPortText = geyserPortText,
+                    onBedrockPortChange = { geyserPortText = it.filter(Char::isDigit); localError = null },
+                )
+            }
             val requiredJavaMajor = versionsState.data?.versions
                 ?.firstOrNull { it.version == selectedVersion }?.javaMinimum
             JavaRuntimeSelector(
@@ -1660,10 +1965,16 @@ private fun PlatformInstallPanel(
                     val memory = memoryText.toIntOrNull()
                     val sp = serverPortText.toIntOrNull()
                     val rp = rconPortText.toIntOrNull()
+                    val geyserPort = geyserPortText.toIntOrNull()
+                    val geyserRequested = !instance.isInitialized && installGeyser
                     when {
                         memory == null || memory < 128 -> localError = "内存至少 128 MB"
                         sp == null || sp !in 1..65535 -> localError = "游戏端口无效"
                         rp == null || rp !in 1..65535 -> localError = "RCON 端口无效"
+                        geyserRequested && !platform.supportsGeyser -> localError = "${platform.displayName} 不支持 Geyser"
+                        geyserRequested && (geyserPort == null || geyserPort !in 1..65535) -> localError = "Geyser Bedrock 端口必须在 1–65535 之间"
+                        geyserRequested && geyserPort == sp -> localError = "Geyser Bedrock 端口不能与游戏端口相同"
+                        geyserRequested && platform.supportsRcon && geyserPort == rp -> localError = "Geyser Bedrock 端口不能与 RCON 端口相同"
                         else -> {
                             localError = null
                             if (instance.isInitialized) {
@@ -1675,6 +1986,9 @@ private fun PlatformInstallPanel(
                                 appState.downloadToServerInstance(
                                     instance.id, selectedVersion, null, memory, sp, rp,
                                     javaPath.trim().takeIf { it.isNotEmpty() }, selectedLoader,
+                                    installGeyser = geyserRequested,
+                                    installFloodgate = geyserRequested && installFloodgate && platform.supportsFloodgate,
+                                    geyserBedrockPort = if (geyserRequested) geyserPort else null,
                                 )
                             }
                         }
@@ -1715,7 +2029,7 @@ private fun PlatformVersionRow(version: PlatformVersionOption, selected: Boolean
 }
 
 @Composable
-private fun ServerAddonsCard(
+internal fun ServerAddonsCard(
     appState: AppState,
     instance: ServerInstanceInfo,
     state: DataState<ServerAddonsInfo>,
@@ -1723,17 +2037,24 @@ private fun ServerAddonsCard(
 ) {
     val data = state.data?.takeIf { it.instanceId == instance.id }
     var uploadPath by remember(instance.id) { mutableStateOf("") }
-    val kindLabel = if (instance.addonKind == "mod") "模组" else "插件"
+    val kindLabel = if (instance.addonKind == "mod") "Mods" else "插件"
+    val extensions = instance.capabilities?.pluginExtensions.orEmpty().ifEmpty { listOf("jar") }
+    val extLabel = extensions.joinToString(" / ") { ".$it" }
+    val directory = instance.capabilities?.pluginDirectory?.ifBlank { instance.addonDirectory } ?: instance.addonDirectory
     SectionCard(
-        title = "插件 / 模组（${data?.kind ?: instance.addonKind}）",
-        subtitle = "${instance.addonDirectory}/ · 支持上传 .jar、启用/禁用与删除；运行中修改需重启生效",
+        title = if (instance.isBedrock) "$kindLabel（$directory）" else "插件 / 模组（${data?.kind ?: instance.addonKind}）",
+        subtitle = if (instance.isBedrock) {
+            "$directory/ · 支持上传 $extLabel、启用/禁用与删除；运行中修改需重启生效"
+        } else {
+            "$directory/ · 支持上传 .jar、启用/禁用与删除；运行中修改需重启生效"
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AluerSpacing.sm)) {
                 OutlinedTextField(
                     value = uploadPath,
                     onValueChange = { uploadPath = it },
-                    label = { Text("本地 .jar 文件路径") },
+                    label = { Text("本地 $extLabel 文件路径") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -1745,11 +2066,12 @@ private fun ServerAddonsCard(
             when {
                 data == null && state.loading -> LoadingState(text = "正在读取${kindLabel}目录…", modifier = Modifier.fillMaxWidth())
                 data == null && state.error != null -> InlineErrorBanner(
-                    message = "读取${kindLabel}失败：${state.error}",
+                    message = "读取${kindLabel}失败，请重试。",
+                    details = state.error,
                     onRetry = { appState.loadServerAddons(instance.id) },
                 )
                 data == null || data.items.isEmpty() -> Text(
-                    "暂无${kindLabel}；上传 .jar 到 ${instance.addonDirectory}/ 后将在下次启动加载。",
+                    "暂无${kindLabel}；上传 $extLabel 到 $directory/ 后将在下次启动加载。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -159,7 +159,7 @@ fun AuditPage(appState: AppState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "GET /api/console/audit?limit=200 · 合并审计事件、网络事件、护盾切换与活跃告警",
+                    text = "合并审计事件、网络事件、防护模式切换与活跃告警",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -169,7 +169,8 @@ fun AuditPage(appState: AppState) {
 
         if (auditState.error != null && feed != null) {
             InlineErrorBanner(
-                message = "刷新审计失败（显示上次数据）：${auditState.error}",
+                message = "刷新审计记录失败，当前显示上次数据。",
+                details = auditState.error,
                 onRetry = { appState.refreshCurrent() },
             )
         }

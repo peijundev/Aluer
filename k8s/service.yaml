@@ -1,5 +1,6 @@
 # Aluer ServerUtility — Service
-# 对外暴露 Web 控制台（8080），同时承载 Agent WebSocket 端点 /agent。
+# 对外暴露远程 API/SSE（8080），同时承载 Agent WebSocket 端点 /agent。
+# Aluer 桌面客户端通过“连接已有引擎”使用此地址与访问令牌完成远程管理和初始化。
 # 用法：kubectl apply -f k8s/service.yaml
 #
 # type 说明：

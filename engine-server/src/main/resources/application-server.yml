@@ -1,7 +1,18 @@
-# Aluer server Profile：服务器/容器/systemd 部署（无 GUI，默认关闭交互式 Shell）
+# Aluer server Profile：无头服务模式（由 SVC=1 自动启用）
+# - 不启动 Compose GUI，默认关闭交互式 Spring Shell
+# - 默认监听 0.0.0.0，供另一台机器上的 Aluer 桌面端远程连接与管理
+# - 默认启用自托管，远程客户端可完成服务端初始化/管理；可用环境变量显式关闭
 aluer:
   desktop:
     enabled: false
+
+server:
+  address: ${SERVER_ADDRESS:0.0.0.0}
+  port: ${SERVER_PORT:8080}
+
+serverguard:
+  selfhost:
+    enabled: ${SERVERGUARD_SELFHOST_ENABLED:true}
 
 spring:
   shell:
