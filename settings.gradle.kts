@@ -12,6 +12,8 @@ pluginManagement {
         }
         maven("https://maven.fabricmc.net/")
         maven("https://maven.neoforged.net/releases")
+        // ForgeGradle 及其工具链改从稳定镜像获取，避开 maven.minecraftforge.net 在 CI 上的超时
+        maven("https://repo.spongepowered.org/repository/maven-public/")
         maven("https://maven.minecraftforge.net/")
         gradlePluginPortal()
         mavenCentral()
@@ -37,6 +39,8 @@ dependencyResolutionManagement {
         maven("https://repo.codemc.io/repository/maven-releases/")
         maven("https://maven.fabricmc.net/")
         maven("https://maven.neoforged.net/releases")
+        // ForgeGradle 及其工具链改从稳定镜像获取，避开 maven.minecraftforge.net 在 CI 上的超时
+        maven("https://repo.spongepowered.org/repository/maven-public/")
         maven("https://maven.minecraftforge.net/")
     }
 }

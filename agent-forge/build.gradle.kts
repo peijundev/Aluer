@@ -4,6 +4,16 @@ plugins {
     id("net.minecraftforge.gradle") version "6.0.54"
 }
 
+// ForgeGradle 会自动注入 maven.minecraftforge.net 仓库；该站点在 GitHub Actions
+// 等网络环境下经常超时或返回不完整元数据。依赖解析阶段改用镜像中的同一 Maven 仓库。
+repositories.all {
+    if (this is org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+        url.host == "maven.minecraftforge.net"
+    ) {
+        setUrl("https://repo.spongepowered.org/repository/maven-public/")
+    }
+}
+
 version = ""
 java {
     toolchain {
