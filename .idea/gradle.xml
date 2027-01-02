@@ -17,6 +17,7 @@
             <option value="$PROJECT_DIR$/agent-plugin" />
             <option value="$PROJECT_DIR$/core" />
             <option value="$PROJECT_DIR$/desktop" />
+            <option value="$PROJECT_DIR$/desktop-app" />
             <option value="$PROJECT_DIR$/engine-server" />
             <option value="$PROJECT_DIR$/env-manager" />
             <option value="$PROJECT_DIR$/intelligence" />
