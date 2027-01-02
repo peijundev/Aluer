@@ -105,9 +105,10 @@ class AboutCatalogTest {
         AboutPlatforms.all.forEach { platform ->
             assertTrue(platform.url.startsWith("https://"), "平台链接无效: ${platform.id}")
             assertTrue(platform.summary.isNotBlank(), "平台缺少说明: ${platform.id}")
-            platform.icon?.let { icon ->
-                assertTrue(AboutRepository.resourceExists(icon), "缺少平台图标: $icon")
-            }
+            val icon = platform.icon
+            assertFalse(icon.isNullOrBlank(), "平台缺少图标: ${platform.id}")
+            assertTrue(AboutRepository.resourceExists(icon!!), "平台图标资源不存在: $icon")
+            assertTrue(platform.icon.endsWith(".png"), "平台图标应为 PNG: ${platform.id}")
         }
         assertEquals(
             "https://www.minecraft.net/en-us/download/server/bedrock",

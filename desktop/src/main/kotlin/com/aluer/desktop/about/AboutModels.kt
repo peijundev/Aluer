@@ -137,23 +137,23 @@ object AboutPlatforms {
     val java: List<AboutPlatform> = listOf(
         AboutPlatform(
             "paper", "Paper", JAVA_EDITION,
-            "高性能 Paper 服务端", "https://papermc.io/software/paper/",
+            "高性能 Paper 服务端", "https://papermc.io/software/paper/", icon = "about/icons/paper.png",
         ),
         AboutPlatform(
             "purpur", "Purpur", JAVA_EDITION,
-            "Paper 分支，提供更多可配置玩法", "https://purpurmc.org/",
+            "Paper 分支，提供更多可配置玩法", "https://purpurmc.org/", icon = "about/icons/purpur.png",
         ),
         AboutPlatform(
             "folia", "Folia", JAVA_EDITION,
-            "Paper 区域线程服务端", "https://papermc.io/software/folia/",
+            "Paper 区域线程服务端", "https://papermc.io/software/folia/", icon = "about/icons/folia.png",
         ),
         AboutPlatform(
             "leaves", "Leaves", JAVA_EDITION,
-            "LeavesMC 维护的 Paper 分支", "https://leavesmc.org/",
+            "LeavesMC 维护的 Paper 分支", "https://leavesmc.org/", icon = "about/icons/leaves.png",
         ),
         AboutPlatform(
             "leaf", "Leaf", JAVA_EDITION,
-            "注重性能优化的 Paper 分支", "https://github.com/Winds-Studio/Leaf",
+            "注重性能优化的 Paper 分支", "https://github.com/Winds-Studio/Leaf", icon = "about/icons/leaf.png",
         ),
         AboutPlatform(
             "velocity", "Velocity", JAVA_EDITION,
@@ -162,42 +162,42 @@ object AboutPlatforms {
         ),
         AboutPlatform(
             "fabric", "Fabric", JAVA_EDITION,
-            "轻量模组服务端与加载器", "https://fabricmc.net/",
+            "轻量模组服务端与加载器", "https://fabricmc.net/", icon = "about/icons/fabric.png",
         ),
         AboutPlatform(
             "forge", "Forge", JAVA_EDITION,
-            "Minecraft Forge 模组服务端", "https://files.minecraftforge.net/",
+            "Minecraft Forge 模组服务端", "https://files.minecraftforge.net/", icon = "about/icons/forge.png",
         ),
         AboutPlatform(
             "neoforge", "NeoForge", JAVA_EDITION,
-            "NeoForge 模组服务端", "https://neoforged.net/",
+            "NeoForge 模组服务端", "https://neoforged.net/", icon = "about/icons/neoforge.png",
         ),
     )
 
     val bedrock: List<AboutPlatform> = listOf(
         AboutPlatform(
             "bds", "BDS", BEDROCK_EDITION,
-            "官方 Bedrock Dedicated Server", "https://www.minecraft.net/en-us/download/server/bedrock",
+            "官方 Bedrock Dedicated Server", "https://www.minecraft.net/en-us/download/server/bedrock", icon = "about/icons/bds.png",
         ),
         AboutPlatform(
             "endstone", "Endstone", BEDROCK_EDITION,
-            "支持 Python 插件的基岩版服务端", "https://endstone.dev/",
+            "支持 Python 插件的基岩版服务端", "https://endstone.dev/", icon = "about/icons/endstone.png",
         ),
         AboutPlatform(
             "nukkit", "PowerNukkitX", BEDROCK_EDITION,
-            "基于 PowerNukkitX 的 Java 插件服务端", "https://github.com/PowerNukkitX/PowerNukkitX",
+            "基于 PowerNukkitX 的 Java 插件服务端", "https://github.com/PowerNukkitX/PowerNukkitX", icon = "about/icons/nukkit.png",
         ),
         AboutPlatform(
             "endlink", "Endlink", BEDROCK_EDITION,
-            "基岩版跨服代理", "https://github.com/luibara2/endlink",
+            "基岩版跨服代理", "https://github.com/luibara2/endlink", icon = "about/icons/endlink.png",
         ),
         AboutPlatform(
             "levilamina", "LeviLamina", BEDROCK_EDITION,
-            "支持 Mods 的 BDS 加载器", "https://github.com/LiteLDev/LeviLamina",
+            "支持 Mods 的 BDS 加载器", "https://github.com/LiteLDev/LeviLamina", icon = "about/icons/levilamina.png",
         ),
         AboutPlatform(
             "pocketmine", "PocketMine-MP", BEDROCK_EDITION,
-            "PHP 基岩版服务端（已归档 EOL）", "https://pmmp.io/",
+            "PHP 基岩版服务端（已归档 EOL）", "https://pmmp.io/", icon = "about/icons/pocketmine.png",
         ),
     )
 
@@ -207,11 +207,11 @@ object AboutPlatforms {
     val interop: List<AboutPlatform> = listOf(
         AboutPlatform(
             "geyser", "Geyser", "基岩版互通",
-            "让基岩版客户端连接 Java 版服务端", "https://geysermc.org/",
+            "让基岩版客户端连接 Java 版服务端", "https://geysermc.org/", icon = "about/icons/geyser.png",
         ),
         AboutPlatform(
             "floodgate", "Floodgate", "基岩版互通",
-            "Geyser 的基岩版账号认证组件", "https://geysermc.org/download#floodgate",
+            "Geyser 的基岩版账号认证组件", "https://geysermc.org/download#floodgate", icon = "about/icons/floodgate.png",
         ),
     )
 }
