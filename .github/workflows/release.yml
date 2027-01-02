@@ -61,15 +61,22 @@ jobs:
           path: dist/aluer-serverutility.jar
           if-no-files-found: error
 
+      - name: 收集预构建 Agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p prebuilt-agents
+          cp agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar prebuilt-agents/
+          cp agent-fabric/build/libs/aluer-serverutility-agent-fabric-1.21.1.jar prebuilt-agents/
+          cp agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar prebuilt-agents/
+          cp agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar prebuilt-agents/
+          ls -lh prebuilt-agents/
+
       - name: 上传预构建 Agent（供桌面安装包复用）
         uses: actions/upload-artifact@v4
         with:
           name: agent-jars
-          path: |
-            agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar
-            agent-fabric/build/libs/aluer-serverutility-agent-fabric-1.21.1.jar
-            agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar
-            agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar
+          path: prebuilt-agents/
           if-no-files-found: error
 
   desktop-build:
