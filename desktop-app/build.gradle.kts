@@ -152,8 +152,9 @@ if (explicitJbrHome == null) {
                 from(project.tarTree(project.resources.gzip(archive)))
                 into(extractDir)
             }
+            // macOS JBRSDK 的 JDK Home 位于 <archive>/Contents/Home，需比 Linux/Windows 多下探两层。
             val extractedRoot = extractDir.walkTopDown()
-                .maxDepth(2)
+                .maxDepth(4)
                 .firstOrNull { File(it, "release").isFile && File(it, "bin/$javaBinary").isFile }
                 ?: error("JBR 压缩包中未找到 SDK 根目录: $archive")
             jbrSdkDir.deleteRecursively()

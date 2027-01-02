@@ -4,10 +4,12 @@
 
 pluginManagement {
     repositories {
-        // 优先使用阿里云镜像加速插件与依赖解析，官方仓库作为兜底
-        maven("https://maven.aliyun.com/repository/gradle-plugin")
-        maven("https://maven.aliyun.com/repository/public")
-        maven("https://maven.aliyun.com/repository/google")
+        // 本地优先使用阿里云镜像加速；CI 直接使用官方仓库，避免镜像 502 导致发布中断
+        if (System.getenv("CI") != "true") {
+            maven("https://maven.aliyun.com/repository/gradle-plugin")
+            maven("https://maven.aliyun.com/repository/public")
+            maven("https://maven.aliyun.com/repository/google")
+        }
         maven("https://maven.fabricmc.net/")
         maven("https://maven.neoforged.net/releases")
         maven("https://maven.minecraftforge.net/")
@@ -23,9 +25,11 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
     repositories {
-        // 阿里云镜像优先，减轻海外仓库下载超时问题
-        maven("https://maven.aliyun.com/repository/public")
-        maven("https://maven.aliyun.com/repository/google")
+        // 本地优先阿里云镜像；CI 直连官方仓库，避免镜像不稳定影响发布
+        if (System.getenv("CI") != "true") {
+            maven("https://maven.aliyun.com/repository/public")
+            maven("https://maven.aliyun.com/repository/google")
+        }
         mavenCentral()
         google()
         // PaperMC API 与 PacketEvents 依赖仓库（与既有 Maven 配置一致）
