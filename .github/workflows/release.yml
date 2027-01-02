@@ -194,6 +194,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: 检出代码与标签
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: 下载全部发布产物
         uses: actions/download-artifact@v4
         with:
@@ -214,10 +219,41 @@ jobs:
           test -n "$(find . -maxdepth 1 -type f -name '*.dmg' -print -quit)"
           sha256sum * > SHA256SUMS
 
+      - name: 生成 Release Changelog
+        id: changelog
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREV_TAG="$(git tag --sort=-v:refname | grep -vx "${GITHUB_REF_NAME}" | head -n 1 || true)"
+          BODY="${RUNNER_TEMP}/release-body.md"
+          {
+            echo "## 更新内容"
+            echo
+            if [ -n "${PREV_TAG}" ]; then
+              git log --no-merges --pretty=format:"- %s（%h）" "${PREV_TAG}..${GITHUB_REF_NAME}"
+              echo
+              echo
+              echo "**完整变更**：https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${GITHUB_REF_NAME}"
+            else
+              git log --no-merges --pretty=format:"- %s（%h）" "${GITHUB_REF_NAME}"
+              echo
+            fi
+            echo
+            echo
+            echo "## 发布产物"
+            echo
+            echo "- \`aluer-serverutility.jar\`（服务端 / CLI）"
+            echo "- Linux：DEB、RPM、便携 tar.gz"
+            echo "- Windows：MSI、便携 ZIP"
+            echo "- macOS：arm64 / x64 DMG 与便携 ZIP"
+            echo "- \`SHA256SUMS\`"
+          } > "${BODY}"
+          echo "body_path=${BODY}" >> "${GITHUB_OUTPUT}"
+
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Aluer ServerUtility ${{ github.ref_name }}
+          body_path: ${{ steps.changelog.outputs.body_path }}
           files: release-assets/*
           fail_on_unmatched_files: true
-          generate_release_notes: true
