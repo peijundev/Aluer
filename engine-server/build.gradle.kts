@@ -114,11 +114,25 @@ val embeddedAgentSpecs = listOf(
     Triple("forge", "1.21.1", "agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar"),
     Triple("neoforge", "1.21.1", "agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar"),
 )
+// 桌面安装包在 macOS 上不需要（也不应）配置 ForgeGradle；CI 可传入预构建 Agent 目录，
+// 直接使用 Linux 构建任务产出的 Agent JAR，并配合 --configure-on-demand 避开平台工具链配置。
+val prebuiltAgentsDir: File? = providers.gradleProperty("aluer.prebuiltAgentsDir").orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { rootProject.file(it) }
+val prebuiltAgentFiles = prebuiltAgentsDir
+    ?.let { dir -> embeddedAgentSpecs.map { (_, _, path) -> File(dir, File(path).name) } }
+    .orEmpty()
+
 val prepareEmbeddedAgents = tasks.register("prepareEmbeddedAgents") {
     group = "build"
     description = "收集 Bukkit/Fabric/Forge/NeoForge Agent 产物并生成内嵌清单"
-    dependsOn(":agent-plugin:jar", ":agent-fabric:remapJar", ":agent-forge:jar", ":agent-neoforge:jar")
-    inputs.files(embeddedAgentSpecs.map { (_, _, path) -> rootProject.layout.projectDirectory.file(path) })
+    if (prebuiltAgentsDir == null) {
+        dependsOn(":agent-plugin:jar", ":agent-fabric:remapJar", ":agent-forge:jar", ":agent-neoforge:jar")
+        inputs.files(embeddedAgentSpecs.map { (_, _, path) -> rootProject.layout.projectDirectory.file(path) })
+    } else {
+        inputs.files(prebuiltAgentFiles)
+    }
     outputs.dir(embeddedAgentToolsDir)
     doLast {
         val outDir = embeddedAgentToolsDir.get().asFile
@@ -127,8 +141,12 @@ val prepareEmbeddedAgents = tasks.register("prepareEmbeddedAgents") {
         val lines = ArrayList<String>()
         lines.add("agents.count=${embeddedAgentSpecs.size}")
         embeddedAgentSpecs.forEachIndexed { index, (platform, gameVersion, relativePath) ->
-            val source = rootProject.layout.projectDirectory.file(relativePath).asFile
-            check(source.isFile) { "缺少 Agent 产物: ${source.absolutePath}（请先构建对应 Agent 模块）" }
+            val source = if (prebuiltAgentsDir != null) {
+                File(prebuiltAgentsDir, File(relativePath).name)
+            } else {
+                rootProject.layout.projectDirectory.file(relativePath).asFile
+            }
+            check(source.isFile) { "缺少 Agent 产物: ${source.absolutePath}（请先构建对应 Agent 模块或检查 -Paluer.prebuiltAgentsDir）" }
             val fileName = source.name
             source.copyTo(outDir.resolve(fileName), overwrite = true)
             val digest = MessageDigest.getInstance("SHA-256")

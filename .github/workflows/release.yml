@@ -61,10 +61,23 @@ jobs:
           path: dist/aluer-serverutility.jar
           if-no-files-found: error
 
+      - name: 上传预构建 Agent（供桌面安装包复用）
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-jars
+          path: |
+            agent-plugin/build/libs/aluer-serverutility-agent-bukkit.jar
+            agent-fabric/build/libs/aluer-serverutility-agent-fabric-1.21.1.jar
+            agent-forge/build/libs/aluer-serverutility-agent-forge-1.21.1.jar
+            agent-neoforge/build/libs/aluer-serverutility-agent-neoforge-1.21.1.jar
+          if-no-files-found: error
+
   desktop-build:
     name: 构建桌面安装包 (${{ matrix.name }})
     needs: [ build ]
     runs-on: ${{ matrix.os }}
+    env:
+      PREBUILT_AGENTS_DIR: ${{ github.workspace }}/prebuilt-agents
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +102,12 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: 下载预构建 Agent
+        uses: actions/download-artifact@v4
+        with:
+          name: agent-jars
+          path: prebuilt-agents
+
       - name: 安装 Linux 打包依赖
         if: runner.os == 'Linux'
         run: |
@@ -97,15 +116,15 @@ jobs:
 
       - name: 构建 Linux 桌面应用与安装包
         if: runner.os == 'Linux'
-        run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDeb :desktop-app:packageRpm --console=plain
+        run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDeb :desktop-app:packageRpm --console=plain --configure-on-demand -Paluer.prebuiltAgentsDir="$PREBUILT_AGENTS_DIR"
 
       - name: 构建 Windows 桌面应用与安装包
         if: runner.os == 'Windows'
-        run: .\gradlew.bat :desktop-app:createDistributable :desktop-app:packageMsi --console=plain
+        run: .\gradlew.bat :desktop-app:createDistributable :desktop-app:packageMsi --console=plain --configure-on-demand "-Paluer.prebuiltAgentsDir=$env:PREBUILT_AGENTS_DIR"
 
       - name: 构建 macOS 桌面应用与安装包
         if: runner.os == 'macOS'
-        run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDmg --console=plain
+        run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDmg --console=plain --configure-on-demand -Paluer.prebuiltAgentsDir="$PREBUILT_AGENTS_DIR"
 
       - name: 校验桌面应用与 JBR
         shell: bash
