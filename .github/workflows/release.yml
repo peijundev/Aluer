@@ -119,11 +119,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot rpm
+          sudo apt-get install -y fakeroot rpm squashfs-tools
 
       - name: 构建 Linux 桌面应用与安装包
         if: runner.os == 'Linux'
         run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDeb :desktop-app:packageRpm --console=plain --configure-on-demand -Paluer.prebuiltAgentsDir="$PREBUILT_AGENTS_DIR"
+
+      - name: 构建 Linux AppImage
+        if: runner.os == 'Linux'
+        run: ./scripts/build-appimage.sh dist
 
       - name: 构建 Windows 桌面应用与安装包
         if: runner.os == 'Windows'
@@ -156,6 +160,7 @@ jobs:
           mkdir -p release-assets
           cp "$(find desktop-app/build/compose/binaries/main/deb -name '*.deb' -print -quit)" "release-assets/Aluer-${VERSION}-linux-x64.deb"
           cp "$(find desktop-app/build/compose/binaries/main/rpm -name '*.rpm' -print -quit)" "release-assets/Aluer-${VERSION}-linux-x64.rpm"
+          cp "dist/Aluer-${VERSION}-linux-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').AppImage" "release-assets/Aluer-${VERSION}-linux-x64.AppImage"
           tar -C desktop-app/build/compose/binaries/main/app -czf "release-assets/Aluer-${VERSION}-linux-x64-portable.tar.gz" Aluer
 
       - name: 整理 Windows 发布文件
@@ -212,7 +217,8 @@ jobs:
           set -euo pipefail
           cd release-assets
           test -s aluer-serverutility.jar
-          find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.dmg' -o -name '*-portable.*' \) -print | sort
+          find . -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.dmg' -o -name '*-portable.*' \) -print | sort
+          test -n "$(find . -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
           test -n "$(find . -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$(find . -maxdepth 1 -type f -name '*.rpm' -print -quit)"
           test -n "$(find . -maxdepth 1 -type f -name '*.msi' -print -quit)"
@@ -243,7 +249,7 @@ jobs:
             echo "## 发布产物"
             echo
             echo "- \`aluer-serverutility.jar\`（服务端 / CLI）"
-            echo "- Linux：DEB、RPM、便携 tar.gz"
+            echo "- Linux：AppImage、DEB、RPM、便携 tar.gz"
             echo "- Windows：MSI、便携 ZIP"
             echo "- macOS：arm64 / x64 DMG 与便携 ZIP"
             echo "- \`SHA256SUMS\`"

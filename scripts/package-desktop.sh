@@ -160,6 +160,10 @@ case "$TARGET" in
     ;;
 esac
 
+if [ "$TARGET" = "linux" ]; then
+  ./scripts/build-appimage.sh "$ROOT_DIR/dist"
+fi
+
 VERSION="$(sed -n 's/^[[:space:]]*version = "\([^"]*\)"/\1/p' build.gradle.kts | head -n 1)"
 if [ -z "$VERSION" ]; then
   echo "[desktop] 无法从 build.gradle.kts 解析版本号" >&2

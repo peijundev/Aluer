@@ -40,7 +40,7 @@ Aluer 把 Minecraft 服务端的部署、实例管理、状态监控、日志和
 
 ### 直接使用桌面端（推荐普通用户）
 
-从 GitHub Releases 下载对应系统的桌面包：Windows MSI、macOS DMG（arm64 / x64）、Linux DEB/RPM，或便携压缩包。桌面包内置 JBR 21.0.13.1，**不需要预先安装 Java**；双击启动后首次进入部署向导。桌面版数据默认写入用户目录：
+从 GitHub Releases 下载对应系统的桌面包：Windows MSI、macOS DMG（arm64 / x64）、Linux AppImage / DEB / RPM，或便携压缩包。桌面包内置 JBR 21.0.13.1，**不需要预先安装 Java**；双击启动后首次进入部署向导。桌面版数据默认写入用户目录：
 
 | 平台 | 默认数据目录 |
 |---|---|
@@ -64,6 +64,7 @@ Aluer 把 Minecraft 服务端的部署、实例管理、状态监控、日志和
 # 生成当前平台桌面应用镜像与安装包（构建期下载并校验 JBR 21.0.13.1）
 ./gradlew :desktop-app:createDistributable
 ./gradlew :desktop-app:packageDeb :desktop-app:packageRpm   # Linux
+./scripts/build-appimage.sh                                 # Linux AppImage
 ./gradlew :desktop-app:packageMsi                          # Windows
 ./gradlew :desktop-app:packageDmg                          # macOS
 ```

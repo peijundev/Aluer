@@ -46,6 +46,7 @@
 # 生成当前平台桌面 app-image 与安装包（首次会下载并校验 JBR 21.0.13.1）
 ./gradlew :desktop-app:createDistributable --console=plain
 ./gradlew :desktop-app:packageDeb :desktop-app:packageRpm --console=plain   # Linux
+./scripts/build-appimage.sh                                                    # Linux AppImage
 ./gradlew :desktop-app:packageMsi --console=plain                          # Windows
 ./gradlew :desktop-app:packageDmg --console=plain                          # macOS
 
@@ -76,7 +77,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :desktop:test --console=plain
 ## 产物
 
 - `dist/aluer-serverutility.jar`：服务端 / CLI 发布产物。包含 Spring Boot 引擎、Spring Shell、桌面端和 Bukkit/Fabric/Forge/NeoForge Agent，要求系统 JDK 21。Agent 在启动或部署时释放到 `<AluerDir>/tools/`。
-- `desktop-app/build/compose/binaries/main/`：桌面原生分发产物（`app/`、`deb/`、`rpm/`、`msi/`、`dmg/`），内置 JBR 21.0.13.1，不写入 `dist/`。
+- `desktop-app/build/compose/binaries/main/`：桌面原生分发产物（`app/`、`deb/`、`rpm/`、`msi/`、`dmg/`），内置 JBR 21.0.13.1；Linux 另由 `scripts/build-appimage.sh` 生成 `dist/Aluer-<版本>-linux-<arch>.AppImage`。
 - 各模块 `build/libs/` 下的 JAR 是构建中间产物，不是发布包。
 
 模块构建细节：
@@ -91,6 +92,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :desktop:test --console=plain
 - JBR 使用官方 `jbrsdk-21.0.13.1-<platform>-b1163.136`，每个平台在 `desktop-app/build.gradle.kts` 固定 SHA-512；应用运行时不会下载 JBR。
 - jpackage 不支持跨平台编译，`.github/workflows/release.yml` 在 Linux/Windows/macOS（arm64、x64）runner 上分别构建，并把 `aluer-serverutility.jar`、三端安装包、便携包与 `SHA256SUMS` 上传到 GitHub Release。
 - 公开分发前仍需在 workflow 中配置 macOS Developer ID 签名/公证与 Windows Authenticode 签名；当前工作流生成未签名安装包，仅用于内部验证。
+- `scripts/build-appimage.sh` 使用 AppImage type2 runtime + `mksquashfs` 生成 AppImage（无需 FUSE 运行 appimagetool，依赖 `squashfs-tools`）；Arch Linux 安装包脚本位于 `packaging/arch/PKGBUILD`，`makepkg -si` 可直接构建。
 - 根任务 `generateAboutCatalog` 从 `desktop/about/manifest.json` 与 `dist` JAR 生成关于页组件目录；`validateAboutCatalog` 校验覆盖率、许可文本与图标，并已接入 CI/Release。
 - IDE 运行配置 `Aluer - 桌面打包（Linux / Windows / macOS）` 调用 `scripts/package-desktop.sh`：自动切换到 `PlatformBuild` 打包，完成后切回原分支，并把安装包/便携包复制到仓库根 `dist/`。jpackage 不支持跨平台打包，需在对应系统运行对应配置；打包前请确保 `PlatformBuild` 已合并最新 `main`。
 

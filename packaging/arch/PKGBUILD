@@ -1,0 +1,48 @@
+# Maintainer: Peijun Zhao <zys6913dev@icloud.com>
+
+pkgname=aluer
+pkgver=7.0.0
+pkgrel=1
+pkgdesc="Aluer ServerUtility - deploy, host and monitor Minecraft servers"
+arch=('x86_64')
+url="https://github.com/peijundev/Aluer"
+license=('GPL-3.0-only')
+depends=(
+  'glibc'
+  'gcc-libs'
+  'gtk3'
+  'libx11'
+  'libxext'
+  'libxrender'
+  'libxtst'
+  'libxi'
+  'freetype2'
+  'fontconfig'
+  'alsa-lib'
+  'libgl'
+  'xdg-utils'
+  'hicolor-icon-theme'
+)
+provides=('aluer')
+conflicts=('aluer')
+options=('!strip' '!debug' '!lto')
+source=("Aluer-${pkgver}-linux-x64.AppImage::https://github.com/peijundev/Aluer/releases/download/v${pkgver}/Aluer-${pkgver}-linux-x64.AppImage")
+sha256sums=('41ebdfc3b87e5dc41c6f61c12a8ee7fe62f34e7d676175ae40fc8cba55203313')
+
+package() {
+  cd "${srcdir}"
+  local appimage="Aluer-${pkgver}-linux-x64.AppImage"
+  chmod +x "${appimage}"
+  rm -rf squashfs-root
+  "./${appimage}" --appimage-extract >/dev/null
+
+  install -d "${pkgdir}/opt/aluer"
+  cp -a squashfs-root/. "${pkgdir}/opt/aluer/"
+
+  install -d "${pkgdir}/usr/bin"
+  ln -sf /opt/aluer/AppRun "${pkgdir}/usr/bin/aluer"
+
+  install -Dm644 squashfs-root/aluer.desktop "${pkgdir}/usr/share/applications/aluer.desktop"
+  install -Dm644 squashfs-root/aluer.png "${pkgdir}/usr/share/icons/hicolor/512x512/apps/aluer.png"
+  install -Dm644 squashfs-root/LICENSE "${pkgdir}/usr/share/licenses/aluer/LICENSE"
+}

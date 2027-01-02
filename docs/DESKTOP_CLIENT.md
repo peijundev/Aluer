@@ -4,7 +4,7 @@
 
 桌面端使用 Compose Multiplatform 和 Material 3，代码位于 `desktop/`。分发有两种形态：
 
-- **桌面原生包**（`:desktop-app`）：Windows MSI、macOS DMG（arm64/x64）、Linux DEB/RPM 及便携压缩包，自带 JBR 21 运行时，不要求用户安装 Java；默认进入 `desktop` 形态，关闭交互式 Spring Shell，本地引擎使用随机空闲端口，同一数据目录只允许一个实例。
+- **桌面原生包**（`:desktop-app`）：Windows MSI、macOS DMG（arm64/x64）、Linux AppImage / DEB / RPM 及便携压缩包，自带 JBR 21 运行时，不要求用户安装 Java；默认进入 `desktop` 形态，关闭交互式 Spring Shell，本地引擎使用随机空闲端口，同一数据目录只允许一个实例。
 - **服务端 / CLI 单 JAR** `dist/aluer-serverutility.jar`：同一进程可以同时提供 Spring Boot 引擎、Spring Shell 和桌面端；也可以不启动桌面端，以 CLI 或无头服务模式运行。Agent 内嵌在 JAR 中，桌面端和引擎都不需要单独部署 Agent 文件。
 
 桌面原生包与单 JAR 复用同一套 `ServerGuardApplication`、Compose 界面和引擎逻辑。原生包入口为 `com.aluer.desktop.app.DesktopEntrypoint`，它只设置打包模式、数据目录、端口、Shell 和单实例等进程级默认值；运行时为 JBR 21.0.13.1-b1163.136（构建期下载并校验 SHA-512，运行时不再联网下载）。Minecraft 服务端托管的 Java 仍由引擎自动配置 Temurin，不使用桌面 JBR。
@@ -36,6 +36,7 @@ SVC=1 java -jar dist/aluer-serverutility.jar
 # 构建桌面原生包（当前平台）
 ./gradlew :desktop-app:createDistributable
 ./gradlew :desktop-app:packageDeb   # 或 packageRpm / packageMsi / packageDmg
+./scripts/build-appimage.sh          # Linux AppImage（依赖 squashfs-tools）
 ```
 
 打包时默认从 JetBrains 官方发布下载 JBR SDK 并校验 SHA-512；离线构建可先解压官方 JBRSDK，再设置 `JBR_HOME` 或 `-PjbrHome=<路径>`。当前实测 Compose 桌面包在 Wayland 会话下仍使用 XToolkit（经 XWayland）；`ALUER_AWT_TOOLKIT=auto` 作为诊断开关保留，不作为开箱即用前提。
@@ -116,7 +117,7 @@ SVC=1 java -jar dist/aluer-serverutility.jar
 ./gradlew :desktop-app:packageDmg --console=plain   # macOS
 ```
 
-桌面原生包输出位于 `desktop-app/build/compose/binaries/main/`（`app/`、`deb/`、`rpm/`、`msi/`、`dmg/`），不会写入只允许一个 JAR 的 `dist/`。
+桌面原生包输出位于 `desktop-app/build/compose/binaries/main/`（`app/`、`deb/`、`rpm/`、`msi/`、`dmg/`）以及 `dist/` 下的 AppImage（`scripts/build-appimage.sh`），不会影响 `dist/aluer-serverutility.jar` 的唯一 JAR 校验；Arch Linux 可使用 `packaging/arch/PKGBUILD`。
 
 构建、Agent 和其他模块命令统一见 [构建指南](GRADLE_BUILD.md)。开发调试配置和模块边界见 [开发指南](DEVELOPER.md)。
 

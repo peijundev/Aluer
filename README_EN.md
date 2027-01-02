@@ -40,7 +40,7 @@ Aluer is distributed in two forms:
 
 ### Use the desktop app (recommended for end users)
 
-Download the package for your OS from GitHub Releases: Windows MSI, macOS DMG (arm64 / x64), Linux DEB/RPM, or a portable archive. Desktop packages bundle JBR 21.0.13.1 and **do not require Java to be installed**. The default data directory is:
+Download the package for your OS from GitHub Releases: Windows MSI, macOS DMG (arm64 / x64), Linux AppImage / DEB / RPM, or a portable archive. Desktop packages bundle JBR 21.0.13.1 and **do not require Java to be installed**. The default data directory is:
 
 | Platform | Default data directory |
 |---|---|
@@ -64,6 +64,7 @@ Requirements: JDK 21 and Git. The first build of the Fabric, Forge and NeoForge 
 # Build the desktop app image and installer for the current platform (downloads and verifies JBR 21.0.13.1)
 ./gradlew :desktop-app:createDistributable
 ./gradlew :desktop-app:packageDeb :desktop-app:packageRpm   # Linux
+./scripts/build-appimage.sh                                 # Linux AppImage
 ./gradlew :desktop-app:packageMsi                          # Windows
 ./gradlew :desktop-app:packageDmg                          # macOS
 ```
