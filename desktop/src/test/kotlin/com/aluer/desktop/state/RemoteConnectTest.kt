@@ -35,7 +35,7 @@ class RemoteConnectTest {
         server.executor = executor
         server.createContext("/api/health") { exchange ->
             if (!authorized(exchange)) return@createContext
-            respond(exchange, 200, """{"status":"HEALTHY","timestamp":1,"uptimeSeconds":10,"version":"7.0.0","components":{}}""")
+            respond(exchange, 200, """{"status":"HEALTHY","timestamp":1,"uptimeSeconds":10,"version":"7.1.0","components":{}}""")
         }
         server.createContext("/api/console/overview") { exchange ->
             if (!authorized(exchange)) return@createContext

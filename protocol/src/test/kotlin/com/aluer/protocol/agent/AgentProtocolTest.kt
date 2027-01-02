@@ -19,7 +19,7 @@ class AgentProtocolTest {
     @Test
     fun `handshake envelope round trips with all fields`() {
         val payload = AgentHandshakePayload(
-            agentVersion = "7.0.0",
+            agentVersion = "7.1.0",
             minecraftVersion = "1.21.1",
             serverBrand = "Paper",
             capabilities = listOf(AgentCapabilities.EVENTS, AgentCapabilities.METRICS, AgentCapabilities.COMMANDS),
@@ -171,7 +171,7 @@ class AgentProtocolTest {
 
     @Test
     fun `default capability list is empty`() {
-        val payload = AgentHandshakePayload("7.0.0", "1.21.1", "Paper")
+        val payload = AgentHandshakePayload("7.1.0", "1.21.1", "Paper")
         assertNotNull(payload.capabilities)
         assertTrue(payload.capabilities.isEmpty())
     }

@@ -845,7 +845,7 @@ class AgentClient(
 
     companion object {
         /** 插件版本常量；与 gradle allprojects version / plugin.yml version 保持一致 */
-        const val AGENT_VERSION: String = "7.0.0"
+        const val AGENT_VERSION: String = "7.1.0"
 
         /** 握手声明的能力：事件采集、指标上报、命令执行、告警上报与配置热更新。 */
         val SUPPORTED_CAPABILITIES: List<String> = listOf(

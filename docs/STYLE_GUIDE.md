@@ -13,7 +13,7 @@
 
 | 事实 | 当前值 | 来源 |
 |---|---|---|
-| 版本 | `7.0.0` | `build.gradle.kts` |
+| 版本 | `7.1.0` | `build.gradle.kts` |
 | 发布产物 | 服务端/CLI：`dist/aluer-serverutility.jar`；桌面：`desktop-app/build/compose/binaries/main/` 下的 JBR 原生包 | `README.md`、根构建脚本、`desktop-app/build.gradle.kts` |
 | 启动入口 | `com.aluer.ServerGuardApplication` | `engine-server` |
 | 运行形态 | `desktop`、`cli`、`server`，可与 `dev` 组合；`SVC=1` 进入服务模式 | `README.md`、`DESKTOP_CLIENT.md` |

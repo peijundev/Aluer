@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "aluer-serverutility-agent",
-  "version": "7.0.0",
+  "version": "7.1.0",
   "name": "Aluer ServerUtility Agent (Fabric)",
   "description": "Aluer ServerUtility 原生 Fabric Agent Mod（协议 v2）",
   "authors": ["Aluer"],

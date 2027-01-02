@@ -121,7 +121,7 @@ class AcpProtocolTest {
                     configOptions = ConfigOptionsClientCapabilities(boolean = true)
                 )
             ),
-            clientInfo = AcpImplementation(name = "aluer", title = "Aluer ServerUtility", version = "7.0.0")
+            clientInfo = AcpImplementation(name = "aluer", title = "Aluer ServerUtility", version = "7.1.0")
         )
         val obj = AcpJson.encodeToElement(InitializeParams.serializer(), params).jsonObject
         assertEquals(1, obj["protocolVersion"]!!.jsonPrimitive.content.toInt())
@@ -136,7 +136,7 @@ class AcpProtocolTest {
         )
         assertEquals("aluer", obj["clientInfo"]!!.jsonObject["name"]!!.jsonPrimitive.content)
         assertEquals("Aluer ServerUtility", obj["clientInfo"]!!.jsonObject["title"]!!.jsonPrimitive.content)
-        assertEquals("7.0.0", obj["clientInfo"]!!.jsonObject["version"]!!.jsonPrimitive.content)
+        assertEquals("7.1.0", obj["clientInfo"]!!.jsonObject["version"]!!.jsonPrimitive.content)
     }
 
     @Test

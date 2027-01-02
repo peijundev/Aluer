@@ -13,7 +13,7 @@ class AboutCatalogTest {
 
         assertTrue(catalog.categories.isNotEmpty())
         assertTrue(catalog.components.size >= 30)
-        assertEquals("7.0.0", buildInfo.appVersion)
+        assertEquals("7.1.0", buildInfo.appVersion)
         assertEquals("8.14.3", buildInfo.gradleVersion)
         assertEquals("3.2.0", buildInfo.springBootVersion)
 

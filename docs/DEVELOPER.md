@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |------|------|
-| 版本号 | V7.0.0 |
+| 版本号 | V7.1.0 |
 | 更新日期 | 2026-12 |
 | 开发语言 | Kotlin 2.5.0 + Java 21（Kotlin/JVM 混编，JDK 21 工具链） |
 | 构建工具 | Gradle 8.14.3（Wrapper）+ Kotlin DSL，34 个 Gradle 模块；阿里云 Maven 镜像优先 |
@@ -104,7 +104,7 @@ Bukkit Events
 ```
 Aluer/
 ├── settings.gradle.kts                 # 多模块声明、阿里云仓库镜像与仓库模式
-├── build.gradle.kts                    # 根构建脚本（版本 7.0.0、插件 apply false）
+├── build.gradle.kts                    # 根构建脚本（版本 7.1.0、插件 apply false）
 ├── gradle.properties
 ├── gradlew / gradlew.bat               # Gradle Wrapper 8.14.3
 ├── gradle/
@@ -914,7 +914,7 @@ public class AntiKillAuraService {
 
 构建命令、模块清单和工具链只在 [构建指南](GRADLE_BUILD.md) 维护。这里只记录改代码时需要知道的边界：
 
-- 根 `build.gradle.kts` 统一设置版本 `7.0.0`，并通过版本目录管理 Kotlin、Compose Multiplatform、Spring Boot 等依赖。
+- 根 `build.gradle.kts` 统一设置版本 `7.1.0`，并通过版本目录管理 Kotlin、Compose Multiplatform、Spring Boot 等依赖。
 - `engine-server/build.gradle.kts` 产出服务端 / CLI 单 JAR `aluer-serverutility.jar`，入口为 `com.aluer.ServerGuardApplication`，聚合领域模块、桌面端和内嵌 Agent。
 - `desktop/build.gradle.kts` 是 Compose GUI 库，由 `:aluer` 作为运行时依赖打包；`desktop-app/build.gradle.kts` 以 JBR 21 为运行时生成桌面原生包，复用同一个主类与界面代码。
 - `agent-plugin`、`agent-fabric`、`agent-forge`、`agent-neoforge` 是构建中间产物，不单独发布；修改 Agent 时同时更新对应平台的配置和清单。

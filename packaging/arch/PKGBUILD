@@ -1,7 +1,7 @@
 # Maintainer: Peijun Zhao <zys6913dev@icloud.com>
 
 pkgname=aluer
-pkgver=7.0.0
+pkgver=7.1.0
 pkgrel=1
 pkgdesc="Aluer ServerUtility - deploy, host and monitor Minecraft servers"
 arch=('x86_64')

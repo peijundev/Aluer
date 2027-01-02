@@ -91,7 +91,7 @@ class MinecraftAgentGatewayTest {
         val base = AgentProtocolJson.handshake(
             agentId,
             AgentHandshakePayload(
-                agentVersion = "7.0.0",
+                agentVersion = "7.1.0",
                 minecraftVersion = "1.21.1",
                 serverBrand = "Paper",
                 capabilities = listOf("events", "metrics", "commands"),
@@ -129,7 +129,7 @@ class MinecraftAgentGatewayTest {
         assertTrue(accepted.accepted)
         val agent = registry.getAgent("mc-1")!!
         assertEquals("ONLINE", agent["status"])
-        assertEquals("7.0.0", agent["version"])
+        assertEquals("7.1.0", agent["version"])
         assertFalse(registry.getAgentEvents("mc-1", 10).isEmpty())
     }
 

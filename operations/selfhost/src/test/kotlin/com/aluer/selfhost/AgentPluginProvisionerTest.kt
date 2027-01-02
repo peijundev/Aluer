@@ -20,7 +20,7 @@ class AgentPluginProvisionerTest {
         Files.createDirectories(target.parent)
         val pluginYml = """
             name: AluerServerGuard
-            version: 7.0.0
+            version: 7.1.0
             main: com.aluer.agent.plugin.AluerPlugin
             api-version: '1.12'
         """.trimIndent()

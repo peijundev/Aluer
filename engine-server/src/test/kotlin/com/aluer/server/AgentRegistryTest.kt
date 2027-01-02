@@ -27,7 +27,7 @@ class AgentRegistryTest {
 
     private fun handshake(capabilities: List<String> = listOf("events", "metrics", "commands")) =
         AgentHandshakePayload(
-            agentVersion = "7.0.0",
+            agentVersion = "7.1.0",
             minecraftVersion = "1.21.1",
             serverBrand = "Paper",
             capabilities = capabilities,
@@ -42,7 +42,7 @@ class AgentRegistryTest {
         assertNotNull(snapshot)
         assertEquals("MINECRAFT", snapshot!!["type"])
         assertEquals("ONLINE", snapshot["status"])
-        assertEquals("7.0.0", snapshot["version"])
+        assertEquals("7.1.0", snapshot["version"])
         assertEquals("1.21.1", snapshot["minecraftVersion"])
         assertEquals("Paper", snapshot["serverBrand"])
         assertEquals(listOf("events", "metrics", "commands"), snapshot["capabilities"])

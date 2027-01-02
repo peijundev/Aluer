@@ -83,7 +83,7 @@ data class AcpClientConfig(
     val clientInfo: AcpImplementation = AcpImplementation(
         name = "aluer",
         title = "Aluer ServerUtility",
-        version = "7.0.0"
+        version = "7.1.0"
     ),
     val clientCapabilities: ClientCapabilities = ClientCapabilities(
         fs = FileSystemCapabilities(readTextFile = true, writeTextFile = true),

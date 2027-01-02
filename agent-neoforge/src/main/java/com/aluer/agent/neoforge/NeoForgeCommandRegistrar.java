@@ -88,7 +88,7 @@ final class NeoForgeCommandRegistrar {
     private static int status(CommandSourceStack source) {
         boolean connected = NeoForgeAgentRuntime.getInstance().getClient() != null
             && NeoForgeAgentRuntime.getInstance().getClient().isAuthenticated();
-        feedback(source, "[Aluer] Agent v7.0.0 · 引擎: " + (connected ? "已连接" : "未连接"));
+        feedback(source, "[Aluer] Agent v7.1.0 · 引擎: " + (connected ? "已连接" : "未连接"));
         feedback(source, "[Aluer] 在线玩家: " + source.getServer().getPlayerCount()
             + " · TPS: " + String.format(Locale.ROOT, "%.1f", NeoForgeAgentRuntime.getInstance().sampleTps(source.getServer())));
         return 1;
