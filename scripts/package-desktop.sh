@@ -22,6 +22,51 @@ case "$TARGET" in
     ;;
 esac
 
+
+java_major() {
+  "$1/bin/java" -version 2>&1 | awk -F'"' '/version/ {print $2}' | cut -d. -f1
+}
+
+ensure_java21() {
+  if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ] && [ "$(java_major "$JAVA_HOME")" = "21" ]; then
+    return 0
+  fi
+  if [ -x /usr/libexec/java_home ]; then
+    local mac_home
+    mac_home="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"
+    if [ -n "$mac_home" ] && [ -x "$mac_home/bin/java" ] && [ "$(java_major "$mac_home")" = "21" ]; then
+      export JAVA_HOME="$mac_home"
+      echo "[desktop] 使用 JDK 21: ${JAVA_HOME}"
+      return 0
+    fi
+  fi
+  local candidate
+  for candidate in \
+    /usr/lib/jvm/java-21-openjdk \
+    /usr/lib/jvm/java-21-openjdk-amd64 \
+    /usr/lib/jvm/temurin-21-jdk-amd64 \
+    /Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home; do
+    if [ -x "$candidate/bin/java" ] && [ "$(java_major "$candidate")" = "21" ]; then
+      export JAVA_HOME="$candidate"
+      echo "[desktop] 使用 JDK 21: ${JAVA_HOME}"
+      return 0
+    fi
+  done
+  local path_java
+  path_java="$(command -v java || true)"
+  if [ -n "$path_java" ] && [ -x "$path_java" ]; then
+    local path_home
+    path_home="$(cd "$(dirname "$path_java")/.." && pwd)"
+    if [ "$(java_major "$path_home")" = "21" ]; then
+      export JAVA_HOME="$path_home"
+      echo "[desktop] 使用 JDK 21: ${JAVA_HOME}"
+      return 0
+    fi
+  fi
+  echo "[desktop] 未找到 JDK 21；请设置 JAVA_HOME 指向 JDK 21 后重试（Gradle 8.14 + Kotlin 需要 JDK 21）。" >&2
+  exit 1
+}
+
 detect_host_os() {
   case "$(uname -s 2>/dev/null || echo unknown)" in
     Linux*) echo "linux" ;;
@@ -37,6 +82,8 @@ if [ "$HOST_OS" != "$TARGET" ]; then
   echo "[desktop] 请在对应的 ${TARGET} 机器上运行该 IDE 配置。" >&2
   exit 1
 fi
+
+ensure_java21
 
 ORIGINAL_BRANCH="$(git symbolic-ref --short -q HEAD || true)"
 if [ -z "$ORIGINAL_BRANCH" ]; then
