@@ -1,9 +1,10 @@
 name: Release
 
 # 发布自动化：推送 v* 标签时触发
-# 1. Gradle 全量测试 → 生成自包含唯一产物 dist/aluer-serverutility.jar
-# 2. 校验标签版本与 Gradle 项目版本一致
-# 3. 自动创建 GitHub Release 并上传 aluer-serverutility.jar
+# 1. Gradle 全量测试并校验标签版本与项目版本一致
+# 2. 生成服务端/CLI 单 JAR dist/aluer-serverutility.jar
+# 3. 在 Linux / Windows / macOS（arm64、x64）上构建带 JBR 的桌面安装包与便携包
+# 4. 汇总 JAR、三端安装包、便携包与 SHA256SUMS，创建 GitHub Release
 on:
   push:
     tags:
@@ -14,7 +15,7 @@ permissions:
 
 jobs:
   build:
-    name: 构建并校验发布产物
+    name: 构建服务端 JAR
     runs-on: ubuntu-latest
 
     steps:
@@ -39,13 +40,13 @@ jobs:
           test -n "$PROJECT_VERSION"
           test "$TAG_VERSION" = "$PROJECT_VERSION"
 
-      - name: 生成自包含发布产物
+      - name: 生成服务端单 JAR
         run: ./gradlew dist --console=plain
 
       - name: 校验关于页组件目录
         run: ./gradlew validateAboutCatalog --console=plain
 
-      - name: 校验发布产物
+      - name: 校验服务端产物
         run: |
           test -s dist/aluer-serverutility.jar
           test "$(find dist -maxdepth 1 -type f -name '*.jar' | wc -l)" -eq 1
@@ -53,29 +54,144 @@ jobs:
           jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/aluer/tools/aluer-serverutility-agent-bukkit.jar$'
           if jar tf dist/aluer-serverutility.jar | grep -q '^BOOT-INF/classes/static/'; then echo 'Web UI 静态资源不应进入发布产物'; exit 1; fi
 
-      - name: 上传发布产物
+      - name: 上传服务端 JAR
         uses: actions/upload-artifact@v4
         with:
           name: aluer-serverutility
           path: dist/aluer-serverutility.jar
           if-no-files-found: error
 
+  desktop-build:
+    name: 构建桌面安装包 (${{ matrix.name }})
+    needs: [ build ]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+          - name: windows-x64
+            os: windows-latest
+          - name: macos-arm64
+            os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 安装 Linux 打包依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot rpm
+
+      - name: 构建 Linux 桌面应用与安装包
+        if: runner.os == 'Linux'
+        run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDeb :desktop-app:packageRpm --console=plain
+
+      - name: 构建 Windows 桌面应用与安装包
+        if: runner.os == 'Windows'
+        run: .\gradlew.bat :desktop-app:createDistributable :desktop-app:packageMsi --console=plain
+
+      - name: 构建 macOS 桌面应用与安装包
+        if: runner.os == 'macOS'
+        run: ./gradlew :desktop-app:createDistributable :desktop-app:packageDmg --console=plain
+
+      - name: 校验桌面应用与 JBR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JBR_RELEASE="$(ls desktop-app/build/jbr/jbrsdk-*/release | head -n 1)"
+          grep -q 'IMPLEMENTOR="JetBrains' "$JBR_RELEASE"
+          grep -q 'JAVA_VERSION="21.0.13.1"' "$JBR_RELEASE"
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            test -d desktop-app/build/compose/binaries/main/app/Aluer.app
+          else
+            test -d desktop-app/build/compose/binaries/main/app/Aluer
+          fi
+          find desktop-app/build/compose/binaries/main/app -path '*licenses/JBR/JBR-SOURCE-OFFER.txt' -print -quit | grep -q .
+
+      - name: 整理 Linux 发布文件
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release-assets
+          cp "$(find desktop-app/build/compose/binaries/main/deb -name '*.deb' -print -quit)" "release-assets/Aluer-${VERSION}-linux-x64.deb"
+          cp "$(find desktop-app/build/compose/binaries/main/rpm -name '*.rpm' -print -quit)" "release-assets/Aluer-${VERSION}-linux-x64.rpm"
+          tar -C desktop-app/build/compose/binaries/main/app -czf "release-assets/Aluer-${VERSION}-linux-x64-portable.tar.gz" Aluer
+
+      - name: 整理 Windows 发布文件
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $msi = Get-ChildItem "desktop-app/build/compose/binaries/main/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "未找到 MSI 安装包" }
+          Copy-Item $msi.FullName "release-assets/Aluer-$version-windows-x64.msi"
+          Compress-Archive -Path "desktop-app/build/compose/binaries/main/app/Aluer" -DestinationPath "release-assets/Aluer-$version-windows-x64-portable.zip" -Force
+
+      - name: 整理 macOS 发布文件
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release-assets
+          DMG="$(find desktop-app/build/compose/binaries/main/dmg -name '*.dmg' -print -quit)"
+          test -n "$DMG"
+          cp "$DMG" "release-assets/Aluer-${VERSION}-${{ matrix.name }}.dmg"
+          (cd desktop-app/build/compose/binaries/main/app && zip -qry "$GITHUB_WORKSPACE/release-assets/Aluer-${VERSION}-${{ matrix.name }}-portable.zip" Aluer.app)
+
+      - name: 上传桌面发布文件
+        uses: actions/upload-artifact@v4
+        with:
+          name: aluer-desktop-${{ matrix.name }}
+          path: release-assets/*
+          if-no-files-found: error
+
   publish:
     name: 创建 GitHub Release
-    needs: [ build ]
+    needs: [ build, desktop-build ]
     runs-on: ubuntu-latest
 
     steps:
-      - name: 下载发布产物
+      - name: 下载全部发布产物
         uses: actions/download-artifact@v4
         with:
-          name: aluer-serverutility
-          path: dist
+          pattern: aluer-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: 生成校验和并检查文件
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          test -s aluer-serverutility.jar
+          find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.dmg' -o -name '*-portable.*' \) -print | sort
+          test -n "$(find . -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$(find . -maxdepth 1 -type f -name '*.rpm' -print -quit)"
+          test -n "$(find . -maxdepth 1 -type f -name '*.msi' -print -quit)"
+          test -n "$(find . -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          sha256sum * > SHA256SUMS
 
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Aluer ServerUtility ${{ github.ref_name }}
-          files: dist/aluer-serverutility.jar
+          files: release-assets/*
           fail_on_unmatched_files: true
           generate_release_notes: true

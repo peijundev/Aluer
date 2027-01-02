@@ -69,6 +69,7 @@ core
 | `operations:selfhost` | 自托管目录、下载、安装器、进程管理、RCON 接管、配置/插件/平台适配 |
 | `aluer`（源码目录 `engine-server/`） | Spring Boot 引擎、REST/WebSocket/SSE、Spring Shell、Profile、部署向导与启动恢复 |
 | `desktop` | Compose Multiplatform + Material 3 桌面端（打包进主程序 JAR） |
+| `desktop-app` | 桌面原生分发模块：JBR 21 运行时、Compose nativeDistributions/jpackage 打包、单实例入口、许可与源码提供资源 |
 | `agent-common` | 平台无关 Agent 运行时：协议客户端、配置、事件载荷、告警规则、命令分发与契约测试 |
 | `agent-plugin` | Bukkit 系 Agent 插件（Paper、Purpur、Folia、Leaves、Leaf） |
 | `agent-fabric` | Fabric 原生 Agent Mod（Fabric Loader + Fabric API + Mixin） |
@@ -115,5 +116,5 @@ core
 
 ## 4. 构建与测试
 
-- Gradle 8.14.3 多模块；`./gradlew clean test` 运行全部模块测试；`:aluer:bootJar` 产出合并 GUI + CLI 与内嵌 Agent 的 `aluer-serverutility.jar`；`./gradlew dist` 仅将该唯一产物复制到 `dist/`。
+- Gradle 8.14.3 多模块；`./gradlew clean test` 运行全部模块测试；`:aluer:bootJar` 产出合并 GUI + CLI 与内嵌 Agent 的 `aluer-serverutility.jar`；`./gradlew dist` 仅将该唯一产物复制到 `dist/`；`:desktop-app:createDistributable` / `package*` 在独立输出目录生成带 JBR 的桌面应用与安装包。
 - 详细命令、模块清单与各阶段验证结果见 `docs/GRADLE_BUILD.md`。

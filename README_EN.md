@@ -28,12 +28,29 @@ Use it to:
 - Load an Aluer Agent into a server to collect player, combat, chat, command, block, inventory and chunk events and run controlled commands.
 - Connect local Claude Code, Codex or another ACP Agent for optional alert analysis and health reports.
 
-The release is a single self-contained **`aluer-serverutility.jar`**. It embeds the Bukkit, Fabric, Forge and NeoForge Agents and releases them to `<AluerDir>/tools/` at startup or deployment, picking the build that matches the server platform and version.
+Aluer is distributed in two forms:
+
+- **Native desktop packages** (Windows / macOS / Linux): bundle JetBrains Runtime (JBR) 21, so users do not need to install Java; available as installers and portable archives.
+- **Server / CLI single JAR** `aluer-serverutility.jar`: embeds the Bukkit, Fabric, Forge and NeoForge Agents, releases them to `<AluerDir>/tools/` at startup or deployment, and requires system JDK 21. Docker, systemd and headless deployments continue to use it.
 
 > [!NOTE]
-> Supports **Paper, Purpur, Folia, Leaves, Leaf, Velocity, Fabric, Forge and NeoForge**. Velocity is a proxy entry and is managed through its console and plugins; it has no Agent.
+> Supports **Paper, Purpur, Folia, Leaves, Leaf, Velocity, Fabric, Forge and NeoForge**, plus Bedrock Edition targets BDS, Endstone, PowerNukkitX, Endlink, LeviLamina and PocketMine-MP. Velocity is a proxy entry and is managed through its console and plugins; it has no Agent.
 
 ## Quick Start
+
+### Use the desktop app (recommended for end users)
+
+Download the package for your OS from GitHub Releases: Windows MSI, macOS DMG (arm64 / x64), Linux DEB/RPM, or a portable archive. Desktop packages bundle JBR 21.0.13.1 and **do not require Java to be installed**. The default data directory is:
+
+| Platform | Default data directory |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Aluer` |
+| macOS | `~/Library/Application Support/Aluer` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/aluer` |
+
+Set `ALUER_HOME` to choose another location (useful for portable archives). The desktop app uses an ephemeral local port, allows only one instance per data directory, and does not start an interactive Spring Shell; use the single JAR for CLI use. Minecraft server Java is still provisioned as Temurin by the engine and is independent of the desktop JBR.
+
+### Build from source / run the server
 
 Requirements: JDK 21 and Git. The first build of the Fabric, Forge and NeoForge Agents downloads toolchains and game dependencies from their upstream repositories; configure a Gradle proxy if those hosts are not reachable.
 
@@ -41,11 +58,17 @@ Requirements: JDK 21 and Git. The first build of the Fabric, Forge and NeoForge 
 # Run all tests
 ./gradlew test
 
-# Build the single release artifact dist/aluer-serverutility.jar
+# Build the server / CLI single JAR: dist/aluer-serverutility.jar
 ./gradlew dist
+
+# Build the desktop app image and installer for the current platform (downloads and verifies JBR 21.0.13.1)
+./gradlew :desktop-app:createDistributable
+./gradlew :desktop-app:packageDeb :desktop-app:packageRpm   # Linux
+./gradlew :desktop-app:packageMsi                          # Windows
+./gradlew :desktop-app:packageDmg                          # macOS
 ```
 
-Run it:
+From a source checkout:
 
 ```bash
 # Choose a profile automatically

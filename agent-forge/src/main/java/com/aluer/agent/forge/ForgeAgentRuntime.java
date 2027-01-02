@@ -115,7 +115,7 @@ public final class ForgeAgentRuntime {
         AgentClient created = AgentClients.create(
             config,
             (command, requestId) -> runOnServerThread(srv, command, requestId),
-            () -> new AgentRuntimeInfo("6.0.0", srv.getServerVersion(), "Forge", srv.getPort()),
+            () -> new AgentRuntimeInfo("7.0.0", srv.getServerVersion(), "Forge", srv.getPort()),
             () -> new AgentHeartbeatMetrics(sampleTps(srv), srv.getPlayerCount()),
             updated -> AgentJsonConfig.INSTANCE.write(configPath, updated)
         );

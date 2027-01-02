@@ -71,7 +71,8 @@ include(
     ":agent-fabric",
     ":agent-neoforge",
     ":agent-forge",
-    ":desktop"
+    ":desktop",
+    ":desktop-app"
 )
 
 // 主模块 :aluer 的源码目录保持为 engine-server/（根目录 aluer 为启动脚本）

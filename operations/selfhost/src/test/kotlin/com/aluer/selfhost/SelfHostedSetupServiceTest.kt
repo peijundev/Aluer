@@ -211,7 +211,7 @@ class SelfHostedSetupServiceTest {
         JarOutputStream(Files.newOutputStream(path)).use { jos ->
             jos.putNextEntry(JarEntry("plugin.yml"))
             jos.write(
-                "name: AluerServerGuard\nversion: 6.0.0\nmain: com.aluer.agent.plugin.AluerPlugin\n"
+                "name: AluerServerGuard\nversion: 7.0.0\nmain: com.aluer.agent.plugin.AluerPlugin\n"
                     .toByteArray(Charsets.UTF_8),
             )
             jos.closeEntry()

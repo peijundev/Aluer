@@ -151,12 +151,18 @@ val prepareEmbeddedAgents = tasks.register("prepareEmbeddedAgents") {
     }
 }
 
+// 内嵌 Agent 作为普通类路径资源进入 :aluer 的 JAR，bootJar 与桌面分发的平铺类路径
+// 都能通过同一个 `aluer/tools/agents.properties` 找到它们，避免只在 bootJar 里注入一次。
+sourceSets.main {
+    resources.srcDir(layout.buildDirectory.dir("generated/embedded-agents"))
+}
+
+tasks.named<ProcessResources>("processResources") {
+    dependsOn(prepareEmbeddedAgents)
+}
+
 tasks.bootJar {
     archiveFileName.set("aluer-serverutility.jar")
-    dependsOn(prepareEmbeddedAgents)
-    from(layout.buildDirectory.dir("generated/embedded-agents")) {
-        into("BOOT-INF/classes")
-    }
 }
 
 // IDE / 本地 bootRun：保证 Spring Shell 可从 Gradle 运行控制台读取交互输入

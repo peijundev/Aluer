@@ -28,12 +28,29 @@ Aluer 把 Minecraft 服务端的部署、实例管理、状态监控、日志和
 - 在服务端加载 Aluer Agent，采集玩家、战斗、聊天、命令、方块、物品栏和区块事件，并下发受控命令。
 - 通过 ACP 连接本机 Claude Code、Codex 等 Agent，为告警分析和健康报告提供可选的分析能力。
 
-发布产物只有一个自包含的 **`aluer-serverutility.jar`**。主程序内嵌 Bukkit、Fabric、Forge、NeoForge 四端 Agent，启动或部署时释放到 `<AluerDir>/tools/`，按服务端平台和版本选择匹配的产物。
+发布提供两种形态：
+
+- **桌面原生包**（Windows / macOS / Linux）：自带 JetBrains Runtime（JBR）21，用户不需要安装 Java；提供安装包与便携包。
+- **服务端 / CLI 单 JAR** `aluer-serverutility.jar`：内嵌 Bukkit、Fabric、Forge、NeoForge 四端 Agent，启动或部署时释放到 `<AluerDir>/tools/`，需要系统 JDK 21；Docker、systemd 和无头部署继续使用它。
 
 > [!NOTE]
-> 支持 **Paper、Purpur、Folia、Leaves、Leaf、Velocity、Fabric、Forge、NeoForge**。Velocity 作为跨服入口端只通过控制台和插件管理，不提供 Agent。
+> 支持 **Paper、Purpur、Folia、Leaves、Leaf、Velocity、Fabric、Forge、NeoForge**，以及基岩版 BDS、Endstone、PowerNukkitX、Endlink、LeviLamina、PocketMine-MP。Velocity 作为跨服入口端只通过控制台和插件管理，不提供 Agent。
 
 ## 快速开始
+
+### 直接使用桌面端（推荐普通用户）
+
+从 GitHub Releases 下载对应系统的桌面包：Windows MSI、macOS DMG（arm64 / x64）、Linux DEB/RPM，或便携压缩包。桌面包内置 JBR 21.0.13.1，**不需要预先安装 Java**；双击启动后首次进入部署向导。桌面版数据默认写入用户目录：
+
+| 平台 | 默认数据目录 |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Aluer` |
+| macOS | `~/Library/Application Support/Aluer` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/aluer` |
+
+需要把数据放在指定位置时设置 `ALUER_HOME`（适合便携包）。桌面版使用本地空闲端口并限制同一数据目录只运行一个实例，不启动交互式 Spring Shell；需要 CLI 时使用单 JAR。Minecraft 服务端所需的 Java 仍由引擎按平台版本自动配置 Temurin，与桌面 JBR 相互独立。
+
+### 从源码构建 / 运行服务端
 
 环境要求：JDK 21、Git。首次构建 Fabric、Forge、NeoForge Agent 需要访问对应上游仓库；网络受限时可配置 Gradle 代理。
 
@@ -41,11 +58,17 @@ Aluer 把 Minecraft 服务端的部署、实例管理、状态监控、日志和
 # 运行全部测试
 ./gradlew test
 
-# 生成唯一发布产物 dist/aluer-serverutility.jar
+# 生成服务端 / CLI 单 JAR：dist/aluer-serverutility.jar
 ./gradlew dist
+
+# 生成当前平台桌面应用镜像与安装包（构建期下载并校验 JBR 21.0.13.1）
+./gradlew :desktop-app:createDistributable
+./gradlew :desktop-app:packageDeb :desktop-app:packageRpm   # Linux
+./gradlew :desktop-app:packageMsi                          # Windows
+./gradlew :desktop-app:packageDmg                          # macOS
 ```
 
-运行：
+从源码运行时：
 
 ```bash
 # 自动选择运行 Profile

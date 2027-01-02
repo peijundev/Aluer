@@ -20,7 +20,7 @@ plugins {
 
 allprojects {
     group = "com.aluer"
-    version = "6.0.0"
+    version = "7.0.0"
 }
 
 // 发布产物输出：一键构建主程序（内嵌 Bukkit/Fabric/Forge/NeoForge Agent 产物）并复制为唯一产物

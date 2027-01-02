@@ -2,9 +2,22 @@
 
 ## 1. 形态
 
-桌面端使用 Compose Multiplatform 和 Material 3，代码位于 `desktop/`，作为 `:aluer` 的运行时依赖打包进 `dist/aluer-serverutility.jar`。发布物只有一个 JAR，不再提供独立桌面安装包。
+桌面端使用 Compose Multiplatform 和 Material 3，代码位于 `desktop/`。分发有两种形态：
 
-同一个进程可以同时提供 Spring Boot 引擎、Spring Shell 和桌面端；也可以不启动桌面端，以 CLI 或无头服务模式运行。Agent 内嵌在 JAR 中，桌面端和引擎都不需要单独部署 Agent 文件。
+- **桌面原生包**（`:desktop-app`）：Windows MSI、macOS DMG（arm64/x64）、Linux DEB/RPM 及便携压缩包，自带 JBR 21 运行时，不要求用户安装 Java；默认进入 `desktop` 形态，关闭交互式 Spring Shell，本地引擎使用随机空闲端口，同一数据目录只允许一个实例。
+- **服务端 / CLI 单 JAR** `dist/aluer-serverutility.jar`：同一进程可以同时提供 Spring Boot 引擎、Spring Shell 和桌面端；也可以不启动桌面端，以 CLI 或无头服务模式运行。Agent 内嵌在 JAR 中，桌面端和引擎都不需要单独部署 Agent 文件。
+
+桌面原生包与单 JAR 复用同一套 `ServerGuardApplication`、Compose 界面和引擎逻辑。原生包入口为 `com.aluer.desktop.app.DesktopEntrypoint`，它只设置打包模式、数据目录、端口、Shell 和单实例等进程级默认值；运行时为 JBR 21.0.13.1-b1163.136（构建期下载并校验 SHA-512，运行时不再联网下载）。Minecraft 服务端托管的 Java 仍由引擎自动配置 Temurin，不使用桌面 JBR。
+
+### 数据目录
+
+| 平台 | 默认数据根目录 |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Aluer` |
+| macOS | `~/Library/Application Support/Aluer` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/aluer` |
+
+`ALUER_HOME` / `aluer.home` 始终优先，适合便携包或自定义位置；数据布局仍是 `<根目录>/data`、`<根目录>/server`、`<根目录>/tools`。从 JAR 或源码运行时沿用原来的目录解析规则。
 
 ## 2. 启动方式
 
@@ -19,7 +32,13 @@ java -jar dist/aluer-serverutility.jar --spring.profiles.active=cli
 
 # 无头服务模式
 SVC=1 java -jar dist/aluer-serverutility.jar
+
+# 构建桌面原生包（当前平台）
+./gradlew :desktop-app:createDistributable
+./gradlew :desktop-app:packageDeb   # 或 packageRpm / packageMsi / packageDmg
 ```
+
+打包时默认从 JetBrains 官方发布下载 JBR SDK 并校验 SHA-512；离线构建可先解压官方 JBRSDK，再设置 `JBR_HOME` 或 `-PjbrHome=<路径>`。当前实测 Compose 桌面包在 Wayland 会话下仍使用 XToolkit（经 XWayland）；`ALUER_AWT_TOOLKIT=auto` 作为诊断开关保留，不作为开箱即用前提。
 
 | 条件 | 运行形态 |
 |---|---|
@@ -84,23 +103,31 @@ SVC=1 java -jar dist/aluer-serverutility.jar
 ## 4. 构建与测试
 
 ```bash
-# 桌面端单元测试，不依赖图形环境
-./gradlew :desktop:test --console=plain
+# 桌面端与入口测试，不依赖图形环境
+./gradlew :desktop:test :desktop-app:test --console=plain
 
-# 生成唯一发布产物
+# 服务端 / CLI 单 JAR
 ./gradlew dist --console=plain
+
+# 当前平台桌面 app-image 与安装包
+./gradlew :desktop-app:createDistributable --console=plain
+./gradlew :desktop-app:packageDeb --console=plain   # Linux，另有 packageRpm
+./gradlew :desktop-app:packageMsi --console=plain   # Windows
+./gradlew :desktop-app:packageDmg --console=plain   # macOS
 ```
+
+桌面原生包输出位于 `desktop-app/build/compose/binaries/main/`（`app/`、`deb/`、`rpm/`、`msi/`、`dmg/`），不会写入只允许一个 JAR 的 `dist/`。
 
 构建、Agent 和其他模块命令统一见 [构建指南](GRADLE_BUILD.md)。开发调试配置和模块边界见 [开发指南](DEVELOPER.md)。
 
-运行数据位于 `<Aluer所在目录>/data` 与 `<Aluer所在目录>/server/<实例ID>`：
+运行数据位于数据根目录下的 `data/` 与 `server/<实例ID>`（桌面原生包默认根目录见上表，JAR 模式默认在 Aluer 所在目录）：
 
 - `data/desktop-settings.json`：桌面连接、主题和刷新设置
 - `data/onboarding.json`：首次部署是否完成
 - `data/state/instances.json`：实例状态
 - `data/config/aluer.yml`：引擎配置
 
-这些文件使用 `0600` 权限。运行已构建 JAR 时默认目录在 `dist/` 下；部署在 `/opt/serverguard` 时为 `/opt/serverguard/data` 和 `/opt/serverguard/server`。`ALUER_HOME` 或 `aluer.home` 可以覆盖 Aluer 所在目录，旧的 `~/.aluer` 会在启动时迁移。
+这些文件使用 `0600` 权限。桌面原生包的默认根目录见上表；运行已构建 JAR 时默认目录在 `dist/` 下；部署在 `/opt/serverguard` 时为 `/opt/serverguard/data` 和 `/opt/serverguard/server`。`ALUER_HOME` 或 `aluer.home` 可以覆盖根目录，旧的 `~/.aluer` 会在启动时迁移。
 
 桌面端左侧栏与首次向导使用 `logo.png` 的单色标记，并随主题着色；完整显示名使用“Aluer ServerUtility”。
 

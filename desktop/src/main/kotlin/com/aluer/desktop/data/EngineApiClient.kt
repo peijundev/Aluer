@@ -218,7 +218,7 @@ class EngineApiClient(
     }
 
     companion object {
-        const val USER_AGENT = "Aluer-Desktop/6.0.0"
+        const val USER_AGENT = "Aluer-Desktop/7.0.0"
 
         /** 默认 HTTP 客户端：固定连接超时，不自动重定向（避免把令牌带到未知地址）。 */
         fun defaultHttpClient(timeout: Duration): HttpClient =

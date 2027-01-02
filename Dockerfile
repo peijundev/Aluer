@@ -6,9 +6,9 @@
 #   阶段 1（builder）：Gradle 8.14.3 + JDK 21 打包内嵌全部 Agent 产物的一体化 aluer-serverutility.jar
 #   阶段 2（runtime）：eclipse-temurin JRE 21 以 SVC=1 服务模式运行（单产物，Agent 释放到 tools/）
 #
-#   构建：  docker build -t aluer/serverguard:6.0.0 .
+#   构建：  docker build -t aluer/serverguard:7.0.0 .
 #   运行：  docker run -e SVC=1 -p 8080:8080 -v aluer-data:/opt/serverguard/data \
-#             -v aluer-server:/opt/serverguard/server aluer/serverguard:6.0.0
+#             -v aluer-server:/opt/serverguard/server aluer/serverguard:7.0.0
 #   启动后从 docker logs 查看远程引擎地址与访问令牌，再在另一台机器的 Aluer 桌面端连接。
 # =============================================================================
 
@@ -39,7 +39,7 @@ RUN gradle :aluer:bootJar --no-daemon --console=plain
 FROM eclipse-temurin:21-jre
 LABEL org.opencontainers.image.title="Aluer ServerUtility" \
       org.opencontainers.image.description="Minecraft multi-platform server utility with desktop remote management" \
-      org.opencontainers.image.version="6.0.0" \
+      org.opencontainers.image.version="7.0.0" \
       org.opencontainers.image.licenses="GPL-3.0"
 
 WORKDIR /opt/serverguard

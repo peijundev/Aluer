@@ -44,14 +44,17 @@ Aluer 用于部署和托管 Minecraft 服务端，并提供运行监控、日志
 
 ### 获取并启动 Aluer
 
-下载 Release 中的 `aluer-serverutility.jar`，或在仓库根目录构建：
+普通用户从 Release 下载对应系统的桌面原生包（内置 JBR，不需要安装 Java）；服务端/CLI 用户下载 `aluer-serverutility.jar`，或在仓库根目录构建：
 
 ```bash
 # 运行全部测试
 ./gradlew test
 
-# 生成唯一发布产物 dist/aluer-serverutility.jar
+# 服务端 / CLI 单 JAR
 ./gradlew dist
+
+# 当前平台桌面 app-image / 安装包
+./gradlew :desktop-app:createDistributable
 ```
 
 启动：

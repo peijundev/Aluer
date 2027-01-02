@@ -47,6 +47,7 @@ import com.aluer.desktop.config.SettingsStore
 import com.aluer.desktop.data.ConnectionProbe
 import com.aluer.desktop.embedded.EmbeddedState
 import com.aluer.desktop.state.AppState
+import com.aluer.paths.AluerPaths
 import com.aluer.desktop.ui.LocalFilePicker
 import com.aluer.desktop.ui.AluerSpacing
 import com.aluer.desktop.ui.InlineErrorBanner
@@ -294,7 +295,7 @@ fun SettingsPage(appState: AppState) {
                 ) { Text("保存并应用") }
             }
 
-            SectionCard(
+            if (!AluerPaths.isPackaged()) SectionCard(
                 title = "本地引擎进程",
                 subtitle = "启动独立的 Aluer 引擎进程，服务就绪后自动连接",
                 modifier = Modifier.weight(1f),
@@ -482,6 +483,23 @@ fun SettingsPage(appState: AppState) {
             KeyValueRow("重连策略", "断线后 1s → 2s → 4s … 指数退避，上限 30s；存活时暂停概览轮询")
             KeyValueRow("轮询回退", "SSE 断开或关闭时按刷新间隔轮询 /api/console/overview 与 /api/health")
             KeyValueRow("命令行参数", "--local / --remote / --engine-url / --token / --engine-jar / --agent-jar / --port / --verbose")
+        }
+
+        val resourcesDir = remember { System.getProperty("compose.application.resources.dir").orEmpty() }
+        if (resourcesDir.isNotBlank()) {
+            SectionCard(
+                title = "许可与第三方声明",
+                subtitle = "桌面运行时、开源组件及源码提供说明",
+            ) {
+                KeyValueRow("运行时", "JetBrains Runtime 21.0.13.1-b1163.136（GPLv2 + Classpath Exception）")
+                KeyValueRow("本地许可目录", "$resourcesDir/licenses/JBR", mono = true)
+                KeyValueRow("第三方声明", "$resourcesDir/THIRD-PARTY-NOTICES.md", mono = true)
+                Text(
+                    text = "桌面原生包附带 JBR 的完整 legal/ 声明与 JBR-SOURCE-OFFER.txt；Aluer 自身继续按 GPL-3.0 发布。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

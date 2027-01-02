@@ -1,8 +1,10 @@
 package com.aluer.server.desktop
 
 import com.aluer.config.ServerGuardConfig
+import com.aluer.desktop.DesktopFatalError
 import com.aluer.desktop.launchAluerDesktopInProcess
 import com.aluer.launcher.AluerProfiles
+import com.aluer.paths.AluerPaths
 import org.slf4j.LoggerFactory
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
@@ -46,10 +48,17 @@ class DesktopGuiLauncher(
                 }
             } catch (t: Throwable) {
                 logger.error(
-                    "Aluer GUI 启动失败，继续以终端 CLI 模式运行：{}",
+                    "Aluer GUI 启动失败：{}",
                     t.message ?: t.javaClass.name,
                     t,
                 )
+                if (AluerPaths.isPackaged()) {
+                    // 原生桌面包没有可用的交互式终端；不能像 JAR 模式那样静默退回 CLI。
+                    DesktopFatalError.report("Aluer 桌面界面启动失败", t)
+                    exitApplication(failureCode = 1)
+                    return@Thread
+                }
+                logger.info("继续以终端 CLI 模式运行")
             }
         }, "aluer-desktop-ui")
         uiThread.isDaemon = false
@@ -57,7 +66,7 @@ class DesktopGuiLauncher(
         logger.info("Compose GUI 已启动，连接引擎 {}", baseUrl)
     }
 
-    private fun exitApplication() {
+    private fun exitApplication(failureCode: Int? = null) {
         if (!exiting.compareAndSet(false, true)) return
         val code = runCatching {
             val context = applicationContext
@@ -66,7 +75,7 @@ class DesktopGuiLauncher(
             logger.warn("关闭 Spring 上下文时出现异常: {}", it.message)
             1
         }
-        exitProcess(code)
+        exitProcess(failureCode ?: code)
     }
 
     private fun resolvePort(): Int {

@@ -15,26 +15,32 @@ import java.nio.file.Path
  * </pre>
  *
  * <p>Aluer 所在目录解析优先级：显式 `aluer.home` 系统属性 / `ALUER_HOME` 环境变量 →
- * 运行 JAR 所在目录 → 当前工作目录（IDE/开发）→ 用户目录。数据目录可通过
- * `aluer.data.dir` 系统属性 / `ALUER_DATA_DIR` 环境变量单独覆盖。</p>
+ * 打包桌面版使用各平台用户数据目录 → 运行 JAR 所在目录 → 当前工作目录（IDE/开发）→
+ * 用户目录。数据目录可通过 `aluer.data.dir` 系统属性 / `ALUER_DATA_DIR` 环境变量单独覆盖。</p>
+ *
+ * <p>桌面原生包由入口设置 `aluer.packaged=true`。安装后的应用目录可能只读（Program Files、
+ * Applications、签名 bundle），因此默认写入用户目录；需要便携布局时仍用 `ALUER_HOME` 显式指定。</p>
  */
 object AluerPaths {
     const val HOME_PROPERTY = "aluer.home"
     const val DATA_DIR_PROPERTY = "aluer.data.dir"
     const val HOME_ENV = "ALUER_HOME"
     const val DATA_DIR_ENV = "ALUER_DATA_DIR"
+    const val PACKAGED_PROPERTY = "aluer.packaged"
     const val DATA_DIR_NAME = "data"
     const val SERVER_DIR_NAME = "server"
     const val TOOLS_DIR_NAME = "tools"
     const val TOOLS_DIR_PROPERTY = "aluer.tools.dir"
     const val TOOLS_DIR_ENV = "ALUER_TOOLS_DIR"
     const val DEFAULT_INSTANCE_ID = "default"
+    const val APP_DIR_NAME = "Aluer"
+    const val LINUX_APP_DIR_NAME = "aluer"
 
     /**
      * 解析 Aluer 基准目录。
      *
-     * 候选顺序：显式配置目录 → 运行 JAR 所在目录 → 当前工作目录 → 用户目录；
-     * 返回第一个可写候选，全部不可写时返回第一个候选（由后续操作给出明确错误）。
+     * 未设置显式目录时：打包桌面版优先使用平台用户数据目录；从 JAR 运行时沿用
+     * 运行 JAR 所在目录 → 当前工作目录 → 用户目录，取第一个可写候选。
      */
     @JvmStatic
     @JvmOverloads
@@ -44,9 +50,17 @@ object AluerPaths {
         workingDir: Path = currentWorkingDir(),
         isWritable: (Path) -> Boolean = { isWritableLocation(it) },
         userHome: Path? = defaultUserHome(),
+        packaged: Boolean = isPackaged(),
+        osName: String = System.getProperty("os.name").orEmpty(),
+        env: Map<String, String> = System.getenv(),
     ): Path {
+        configuredHome?.trim()?.takeIf { it.isNotEmpty() }?.let { return normalize(Path.of(it)) }
+
+        if (packaged) {
+            packagedBaseDir(osName, env, userHome)?.let { return it }
+        }
+
         val candidates = ArrayList<Path>()
-        configuredHome?.trim()?.takeIf { it.isNotEmpty() }?.let { candidates.add(normalize(Path.of(it))) }
         if (jarPath != null) {
             val jar = jarPath.toAbsolutePath().normalize()
             val jarDir = if (Files.isDirectory(jar)) jar else jar.parent
@@ -58,7 +72,45 @@ object AluerPaths {
         return candidates.firstOrNull { isWritable(it) } ?: candidates.first()
     }
 
-    /** 当前 Aluer 基准目录（Aluer 所在目录）。 */
+    /** 打包桌面版默认写入的平台用户数据根目录（`<root>/data`、`<root>/server`、`<root>/tools`）。 */
+    @JvmStatic
+    fun packagedBaseDir(
+        osName: String,
+        env: Map<String, String>,
+        userHome: Path?,
+    ): Path? {
+        val os = osName.lowercase()
+        return when {
+            os.contains("win") -> {
+                val localAppData = envValue(env, "LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+                    ?.let { Path.of(it) }
+                    ?: userHome?.let { it.resolve("AppData").resolve("Local") }
+                    ?: return null
+                normalize(localAppData.resolve(APP_DIR_NAME))
+            }
+            os.contains("mac") || os.contains("darwin") -> {
+                val home = userHome ?: return null
+                normalize(home.resolve("Library").resolve("Application Support").resolve(APP_DIR_NAME))
+            }
+            else -> {
+                val xdgDataHome = envValue(env, "XDG_DATA_HOME")?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { runCatching { Path.of(it) }.getOrNull() }
+                    ?.takeIf { it.isAbsolute }
+                val base = xdgDataHome ?: userHome?.let { it.resolve(".local").resolve("share") } ?: return null
+                normalize(base.resolve(LINUX_APP_DIR_NAME))
+            }
+        }
+    }
+
+    /** 当前进程是否由桌面原生包入口启动。 */
+    @JvmStatic
+    fun isPackaged(
+        property: String? = System.getProperty(PACKAGED_PROPERTY),
+        env: Map<String, String> = System.getenv(),
+    ): Boolean = property.isTruthy() || envValue(env, PACKAGED_PROPERTY)?.isTruthy() == true
+
+    /** 当前 Aluer 基准目录（Aluer 所在目录或打包版的用户数据根）。 */
     @JvmStatic
     fun baseDir(): Path = resolveAluerBaseDir()
 
@@ -202,6 +254,14 @@ object AluerPaths {
 
     private fun isJarFile(path: Path): Boolean =
         path.fileName?.toString()?.endsWith(".jar", ignoreCase = true) == true
+
+    private fun envValue(env: Map<String, String>, key: String): String? =
+        env[key] ?: env.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+
+    private fun String?.isTruthy(): Boolean {
+        val value = this?.trim()?.lowercase() ?: return false
+        return value == "1" || value == "true" || value == "yes" || value == "on"
+    }
 
     private fun normalize(path: Path): Path = path.toAbsolutePath().normalize()
 }

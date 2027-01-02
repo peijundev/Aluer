@@ -376,7 +376,7 @@ open class PaperApiClient(
     companion object {
         const val DEFAULT_API_BASE_URL = "https://fill.papermc.io/v3"
         const val DEFAULT_PREFERRED_VERSION = ""
-        const val USER_AGENT = "AluerServerGuard/6.0.0 (selfhost)"
+        const val USER_AGENT = "AluerServerGuard/7.0.0 (selfhost)"
 
         /** 文件/网页下载使用 Firefox 浏览器 UA，API 请求仍保留 Aluer 产品 UA。 */
         const val DOWNLOAD_USER_AGENT =

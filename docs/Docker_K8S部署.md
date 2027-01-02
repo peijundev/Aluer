@@ -39,7 +39,7 @@ Aluer ServerUtility 是一个**主机级安全引擎**：它内置进程扫描�
 ## 2. 构建镜像
 
 ```bash
-docker build -t aluer/serverguard:6.0.0 .
+docker build -t aluer/serverguard:7.0.0 .
 ```
 
 镜像采用两阶段构建：
@@ -78,7 +78,7 @@ docker run -d \
   -v serverguard-logs:/var/log \
   -v serverguard-reports:/opt/serverguard/reports \
   -v serverguard-plugins:/opt/serverguard/serverguard \
-  aluer/serverguard:6.0.0
+  aluer/serverguard:7.0.0
 ```
 
 启动后在日志中查看远程连接材料：
@@ -117,7 +117,7 @@ docker run -d \
   -e SERVERGUARD_API_TOKEN=your-api-token \
   -v /opt/minecraft:/minecraft \
   -v serverguard-logs:/var/log \
-  aluer/serverguard:6.0.0
+  aluer/serverguard:7.0.0
 
 # 2. Minecraft 端：Agent 插件配置连接引擎（协议 v2）
 mkdir -p /opt/minecraft/plugins/AluerServerGuard
@@ -155,7 +155,7 @@ docker compose logs -f serverguard
 ```yaml
 services:
   serverguard:
-    image: aluer/serverguard:6.0.0
+    image: aluer/serverguard:7.0.0
     ports: ["8080:8080"]
     environment:
       SERVERGUARD_MODE: plugin
@@ -329,8 +329,8 @@ ACP Agent 由 `AcpEngineService` 作为本机子进程启动（如 `claude-code-
 
 **Q：如何升级镜像？**
 ```bash
-docker build -t aluer/serverguard:6.0.0 .
-kubectl -n aluer set image deployment/serverguard serverguard=aluer/serverguard:6.0.0
+docker build -t aluer/serverguard:7.0.0 .
+kubectl -n aluer set image deployment/serverguard serverguard=aluer/serverguard:7.0.0
 ```
 
 **Q：多副本可以吗？**

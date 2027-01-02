@@ -18,7 +18,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: aluer/serverguard:6.0.0
+    image: aluer/serverguard:7.0.0
     container_name: aluer
     ports:
       - "8080:8080"                       # 远程 API / SSE / Agent WebSocket

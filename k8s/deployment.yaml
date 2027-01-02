@@ -27,7 +27,7 @@ spec:
       # 若启用主机级网络嗅探，请额外开启 privileged + hostNetwork。
       containers:
         - name: serverguard
-          image: aluer/serverguard:6.0.0
+          image: aluer/serverguard:7.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

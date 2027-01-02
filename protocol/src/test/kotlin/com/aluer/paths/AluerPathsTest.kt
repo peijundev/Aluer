@@ -52,6 +52,89 @@ class AluerPathsTest {
     }
 
     @Test
+    fun `packaged desktop uses platform user data directories`() {
+        val userHome = Path.of("/home/user")
+
+        assertEquals(
+            Path.of("/data/local/Aluer").toAbsolutePath().normalize(),
+            AluerPaths.resolveAluerBaseDir(
+                configuredHome = null,
+                jarPath = null,
+                workingDir = Path.of("/readonly/app"),
+                isWritable = { false },
+                userHome = userHome,
+                packaged = true,
+                osName = "Windows 11",
+                env = mapOf("LOCALAPPDATA" to "/data/local"),
+            ),
+        )
+        assertEquals(
+            Path.of("/home/user/Library/Application Support/Aluer").toAbsolutePath().normalize(),
+            AluerPaths.resolveAluerBaseDir(
+                configuredHome = null,
+                jarPath = null,
+                workingDir = Path.of("/readonly/app"),
+                isWritable = { false },
+                userHome = userHome,
+                packaged = true,
+                osName = "Mac OS X",
+                env = emptyMap(),
+            ),
+        )
+        assertEquals(
+            Path.of("/xdg/data/aluer").toAbsolutePath().normalize(),
+            AluerPaths.resolveAluerBaseDir(
+                configuredHome = null,
+                jarPath = null,
+                workingDir = Path.of("/readonly/app"),
+                isWritable = { false },
+                userHome = userHome,
+                packaged = true,
+                osName = "Linux",
+                env = mapOf("XDG_DATA_HOME" to "/xdg/data"),
+            ),
+        )
+        assertEquals(
+            Path.of("/home/user/.local/share/aluer").toAbsolutePath().normalize(),
+            AluerPaths.resolveAluerBaseDir(
+                configuredHome = null,
+                jarPath = null,
+                workingDir = Path.of("/readonly/app"),
+                isWritable = { false },
+                userHome = userHome,
+                packaged = true,
+                osName = "Linux",
+                env = mapOf("XDG_DATA_HOME" to "relative/path"),
+            ),
+        )
+    }
+
+    @Test
+    fun `packaged marker is recognized from property or environment`() {
+        assertTrue(AluerPaths.isPackaged(property = "true", env = emptyMap()))
+        assertTrue(AluerPaths.isPackaged(property = null, env = mapOf("aluer.packaged" to "1")))
+        assertFalse(AluerPaths.isPackaged(property = "false", env = emptyMap()))
+        assertFalse(AluerPaths.isPackaged(property = null, env = emptyMap()))
+    }
+
+    @Test
+    fun `explicit home still wins in packaged mode`() {
+        assertEquals(
+            Path.of("/portable/aluer").toAbsolutePath().normalize(),
+            AluerPaths.resolveAluerBaseDir(
+                configuredHome = "/portable/aluer",
+                jarPath = null,
+                workingDir = Path.of("/readonly/app"),
+                isWritable = { false },
+                userHome = Path.of("/home/user"),
+                packaged = true,
+                osName = "Linux",
+                env = emptyMap(),
+            ),
+        )
+    }
+
+    @Test
     fun `invalid instance id is rejected`() {
         val error = runCatching { AluerPaths.instanceDir("../escape") }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)

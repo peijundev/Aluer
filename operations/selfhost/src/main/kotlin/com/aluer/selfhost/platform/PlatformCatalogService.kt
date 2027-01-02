@@ -705,7 +705,7 @@ open class PlatformCatalogService(
     private fun httpGetText(url: String, headers: Map<String, String> = emptyMap()): String {
         val builder = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(20))
-            .header("User-Agent", "Aluer-ServerUtility/6.0.0")
+            .header("User-Agent", "Aluer-ServerUtility/7.0.0")
             .header("Accept", "application/json, application/xml, text/xml, */*")
         headers.forEach { (key, value) -> builder.header(key, value) }
         val request = builder.GET().build()

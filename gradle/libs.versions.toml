@@ -18,6 +18,8 @@ kotlinxCoroutines = "1.11.0"
 junitJupiter = "5.10.1"
 slf4jApi = "2.0.9"
 jakartaAnnotation = "2.1.1"
+jbr = "21.0.13.1"
+jbrBuild = "b1163.136"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }

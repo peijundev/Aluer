@@ -91,7 +91,7 @@ final class FabricCommandRegistrar {
         AgentCommandDispatcher d = FabricAgentRuntime.getInstance().getDispatcher();
         boolean connected = FabricAgentRuntime.getInstance().getClient() != null
             && FabricAgentRuntime.getInstance().getClient().isAuthenticated();
-        feedback(source, "[Aluer] Agent v6.0.0 · 引擎: " + (connected ? "已连接" : "未连接"));
+        feedback(source, "[Aluer] Agent v7.0.0 · 引擎: " + (connected ? "已连接" : "未连接"));
         feedback(source, "[Aluer] 在线玩家: " + source.getServer().getPlayerManager().getCurrentPlayerCount()
             + " · TPS: " + String.format(Locale.ROOT, "%.1f", FabricAgentRuntime.getInstance().sampleTps(source.getServer())));
         return 1;
