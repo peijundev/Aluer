@@ -92,6 +92,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :desktop:test --console=plain
 - jpackage 不支持跨平台编译，`.github/workflows/release.yml` 在 Linux/Windows/macOS（arm64、x64）runner 上分别构建，并把 `aluer-serverutility.jar`、三端安装包、便携包与 `SHA256SUMS` 上传到 GitHub Release。
 - 公开分发前仍需在 workflow 中配置 macOS Developer ID 签名/公证与 Windows Authenticode 签名；当前工作流生成未签名安装包，仅用于内部验证。
 - 根任务 `generateAboutCatalog` 从 `desktop/about/manifest.json` 与 `dist` JAR 生成关于页组件目录；`validateAboutCatalog` 校验覆盖率、许可文本与图标，并已接入 CI/Release。
+- IDE 运行配置 `Aluer - 桌面打包（Linux / Windows / macOS）` 调用 `scripts/package-desktop.sh`：自动切换到 `PlatformBuild` 打包，完成后切回原分支，并把安装包/便携包复制到仓库根 `dist/`。jpackage 不支持跨平台打包，需在对应系统运行对应配置；打包前请确保 `PlatformBuild` 已合并最新 `main`。
 
 ## 测试约定
 
